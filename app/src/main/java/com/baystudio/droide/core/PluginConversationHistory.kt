@@ -35,8 +35,18 @@ data class PluginHistoryWindow(
     val hasLater: Boolean get() = endPart < summary.partCount
 }
 
+/** Archived rows are read independently from selecting or resuming a CLI session. */
+interface PluginTranscriptReader {
+    suspend fun readTranscriptBlock(id: String, start: Long, archiveEnd: Long, includeLive: Boolean): List<AgentMessage>
+
+    companion object {
+        const val PARTS_PER_BLOCK = 8
+    }
+}
+
 /** Workspace-owned local transcript storage. It never starts a CLI or sends a model prompt. */
 interface PluginConversationHistory {
+    val transcriptReader: PluginTranscriptReader? get() = null
     suspend fun listPage(agentId: String? = null, query: String = "", before: PluginHistoryCursor? = null, limit: Int = 40): PluginHistoryPage
     suspend fun latest(agentId: String): PluginHistoryWindow?
     suspend fun load(id: String, beforePart: Long? = null): PluginHistoryWindow?

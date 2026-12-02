@@ -197,6 +197,23 @@ private data class ChatViewportObservation(
 
 private data class ChatViewportUpdate(val activity: AgentChatActivity, val height: Int, val bottomPadding: Int, val count: Int, val ready: Boolean)
 
+private fun restoredChatIndex(saved: AgentChatPosition, keys: List<String>, archiveBlocks: Int): Int {
+    val key = saved.anchorKey
+    if (archiveBlocks > 0 && key != null && key.startsWith("external-history:")) {
+        key.substringAfter(':').toIntOrNull()?.takeIf { it in 0 until archiveBlocks }?.let { return it }
+    }
+    val index = key?.let(keys::indexOf) ?: -1
+    if (index >= 0) return archiveBlocks + index
+    if (archiveBlocks > 0 && key != null && key.startsWith("message:")) {
+        val part = key.substringAfter(':').substringBefore(':').toLongOrNull()
+        if (part != null && part >= 0) {
+            val block = part / com.baystudio.droide.core.PluginTranscriptReader.PARTS_PER_BLOCK
+            if (block < archiveBlocks) return block.toInt()
+        }
+    }
+    return saved.index.coerceIn(0, (archiveBlocks + keys.size - 1).coerceAtLeast(0))
+}
+
 @Composable
 internal fun rememberAgentChatViewport(
     owner: AgentWorkspaceUiState,
@@ -205,13 +222,10 @@ internal fun rememberAgentChatViewport(
     restoreKeys: () -> List<String>,
     activity: AgentChatActivity,
     showDetails: Boolean,
+    archiveBlocks: Int = 0,
 ): AgentChatViewport {
     val viewport = remember(owner, conversation) {
-        val index = if (saved == null) 0 else {
-            val keys = restoreKeys()
-            saved.anchorKey?.let(keys::indexOf)?.takeIf { it >= 0 }
-                ?: saved.index.coerceIn(0, keys.lastIndex.coerceAtLeast(0))
-        }
+        val index = if (saved == null) archiveBlocks else restoredChatIndex(saved, restoreKeys(), archiveBlocks)
         AgentChatViewport(LazyListState(index, saved?.offset ?: 0), saved, activity)
     }
     val currentDetails by rememberUpdatedState(showDetails)
@@ -224,18 +238,17 @@ internal fun rememberAgentChatViewport(
         }
     }
     val pendingKeys = if (viewport.ready) null else restoreKeys()
-    LaunchedEffect(viewport, pendingKeys) {
+    LaunchedEffect(viewport, pendingKeys, if (viewport.ready) 0 else archiveBlocks) {
         val keys = pendingKeys ?: return@LaunchedEffect
         // An existing session may publish its messages after its ID. Do not overwrite its anchor
         // with a temporary welcome row while restore is still preparing the real transcript.
-        if (saved?.anchorKey != null && saved.anchorKey != "welcome" && keys == listOf("welcome")) return@LaunchedEffect
-        snapshotFlow { viewport.listState.layoutInfo.totalItemsCount }.first { it == keys.size }
+        if (saved?.anchorKey != null && saved.anchorKey != "welcome" && archiveBlocks == 0 && keys == listOf("welcome")) return@LaunchedEffect
+        snapshotFlow { viewport.listState.layoutInfo.totalItemsCount }.first { it == archiveBlocks + keys.size }
         viewport.appScrolls++
         try {
             withFrameNanos { }
             if (saved != null) {
-                val index = saved.anchorKey?.let(keys::indexOf)?.takeIf { it >= 0 }
-                    ?: saved.index.coerceIn(0, keys.lastIndex.coerceAtLeast(0))
+                val index = restoredChatIndex(saved, keys, archiveBlocks)
                 viewport.listState.scrollToItem(index, saved.offset)
                 // Restore the exact reading anchor, even if new output arrived while hidden.
                 viewport.following = saved.following && !viewport.listState.canScrollForward

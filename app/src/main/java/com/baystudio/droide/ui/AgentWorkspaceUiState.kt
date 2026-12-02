@@ -67,6 +67,7 @@ class AgentWorkspaceUiState internal constructor(
     internal val backendId = mutableStateOf("droide")
     internal val preflightJob = mutableStateOf<Job?>(null)
     internal val submissionError = mutableStateOf<String?>(null)
+    internal val externalTranscriptCache = ExternalTranscriptCache()
     private val chatPositions = linkedMapOf<AgentChatConversationKey, AgentChatPosition>()
 
     init {

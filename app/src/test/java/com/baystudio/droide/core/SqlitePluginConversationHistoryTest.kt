@@ -39,6 +39,51 @@ class SqlitePluginConversationHistoryTest {
         assertNotNull("The operation must reject without destructive recovery", failure)
     }
 
+    @Test fun scrollingThroughSavedRowsDoesNotChangeSelectionOrInterruptTheRunningTurn() = runBlocking {
+        val db = store()
+        var id: String? = null
+        val expected = mutableListOf<String>()
+        // The fourth answer crosses a block boundary in storage but fits in one user-visible reply.
+        repeat(53) { i ->
+            val prompt = "Question $i"
+            val answer = if (i == 3) "one reply 🚀".repeat(4_000) else "Answer $i"
+            expected.add(prompt); expected.add(answer)
+            id = db.beginTurn(id, "codex", prompt, WorkspaceAgentMode.EDIT, "native-one").summary.id
+            db.finish(checkNotNull(id), answer, emptyList(), PluginHistoryStatus.COMPLETED)
+        }
+        val oldId = checkNotNull(id)
+        val old = checkNotNull(db.load(oldId))
+        val active = db.beginTurn(null, "codex", "Other conversation", WorkspaceAgentMode.EDIT, "native-two")
+        val end = old.messageKeys[1]
+        val rows = (0L until end step PluginTranscriptReader.PARTS_PER_BLOCK.toLong()).flatMap { start ->
+            db.readTranscriptBlock(oldId, start, end, includeLive = false)
+        }
+        assertEquals(expected, (rows + old.messages.drop(1)).map { it.content })
+        db.appendPartial(active.summary.id, listOf("still running"))
+        db.finish(active.summary.id, "still running", emptyList(), PluginHistoryStatus.COMPLETED)
+        assertEquals(active.summary.id, db.latest("codex")!!.summary.id)
+        // The visible archive is also readable while the same CLI owns the live turn.
+        val own = db.beginTurn(oldId, "codex", "Next prompt", WorkspaceAgentMode.EDIT, "native-one")
+        assertEquals("Question 0", db.readTranscriptBlock(oldId, 0, own.messageKeys[1], false).first().content)
+        db.finish(oldId, "finished normally", emptyList(), PluginHistoryStatus.COMPLETED)
+        Unit
+    }
+
+    @Test fun aVeryLongArchivedReplyPreservesEveryCodeUnitAndItsSingleAttachment() = runBlocking {
+        val db = store()
+        val turn = db.beginTurn(null, "codex", "Start", WorkspaceAgentMode.EDIT, "native")
+        val id = turn.summary.id
+        val full = "xyz🚀".repeat(160_000) + "\u0000END"
+        val media = ChatMediaRef("sample", "sample.png", "result.png", "image/png", 1L, 100L, 200L)
+        val saved = db.finishMediaTurn(id, full, emptyList(), PluginHistoryStatus.COMPLETED, listOf(media))
+        val rows = (0L until saved.endPart step PluginTranscriptReader.PARTS_PER_BLOCK.toLong()).flatMap { start ->
+            db.readTranscriptBlock(id, start, saved.endPart, false)
+        }
+        assertEquals("Start", rows.first().content)
+        assertEquals(full, rows.drop(1).joinToString("") { it.content })
+        assertEquals(listOf(media), rows.flatMap { it.media })
+    }
+
     @Test fun liveConnectionBlocksCaptureUntilActualCloseButClosedFilesRemainExportable() = runBlocking {
         val history = store()
         ExportWriterAdmission.beginCapture(root).use {

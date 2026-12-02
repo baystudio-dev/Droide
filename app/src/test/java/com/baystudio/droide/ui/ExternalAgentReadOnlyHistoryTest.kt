@@ -418,14 +418,10 @@ class ExternalAgentReadOnlyHistoryTest {
         val window = controller.openSaved(originalId, spec.id)
         assertNotNull(window.readOnlyReason); assertTrue(window.hasEarlier)
         assertTrue(window.messages.any { it.content == "Durable final checkpoint" })
-        val firstPart = window.firstPart
-        controller.pageHistory(spec.id, earlier = true); controller.idle()
-        val earlier = controller[spec.id].historyWindow!!
-        assertNotNull(earlier.readOnlyReason); assertEquals(originalId, earlier.summary.id)
-        assertEquals(firstPart, earlier.endPart)
-        assertTrue(earlier.messages.any { it.content == "Question 0" })
+        val older = store.readTranscriptBlock(originalId, 0, window.archiveEnd(), includeLive = true)
+        assertTrue(older.any { it.content == "Question 0" })
+        assertSame(window, controller[spec.id].historyWindow)
         assertNull(controller[spec.id].sessionId)
-        controller.pageHistory(spec.id, earlier = false); controller.idle()
         assertTrue(controller[spec.id].messages.any { it.content == "Durable final checkpoint" })
         assertEquals(1, store.listPage(spec.id).entries.size)
         assertEquals(original, evidence(originalId))

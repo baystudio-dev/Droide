@@ -463,24 +463,6 @@ internal class ExternalAgentSessionController(
         } finally { historyLoadingAgentId = null; if (historyJob === reader) historyJob = null }
     }
 
-    fun pageHistory(agentId: String, earlier: Boolean) {
-        val store = history ?: return
-        val window = this[agentId].historyWindow ?: return
-        if (busy || !admissionOpen() || pendingFinish != null || !scope.isActive || earlier && !window.hasEarlier) return
-        historyLoadingAgentId = agentId
-        historyJob = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                val page = store.load(window.summary.id, if (earlier) window.firstPart else null)
-                    ?: error("Saved plugin conversation is unavailable")
-                if (!closed) publishWindow(agentId, page, restored = true)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) {
-                states[agentId] = this@ExternalAgentSessionController[agentId].copy(persistenceError = "Cannot read older messages: ${failure.message ?: "storage error"}")
-            } finally { historyLoadingAgentId = null; historyJob = null }
-        }
-        historyJob?.start()
-    }
-
     private fun checkpointSoon(runId: Long, agentId: String) {
         if (history == null || checkpointJob != null || closed) return
         checkpointJob = scope.launch(start = CoroutineStart.LAZY) {

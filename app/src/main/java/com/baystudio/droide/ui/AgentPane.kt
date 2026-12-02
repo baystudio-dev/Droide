@@ -154,11 +154,15 @@ fun AgentPane(
         externalAgentTasks(externalState)
     } else todos
     var promptDelivery by rememberSaveable(agentBackendId) { mutableStateOf(AgentPromptDelivery.STEER) }
+    val historyWindow = if (usingExternalAgent) externalState.historyWindow else null
+    val archiveReader = if (historyWindow != null) externalController.history?.transcriptReader else null
+    val archiveEnd = if (archiveReader != null) historyWindow?.archiveEnd() ?: 0L else 0L
+    val archiveBlocks = archiveBlockCount(archiveEnd)
     val baseTranscriptMessages = if (usingExternalAgent) externalState.messages else baseDisplayedMessages
-    val visibleMessageIndices = remember(baseTranscriptMessages, showStreamDetails) {
+    val visibleMessageIndices = remember(baseTranscriptMessages, showStreamDetails, archiveEnd) {
         baseTranscriptMessages.indices.filter { index ->
             val part = baseTranscriptMessages[index].streamPart
-            part == null || part.visibleInChat(showStreamDetails)
+            (index != 0 || archiveEnd == 0L) && (part == null || part.visibleInChat(showStreamDetails))
         }
     }
     val transcriptMessages = remember(baseTranscriptMessages, visibleMessageIndices) { visibleMessageIndices.map(baseTranscriptMessages::get) }
@@ -225,7 +229,7 @@ fun AgentPane(
                 externalController.lifecycleBusyAgentId == agentBackendId))
     val activityTailKey = if (usingExternalAgent) "external-status-tail:$agentBackendId" else "native-status-tail:${streamState.runId}"
     fun restoreChatKeys(): List<String> = buildList {
-        if (transcriptMessages.isEmpty()) add("welcome")
+        if (transcriptMessages.isEmpty() && archiveBlocks == 0) add("welcome")
         addAll(transcriptKeys)
         if (!usingExternalAgent && parallelAgents.tasks.isNotEmpty()) add("parallel-agents:${parallelAgents.parentSessionId}")
         if (!usingExternalAgent) visibleStreamParts.forEach { add(agentActivityItemKey(streamState.runId, it.id)) }
@@ -238,7 +242,9 @@ fun AgentPane(
         if (showActivityTail) add(activityTailKey)
     }
     val chatActivity = AgentChatActivity(
-        messages = if (usingExternalAgent) transcriptMessages.size else baseDisplayedMessages.size,
+        messages = if (usingExternalAgent && historyWindow != null)
+            historyWindow.summary.messageCount + (externalState.messages.size - historyWindow.messages.size).coerceAtLeast(0)
+        else if (usingExternalAgent) transcriptMessages.size else baseDisplayedMessages.size,
         parts = if (usingExternalAgent) externalState.streamParts.size + externalState.liveMedia.size else streamParts.size + nativeLiveMedia.total,
         textBucket = if (usingExternalAgent) (externalState.liveText.length + externalState.liveThought.length) / 160 else activityCounts.textChars / 160,
         outputBucket = activityCounts.outputChars / 1024,
@@ -248,7 +254,7 @@ fun AgentPane(
         runId = if (usingExternalAgent) externalController.activeRun?.runId?.toString() else streamState.runId.toString(),
         busy = effectiveBusy,
     )
-    val chatViewport = rememberAgentChatViewport(uiState, conversationKey, savedChatPosition, ::restoreChatKeys, chatActivity, showStreamDetails)
+    val chatViewport = rememberAgentChatViewport(uiState, conversationKey, savedChatPosition, ::restoreChatKeys, chatActivity, showStreamDetails, archiveBlocks)
     val listState = chatViewport.listState
     val newActivityCount = chatViewport.unread
     val activityEntrances = remember(uiState, conversationKey) {
@@ -600,12 +606,6 @@ fun AgentPane(
             if (usingExternalAgent) externalState.persistenceError?.let {
                 DismissibleNotice(it, color = DroideColors.Error, ownerKey = conversationKey)
             }
-            if (usingExternalAgent) externalState.historyWindow?.let { window ->
-                if (window.hasEarlier || window.hasLater) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { externalController.pageHistory(agentBackendId, earlier = true) }, enabled = !externalBusy && window.hasEarlier) { Text("Earlier messages") }
-                    TextButton(onClick = { externalController.pageHistory(agentBackendId, earlier = false) }, enabled = !externalBusy && window.hasLater) { Text("Latest messages") }
-                }
-            }
             if (usingExternalAgent && hasUnsavedEditorText()) {
                 Text("CLI uses its saved working copy. Save editor changes to include them.",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -640,7 +640,17 @@ fun AgentPane(
                         ),
                         verticalArrangement = Arrangement.spacedBy(if (compactTranscript) 10.dp else 14.dp),
                     ) {
-                        if (transcriptMessages.isEmpty()) {
+                        if (archiveReader != null && historyWindow != null && archiveBlocks > 0) {
+                            items(archiveBlocks, key = ::archiveBlockKey) { index ->
+                                val stride = PluginTranscriptReader.PARTS_PER_BLOCK
+                                val start = index.toLong() * stride
+                                val block = ExternalTranscriptBlock(historyWindow.summary.id, start,
+                                    minOf(archiveEnd, start + 2L * stride + 1), historyWindow.readOnlyReason != null)
+                                ArchivedExternalMessages(archiveReader, uiState.externalTranscriptCache, block,
+                                    chatViewport.ready, showStreamDetails, agent.workDir, if (compactTranscript) 10.dp else 14.dp)
+                            }
+                        }
+                        if (transcriptMessages.isEmpty() && archiveBlocks == 0) {
                             item(key = "welcome") {
                                 Column(Modifier.fillMaxWidth().padding(top = if (compactTranscript) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text((selectedPlugin?.spec?.displayName ?: "DROIDE AGENT").uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DroideColors.Muted)
