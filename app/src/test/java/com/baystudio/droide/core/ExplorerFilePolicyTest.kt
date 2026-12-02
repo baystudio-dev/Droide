@@ -15,6 +15,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExplorerFilePolicyTest {
+    @Test fun deletingASelectedLiteralNameCannotDeleteAnIdenticalNestedFile() = withWorkspace { root ->
+        val literal = root.resolve("docs\\notes")
+        val nested = root.resolve("docs/notes")
+        nested.parentFile.mkdirs()
+        literal.writeText("same")
+        nested.writeText("same")
+        val timestamp = Files.getLastModifiedTime(literal.toPath())
+        Files.setLastModifiedTime(nested.toPath(), timestamp)
+        val repo = FileRepository(root)
+        runBlocking {
+            val row = repo.listFilesPage(options = DirectoryListingOptions.EXPLORER).entries.single { it.path == literal.name }
+            runCatching { repo.delete(repo.prepareExplorerDelete(row)) }
+            assertEquals("same", nested.takeIf { it.exists() }?.readText())
+            runCatching { repo.writeText(literal.name, "edited") }
+            assertEquals("same", nested.readText())
+        }
+    }
+
     @Test fun hiddenRuntimeTreeDoesNotConsumePageOrProduceAnEmptyContinuation() = withWorkspace { root ->
         root.resolve(".droide/run").mkdirs()
         root.resolve("a.kt").writeText("source")

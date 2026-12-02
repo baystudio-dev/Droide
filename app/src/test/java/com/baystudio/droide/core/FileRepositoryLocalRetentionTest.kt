@@ -102,7 +102,10 @@ class FileRepositoryLocalRetentionTest {
         root.resolve("folder/child.txt").writeText("retained child")
         val events = mutableListOf<String>()
         val probe = Probe().apply {
-            onSync = { events += "sync"; stage().resolve("child.txt").writeText("newer retained child") }
+            onSync = {
+                events += "sync"
+                root.resolve(receipt!!.preparation.relativePath).resolve("child.txt").writeText("newer retained child")
+            }
             custody = { saved ->
                 events += "custody"
                 assertSame(receipt, saved)
@@ -115,7 +118,10 @@ class FileRepositoryLocalRetentionTest {
         }
         assertTrue(repository(probe, after = { events += "observer" }).delete("folder"))
         assertEquals(listOf("sync", "observer", "custody"), events)
-        assertEquals("newer retained child", stage().resolve("child.txt").readText())
+        val retained = FileRepository(root).localDirectoryRecovery.list().items.single()
+        assertEquals(LocalDirectoryDeleteCustody.State.RETAINED, retained.state)
+        assertEquals(probe.receipt!!.preparation.relativePath, retained.retainedPath)
+        assertEquals("newer retained child", root.resolve(retained.retainedPath).resolve("child.txt").readText())
         assertSame(probe.receipt, probe.outcome!!.lastLocalReceipt)
         assertNull(probe.outcome!!.failure)
         assertEquals(1, probe.custodyCalls)
@@ -208,14 +214,18 @@ class FileRepositoryLocalRetentionTest {
         assertEquals(0, probe.custodyCalls)
     }
 
-    @Test fun defaultSessionStillCleansSuccessfulDeleteStage() = runBlocking {
+    @Test fun defaultSessionKeepsDeletedDirectoryRecoverable() = runBlocking {
         root.resolve("folder").mkdir()
         root.resolve("folder/child.txt").writeText("ordinary child")
         val participant = WorkspaceMutationParticipant { guard, mutation ->
             object : WorkspaceMutationSession(guard, mutation) {}
         }
-        assertTrue(repository(participant).delete("folder"))
-        assertTrue(root.list()!!.isEmpty())
+        val repo = repository(participant)
+        assertTrue(repo.delete("folder"))
+        assertFalse(root.resolve("folder").exists())
+        val retained = repo.localDirectoryRecovery.list().items.single()
+        assertEquals(LocalDirectoryDeleteCustody.State.RETAINED, retained.state)
+        assertEquals("ordinary child", root.resolve(retained.retainedPath).resolve("child.txt").readText())
     }
 
     @Test fun explicitFalseCustodyKeepsOrdinaryCleanup() = runBlocking {
@@ -226,12 +236,11 @@ class FileRepositoryLocalRetentionTest {
         assertEquals(1, probe.custodyCalls)
     }
 
-    @Test fun noParticipantKeepsDirectAndCallbackDeleteCleanup() = runBlocking {
+    @Test fun ordinaryFileDeletionCleansUpWithAndWithoutCallback() = runBlocking {
         for (callback in listOf(false, true)) {
-            root.resolve("folder").mkdir()
-            root.resolve("folder/child.txt").writeText("ordinary child")
+            root.resolve("ordinary.txt").writeText("ordinary child")
             val after: (suspend (FileRepository.Mutation) -> Unit)? = if (callback) ({ _ -> }) else null
-            assertTrue(repository(after = after).delete("folder"))
+            assertTrue(repository(after = after).delete("ordinary.txt"))
             assertTrue(root.list()!!.isEmpty())
         }
     }

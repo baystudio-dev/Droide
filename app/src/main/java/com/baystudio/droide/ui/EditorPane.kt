@@ -441,7 +441,7 @@ internal fun EditorPane(
         val ed = editorRef ?: return
         val text: CharSequence = ed.text
         if (findQuery.isEmpty()) return
-        val idx = text.indexOf(findQuery, (ed.cursor?.left ?: 0) + 1)
+        val idx = text.indexOf(findQuery, ed.cursor?.right ?: 0)
         val pos = if (idx == -1) text.indexOf(findQuery) else idx
         if (pos != -1) ed.setSelectionOffsets(pos, pos + findQuery.length)
     }

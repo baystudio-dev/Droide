@@ -459,12 +459,14 @@ class GitManager(
         try {
             g.use {
                 val cur = runCatching { it.repository.branch }.getOrNull() ?: "?"
-                val all = it.branchList().call().map { ref -> ref.name.removePrefix(Constants.R_HEADS) } +
-                    it.branchList().setListMode(org.eclipse.jgit.api.ListBranchCommand.ListMode.REMOTE)
-                        .call().map { ref -> ref.name }
+                val headRef = it.repository.fullBranch
+                val refs = it.branchList().setListMode(org.eclipse.jgit.api.ListBranchCommand.ListMode.ALL).call()
                 buildString {
                     appendLine("Current: $cur")
-                    all.distinct().forEach { name -> appendLine(if (name == cur || name.endsWith("/$cur")) "* $name" else "  $name") }
+                    for (ref in refs) {
+                        append(if (ref.name == headRef) "* " else "  ")
+                        appendLine(ref.name.removePrefix(Constants.R_HEADS))
+                    }
                 }
             }
         } catch (e: Exception) { "git error: ${e.message}" }
@@ -788,8 +790,15 @@ class GitManager(
 
 
     private fun validateRepoPath(path: String): String {
-        val normalized = path.trim().replace('\\', '/')
-        require(normalized.isNotBlank() && normalized.length <= 4_000 && '\u0000' !in normalized) { "Invalid repository path" }
+        require(path.isNotEmpty() && path.length <= 4_000 && '\u0000' !in path) { "Invalid repository path" }
+        val normalized = PathSecurity.workspaceSeparators(workDir, path)
+        if (normalized != path) {
+            // A deleted native filename can still be selected from the Git index.
+            val literal = path.removePrefix("./")
+            require(openExisting()?.use { it.repository.readDirCache().getEntry(literal) } == null) {
+                "This Git filename contains a literal backslash. Use the terminal for this path."
+            }
+        }
         require(!normalized.startsWith('/') && !Regex("^[A-Za-z]:/").containsMatchIn(normalized)) { "Absolute repository paths are not allowed" }
         PathSecurity.resolveWithin(workDir, normalized)
         return normalized.removePrefix("./")

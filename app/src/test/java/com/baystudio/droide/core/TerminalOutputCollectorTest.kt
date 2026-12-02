@@ -42,4 +42,30 @@ class TerminalOutputCollectorTest {
         collector.finish(); collector.finish()
         assertEquals("OK\uFFFD", streamed.toString())
     }
+
+    @Test fun truncatedHistoryStartsAtACompleteCodePointForEveryByteCut() {
+        val text = "X🚀OK"
+        val bytes = text.toByteArray()
+        for (capacity in 1..bytes.size) {
+            val live = StringBuilder()
+            val terminal = TerminalOutputCollector(capacity, live::append)
+            val tail = TailByteBuffer(capacity)
+            for (byte in bytes) {
+                val packet = byteArrayOf(byte)
+                terminal.append(packet)
+                tail.write(packet)
+            }
+            terminal.finish()
+            val expected = when (capacity) {
+                1 -> "K"
+                in 2..5 -> "OK"
+                6 -> "🚀OK"
+                else -> text
+            }
+            assertEquals(text, live.toString())
+            assertArrayEquals(bytes.takeLast(capacity).toByteArray(), tail.toByteArray())
+            assertEquals(capacity < bytes.size, terminal.truncated)
+            assertEquals("tail capacity $capacity", expected, terminal.output)
+        }
+    }
 }

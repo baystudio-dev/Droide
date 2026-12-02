@@ -24,7 +24,7 @@ object ExplorerFilePolicy {
 
     /** Canonical resolution prevents aliases, dot segments and links escaping the workspace. */
     fun normalizeProjectPath(root: File, relative: String): String {
-        val file = PathSecurity.resolveWithin(root, relative.replace('\\', '/'))
+        val file = PathSecurity.resolveWithin(root, PathSecurity.workspaceSeparators(root, relative))
         return root.canonicalFile.toPath().relativize(file.toPath()).joinToString("/")
     }
 

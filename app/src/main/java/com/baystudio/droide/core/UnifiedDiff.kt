@@ -1,5 +1,7 @@
 package com.baystudio.droide.core
 
+import org.eclipse.jgit.util.QuotedString
+
  
 enum class DiffLineKind { CONTEXT, ADD, REMOVE, META }
 
@@ -57,24 +59,31 @@ object UnifiedDiffParser {
             if (line.startsWith("diff --git ")) {
                 if (headers.isNotEmpty() || hunks.isNotEmpty()) flushFile()
                 headers += line
-                val parts = line.removePrefix("diff --git ").split(' ', limit = 2)
-                oldPath = parts.getOrNull(0)?.removePrefix("a/")
-                newPath = parts.getOrNull(1)?.removePrefix("b/")
+                val paths = line.removePrefix("diff --git ")
+                val split = gitPathSeparator(paths)
+                if (split >= 0) {
+                    oldPath = patchPath(paths.substring(0, split), "a/")
+                    newPath = patchPath(paths.substring(split + 1), "b/")
+                }
                 i++
                 continue
             }
             if (line.startsWith("--- ")) {
                 if (hunks.isNotEmpty()) flushFile()
-                oldPath = normalizePatchPath(line.removePrefix("--- ").substringBefore('\t'))
+                oldPath = patchPath(line.removePrefix("--- ").substringBefore('\t'), "a/")
                 headers += line
                 i++
                 continue
             }
             if (line.startsWith("+++ ")) {
-                newPath = normalizePatchPath(line.removePrefix("+++ ").substringBefore('\t'))
+                newPath = patchPath(line.removePrefix("+++ ").substringBefore('\t'), "b/")
                 headers += line
                 i++
                 continue
+            }
+            when {
+                line.startsWith("rename from ") || line.startsWith("copy from ") -> oldPath = gitPath(line.substringAfter(" from "))
+                line.startsWith("rename to ") || line.startsWith("copy to ") -> newPath = gitPath(line.substringAfter(" to "))
             }
             val legacy = legacyHunk.matchEntire(line)
             val match = hunk.matchEntire(line) ?: legacy
@@ -137,8 +146,28 @@ object UnifiedDiffParser {
         return result
     }
 
-    private fun normalizePatchPath(path: String): String? = when (path) {
-        "/dev/null" -> null
-        else -> path.removePrefix("a/").removePrefix("b/")
+    private fun gitPath(path: String): String =
+        if (path.startsWith('"') && path.endsWith('"')) QuotedString.GIT_PATH.dequote(path) else path
+
+    private fun patchPath(field: String, prefix: String): String? =
+        gitPath(field).takeUnless { it == "/dev/null" }?.removePrefix(prefix)
+
+    private fun gitPathSeparator(paths: String): Int {
+        if (paths.startsWith('"')) {
+            var i = 1
+            while (i < paths.length) {
+                when (paths[i]) {
+                    '\\' -> i++
+                    '"' -> return if (paths.getOrNull(i + 1) == ' ') i + 1 else -1
+                }
+                i++
+            }
+            return -1
+        }
+        // Mode-only diffs repeat the same path, which can itself contain " b/".
+        val middle = paths.length / 2
+        if (paths.startsWith(" b/", middle)) return middle
+        val quoted = paths.indexOf(" \"b/")
+        return if (quoted >= 0) quoted else paths.indexOf(" b/")
     }
 }

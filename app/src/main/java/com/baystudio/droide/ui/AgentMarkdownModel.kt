@@ -286,7 +286,7 @@ internal object AgentMarkdownParser {
             if (c == '`') {
                 val ticks = scan.runLength(i, '`')
                 if (scan.exhausted) { plain.append(source, i, source.length); break }
-                val close = scan.findRun('`', ticks, i + ticks)
+                val close = scan.closingBackticks(ticks, i + ticks)
                 if (close >= 0) {
                     add(source.substring(i + ticks, close).trimSinglePaddingSpace(), AgentMarkdownInlineKind.CODE)
                     i = close + ticks

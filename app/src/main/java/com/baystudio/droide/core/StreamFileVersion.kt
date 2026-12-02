@@ -29,7 +29,7 @@ class StreamFileVersion private constructor(
 
     /** No content allocation, and no following links at the leaf or in project parents. */
     internal fun requireMetadataMatches(root: File, relative: String) {
-        require(root.canonicalFile == canonicalRoot && normalize(relative) == relativePath) {
+        require(root.canonicalFile == canonicalRoot && normalize(root, relative) == relativePath) {
             "File version belongs to a different workspace path"
         }
         val path = checkedPath(canonicalRoot, relativePath)
@@ -68,7 +68,7 @@ class StreamFileVersion private constructor(
         suspend fun capture(root: File, relativePath: String): StreamFileVersion = withContext(Dispatchers.IO) {
             currentCoroutineContext().ensureActive()
             val canonicalRoot = root.canonicalFile
-            val relative = normalize(relativePath)
+            val relative = normalize(root, relativePath)
             val file = checkedPath(canonicalRoot, relative)
             val parents = existingParents(canonicalRoot, file)
             val observed = observe(file)
@@ -80,8 +80,8 @@ class StreamFileVersion private constructor(
             }
         }
 
-        private fun normalize(relative: String): String {
-            val path = relative.replace('\\', '/')
+        private fun normalize(root: File, relative: String): String {
+            val path = PathSecurity.workspaceSeparators(root, relative)
             require(!path.startsWith('/') && '\u0000' !in path) { "Expected a relative workspace file path" }
             val parts = path.split('/').filter { it.isNotEmpty() }
             require(parts.isNotEmpty() && parts.none { it == "." || it == ".." }) { "Invalid workspace file path" }

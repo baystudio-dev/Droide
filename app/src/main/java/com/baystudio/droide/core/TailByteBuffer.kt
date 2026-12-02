@@ -51,5 +51,13 @@ class TailByteBuffer(private val capacity: Int) {
         return result
     }
 
-    fun utf8(): String = toByteArray().toString(Charsets.UTF_8)
+    fun utf8(): String {
+        val bytes = toByteArray()
+        var first = 0
+        // A valid UTF-8 character can leave up to three continuation bytes at the cut.
+        if (truncated) {
+            while (first < minOf(3, bytes.size) && bytes[first].toInt() and 0xc0 == 0x80) first++
+        }
+        return String(bytes, first, bytes.size - first, Charsets.UTF_8)
+    }
 }

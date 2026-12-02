@@ -42,4 +42,14 @@ class AgentMarkdownMalformedInputTest {
         val code = "prefix " + "`".repeat(64) + "\n😄TAIL"
         assertEquals(code, (AgentMarkdownParser.parse("~~~text\n$code\n~~~").single() as AgentMarkdownBlock.CodeBlock).code)
     }
+
+    @Test fun codeSpansCloseOnlyOnAnEntireEqualLengthBacktickRun() {
+        for (source in listOf("Run `a``b` now", "Run ``a```b`` now")) {
+            val tokens = AgentMarkdownParser.parseInline(source)
+            val expected = if (source.startsWith("Run ``")) "a```b" else "a``b"
+            assertEquals(listOf(expected), tokens.filter { it.kind == AgentMarkdownInlineKind.CODE }.map { it.text })
+            assertEquals("Run $expected now", tokens.joinToString("") { it.text })
+        }
+        assertEquals("literal `one``", visible("literal `one``"))
+    }
 }

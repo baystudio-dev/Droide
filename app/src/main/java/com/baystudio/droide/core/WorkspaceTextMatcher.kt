@@ -34,8 +34,11 @@ internal object WorkspaceTextMatcher {
                 val excerpt = (if (startSnippet > 0) "…" else "") + raw.substring(startSnippet, endSnippet) +
                     (if (endSnippet < raw.length) "…" else "")
                 hits += TextSearchHit(path, line, at + 1, excerpt)
+                from = end
+            } else {
+                // A rejected prefix may overlap the next valid whole word.
+                from = at + 1
             }
-            from = end
         }
     }
 

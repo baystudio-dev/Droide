@@ -23,4 +23,27 @@ class UnifiedDiffParserTest {
         assertNull(lines.last().newLine)
         assertEquals("second", lines.last().text)
     }
+
+    @Test fun agentDiffKeepsRealDirectoriesCalledAOrB() {
+        for (path in listOf("b/config.ini", "a/b/config.ini", "b/b/file with spaces.txt")) {
+            val edit = UnifiedDiffParser.parse(AgentFileChanges.preview(path, "old\n", "new\n").diff).single()
+            assertEquals(path to path, edit.oldPath to edit.newPath)
+            val deletion = UnifiedDiffParser.parse(AgentFileChanges.preview(path, "old\n", null).diff).single()
+            assertEquals(path to null, deletion.oldPath to deletion.newPath)
+            val creation = UnifiedDiffParser.parse(AgentFileChanges.preview(path, null, "new\n").diff).single()
+            assertEquals(null to path, creation.oldPath to creation.newPath)
+        }
+    }
+
+    @Test fun pathsInGitModeOnlyAndRenameHeadersRetainSpacesAndQuotedBytes() {
+        val path = "sub dir b/item.sh"
+        val mode = UnifiedDiffParser.parse("diff --git a/$path b/$path\nold mode 100644\nnew mode 100755").single()
+        assertEquals(path to path, mode.oldPath to mode.newPath)
+        val rename = UnifiedDiffParser.parse("diff --git a/old name b/new title\nsimilarity index 100%\nrename from old name\nrename to new title").single()
+        assertEquals("old name" to "new title", rename.oldPath to rename.newPath)
+        val quoted = "\"a/b/caf\\303\\251.txt\""
+        val target = "\"b/b/caf\\303\\251.txt\""
+        val edit = UnifiedDiffParser.parse("diff --git $quoted $target\n--- $quoted\n+++ $target\n@@ -1 +1 @@\n-a\n+b\n").single()
+        assertEquals("b/café.txt" to "b/café.txt", edit.oldPath to edit.newPath)
+    }
 }

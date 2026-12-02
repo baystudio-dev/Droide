@@ -10,7 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GitProfessionalWorkflowTest {
-    private fun conflicted(root: File) {
+    private fun conflicted(root: File, current: String = "main\n", incoming: String = "feature\n") {
         Git.init().setDirectory(root).call().use { git ->
             git.repository.config.apply {
                 setString("user", null, "name", "Workflow Test")
@@ -20,11 +20,11 @@ class GitProfessionalWorkflowTest {
             git.add().addFilepattern(".").call(); git.commit().setMessage("base").call()
             val originalBranch = git.repository.branch
             git.checkout().setCreateBranch(true).setName("feature").call()
-            root.resolve("Main.txt").writeText("feature\n")
+            root.resolve("Main.txt").writeText(incoming)
             git.add().addFilepattern(".").call()
             val feature = git.commit().setMessage("feature").call()
             git.checkout().setName(originalBranch).call()
-            root.resolve("Main.txt").writeText("main\n")
+            root.resolve("Main.txt").writeText(current)
             git.add().addFilepattern(".").call(); git.commit().setMessage("main").call()
             assertEquals(MergeResult.MergeStatus.CONFLICTING, git.merge().include(feature).call().mergeStatus)
         }
@@ -218,4 +218,120 @@ class GitProfessionalWorkflowTest {
             assertEquals("source\n", root.resolve("src/Main.kt").readText())
         } finally { PathSecurity.deleteTreeNoFollow(root) }
     }
+
+    @Test fun discardRestoresOnlyTheSelectedFilenameIncludingItsTrailingSpace() = runBlocking {
+        val root = Files.createTempDirectory("git-literal-name-").toFile()
+        try {
+            val git = GitManager(root)
+            git.init()
+            git.configureIdentity("Workflow Test", "workflow@example.com")
+            val neighbor = root.resolve("note.md")
+            val selected = root.resolve("note.md ")
+            neighbor.writeText("original neighbor\n")
+            selected.writeText("original selected\n")
+            git.stageAll()
+            git.commitStaged("base")
+            neighbor.writeText("unsaved neighbor work\n")
+            selected.writeText("selected changes\n")
+            val change = git.changes().single { it.path == selected.name && !it.staged }
+            val result = git.discardWorkingTree(git.prepareDiscard(change.path))
+            assertFalse(result, result.startsWith("git error:"))
+            assertEquals("unsaved neighbor work\n", neighbor.readText())
+            assertEquals("original selected\n", selected.readText())
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+
+    @Test fun stageAndUnstageUseTheExactStatusEntry() = runBlocking {
+        val root = Files.createTempDirectory("git-stage-literal-").toFile()
+        try {
+            val git = GitManager(root)
+            git.init()
+            for (name in listOf(" plan.md", "plan.md", " ")) root.resolve(name).writeText("draft\n")
+            for (name in listOf(" plan.md", " ")) {
+                val entry = git.changes().single { it.path == name && !it.staged }
+                git.stage(entry.path)
+                assertEquals(listOf(name), git.changes().filter { it.staged }.map { it.path })
+                git.unstage(name)
+                assertTrue(git.changes().none { it.staged })
+            }
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+
+    @Test fun resolvingGeneratedMergeKeepsMarkdownUnderlineAndFollowingText() = runBlocking {
+        val root = Files.createTempDirectory("git-conflict-markdown-").toFile()
+        try {
+            val current = "Title\n=============\nCurrent paragraph\n"
+            conflicted(root, current, "Other title\nOther paragraph\n")
+            val git = GitManager(root)
+            val preview = git.conflictPreview("Main.txt")
+            assertEquals(current.trimEnd('\n'), preview.blocks.single().current)
+            val result = git.resolveConflictBlock(preview, 0, ConflictChoice.CURRENT)
+            assertFalse(result, result.startsWith("git error:"))
+            assertEquals(current, root.resolve("Main.txt").readText())
+            assertTrue(git.stage("Main.txt", allowConflictResolution = true).contains("Marked resolved"))
+            Git.open(root).use { assertTrue(it.status().call().conflicting.isEmpty()) }
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+
+    @Test fun conflictDelimitersMatchTheOpeningWidthAndKeepOrdinaryText() {
+        val content = "<<<<<<<<< A\r\nleft\r\n=======\r\n>>>>>>>example\r\n||||||||| base\r\nancestor\r\n" +
+            "=========\r\nright\r\n>>>>>>>>> B\r\n"
+        val block = MergeConflictResolver.blocks(content).single()
+        assertEquals("A", block.currentLabel)
+        assertEquals("left\n=======\n>>>>>>>example", block.current)
+        assertEquals("ancestor", block.base)
+        assertEquals("left\r\n=======\r\n>>>>>>>example\r\nright\r\n", MergeConflictResolver.resolve(content, 0, ConflictChoice.BOTH))
+        assertTrue(MergeConflictResolver.hasMarkers("<<<<<<< A\nincomplete\n"))
+        assertFalse(MergeConflictResolver.hasMarkers("Title\n=============\n"))
+    }
+
+    @Test fun branchListMarksOnlyTheCheckedOutLocalRef() = runBlocking {
+        val root = Files.createTempDirectory("git-branch-list-").toFile()
+        try {
+            val git = GitManager(root)
+            git.init()
+            git.configureIdentity("Workflow Test", "workflow@example.com")
+            root.resolve("notes").writeText("first\n")
+            git.stageAll()
+            git.commitStaged("base")
+            Git.open(root).use { repo ->
+                val current = repo.repository.branch
+                repo.branchCreate().setName("review/" + current).call()
+                val head = repo.repository.resolve(Constants.HEAD)
+                val remote = repo.repository.updateRef("refs/remotes/origin/" + current)
+                remote.setNewObjectId(head)
+                remote.update()
+                assertEquals(listOf("* " + current), git.branches().lines().filter { it.startsWith("* ") })
+                repo.checkout().setName(head.name).call()
+                assertTrue(git.branches().lines().none { it.startsWith("* ") })
+            }
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+    @Test fun backslashInALiteralGitNameNeverSelectsTheSlashNeighbor() = runBlocking {
+        val root = Files.createTempDirectory("git-literal-separator-").toFile()
+        try {
+            val literal = root.resolve("folder\\memo")
+            val nested = root.resolve("folder/memo")
+            nested.parentFile.mkdirs()
+            literal.writeText("literal base\n")
+            nested.writeText("nested base\n")
+            val git = GitManager(root)
+            git.init()
+            git.configureIdentity("Workflow Test", "workflow@example.com")
+            git.stageAll()
+            git.commitStaged("base")
+            literal.writeText("literal edit\n")
+            nested.writeText("nested work\n")
+            val entry = git.changes().single { it.path == literal.name }
+            runCatching { git.discardWorkingTree(git.prepareDiscard(entry.path)) }
+            assertEquals("nested work\n", nested.readText())
+            literal.delete()
+            runCatching { git.stage(entry.path) }
+            assertTrue(git.changes().none { it.path == "folder/memo" && it.staged })
+            root.resolve("folder/other").writeText("compatible input\n")
+            assertTrue(git.stage("folder\\other").contains("Staged"))
+            assertTrue(git.changes().any { it.path == "folder/other" && it.staged })
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+
 }

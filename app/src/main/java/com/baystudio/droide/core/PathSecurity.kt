@@ -20,6 +20,24 @@ object PathSecurity {
         return candidate.toFile()
     }
 
+    /** Accept pasted separator aliases only when they cannot redirect an existing native name. */
+    internal fun workspaceSeparators(root: File, relative: String): String {
+        if ('\\' !in relative) return relative
+        if (File.separatorChar != '\\') {
+            resolveWithin(root, relative)
+            var candidate = root
+            for (component in relative.split('/')) {
+                candidate = File(candidate, component)
+                if ('\\' in component) {
+                    require(!Files.exists(candidate.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        "This workspace name contains a literal backslash. Use the terminal for this path."
+                    }
+                }
+            }
+        }
+        return relative.replace('\\', '/')
+    }
+
     fun contains(root: File, candidate: File): Boolean {
         val rootPath: Path = root.canonicalFile.toPath().normalize()
         val child = candidate.canonicalFile.toPath().normalize()

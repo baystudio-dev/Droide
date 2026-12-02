@@ -1775,7 +1775,7 @@ class FileRepository internal constructor(
     }
 
     private fun normalizeRel(rel: String): String {
-        val normalized = rel.replace('\\', '/')
+        val normalized = PathSecurity.workspaceSeparators(root, rel)
         require(!normalized.startsWith('/')) { "Absolute paths are not allowed: $rel" }
         require('\u0000' !in normalized) { "Path contains NUL" }
         val segments = normalized.split('/').filter { it.isNotEmpty() }

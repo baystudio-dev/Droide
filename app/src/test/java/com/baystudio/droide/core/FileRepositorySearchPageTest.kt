@@ -117,4 +117,17 @@ class FileRepositorySearchPageTest {
             assertTrue(repo.glob("x".repeat(257)).startsWith("(glob error:"))
         } finally { PathSecurity.deleteTreeNoFollow(root) }
     }
+
+    @Test fun overlappingWholeWordAfterRejectedCandidateIsFoundInDiskAndEditor() = runBlocking {
+        val root = Files.createTempDirectory("droide-overlapping-words-").toFile()
+        try {
+            root.resolve("sample.txt").writeText("za-a-a\n")
+            val repo = FileRepository(root)
+            val word = TextSearchOptions(wholeWord = true)
+            assertEquals(listOf(4), repo.searchPage("a-a", options = word).hits.map { it.column })
+            val editor = authority(dirty("sample.txt", "zA-A-A a-a-a"))
+            assertEquals(listOf(4, 8), repo.searchPage("a-a", options = word, documents = editor).hits.map { it.column })
+            assertEquals(listOf(2), repo.searchPage("a-a").hits.map { it.column })
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
 }

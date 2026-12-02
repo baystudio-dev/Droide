@@ -41,6 +41,18 @@ internal class AgentMarkdownInlineScan(private val source: String) {
         return -1
     }
 
+    fun closingBackticks(length: Int, start: Int): Int {
+        var run = 0
+        for (index in start until source.length) {
+            if (!inspect()) return -1
+            if (source[index] == '`') run++ else {
+                if (run == length) return index - run
+                run = 0
+            }
+        }
+        return if (run == length) source.length - run else -1
+    }
+
     fun linkTargetEnd(start: Int): Int {
         var depth = 0
         var escaped = false

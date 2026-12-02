@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.core.*
@@ -101,6 +102,25 @@ class EditorPaneInteractionTest {
                         }
                     }
                 }
+            }
+        }
+    }
+
+
+    @Test @Config(qualifiers = "w360dp-h640dp")
+    fun findNextVisitsTheCaretThenTheNextNonOverlappingMatchAndWrapsOnAPhone() {
+        mount("ababa aba")
+        compose.runOnIdle {
+            editors().single().setSelection(0, 0)
+            assertTrue(bridge.requestFind())
+        }
+        compose.onNodeWithText("Find").performTextInput("aba")
+        for (offset in listOf(0, 6, 0)) {
+            compose.onNodeWithContentDescription("Find next").performClick()
+            compose.runOnIdle {
+                val cursor = editors().single().cursor
+                assertEquals(offset, cursor.left)
+                assertEquals(offset + 3, cursor.right)
             }
         }
     }
