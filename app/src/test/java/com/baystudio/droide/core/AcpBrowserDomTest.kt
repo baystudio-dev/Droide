@@ -28,17 +28,17 @@ class AcpBrowserDomTest {
         maxSubagentDepth = 0, browserController = browser, browserTabs = tabs)
     private lateinit var base: ExternalIdeToolRegistry.Binding
     private lateinit var connection: ExternalIdeToolRegistry.Binding
-    private val site = "https://preview.example.org/acp-fixture"
+    private val site = "http://127.0.0.1:8193/acp-fixture"
     private var typed = 0
     private val page = object : WebView(app) {
         override fun getUrl() = site
         override fun evaluateJavascript(script: String, resultCallback: ValueCallback<String>?) {
             val snapshot = if (script.contains("const a=") && script.contains("\"type\"") && script.contains("Sample query")) {
                 typed++
-                buildJsonObject { put("ok", true); put("action", "type"); put("target", "fixture-button"); put("accepted", true) }
+                buildJsonObject { put("ok", true); put("action", "type"); put("target", "fixture-search"); put("accepted", true) }
             } else buildJsonObject {
                 put("ok", true); put("url", site); put("lines", buildJsonArray { add("Preview search results") })
-                put("elements", buildJsonArray { add(buildJsonObject { put("ref", "fixture-button"); put("tag", "button") }) })
+                put("elements", buildJsonArray { add(buildJsonObject { put("id", "fixture-search"); put("tag", "input") }) })
             }
             resultCallback?.onReceiveValue(JsonPrimitive(snapshot.toString()).toString())
         }
@@ -101,15 +101,15 @@ class AcpBrowserDomTest {
         val response = result(read)
         assertEquals(response.toString(), JsonPrimitive(false), response["isError"])
         assertTrue(response.toString().contains("Preview search results"))
-        assertTrue(response.toString().contains("fixture-button"))
+        assertTrue(response.toString().contains("fixture-search"))
         session.end()
         assertEquals(JsonPrimitive(true), result(call("read")).getValue("isError"))
         session.begin("external-01", WorkspaceAgentMode.EDIT)
         assertEquals(JsonPrimitive(false), result(call("read")).getValue("isError"))
-        val type = result(call("type", connection, "target" to "fixture-button", "text" to "Sample query"))
+        val type = result(call("type", connection, "target" to "fixture-search", "text" to "Sample query"))
         assertEquals(type.toString(), JsonPrimitive(false), type["isError"])
         assertEquals(1, typed)
-        session.revoke()
+        session.begin("external-01", WorkspaceAgentMode.PLAN)
         assertFalse(service.approvals.hasSessionApproval(review.approvalSessionId, review.permissionScope,
             BrowserSiteSession.ACTION, checkNotNull(BrowserSiteSession.resource(site))))
     }

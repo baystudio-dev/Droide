@@ -14,7 +14,7 @@ internal class AcpBrowserSession(parent: Job) {
 
     fun attach() { attached = true }
 
-    class Grants(parent: Job) {
+    class Grants(val mode: WorkspaceAgentMode, parent: Job) {
         val id = "acp-browser-${UUID.randomUUID()}"
         val job = Job(parent)
         private val cleanupBound = AtomicBoolean()
@@ -33,7 +33,8 @@ internal class AcpBrowserSession(parent: Job) {
         end()
         if (!attached) return
         check(lifetime.isActive) { "ACP browser connection is closed" }
-        active = Turn(sessionId, mode, grants ?: Grants(lifetime).also { grants = it })
+        if (grants != null && grants?.mode != mode) revoke()
+        active = Turn(sessionId, mode, grants ?: Grants(mode, lifetime).also { grants = it })
     }
 
     @Synchronized fun end() {

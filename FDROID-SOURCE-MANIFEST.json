@@ -4072,7 +4072,7 @@
     "app/src/test/java/com/baystudio/droide/core/WorkspaceAcpCommandSafetyR30Test.kt": "2bdc00e1a2596f22dc14f94adf03d3d5968a47bc6cae2833c9eff0f4b22e9669",
     "app/src/test/java/com/baystudio/droide/core/WorkspaceAcpEventProjectionR30Test.kt": "b8b41833d7d0e79c7d42c97e81f329e5143921b2677fe60139cbda07f054b5b5",
     "app/src/test/java/com/baystudio/droide/core/WorkspaceAcpHostStopReasonR30Test.kt": "0190a7db3fcbc582c71d14bd3d239858ca7619ba06d986331968bde98e21837a",
-    "app/src/test/java/com/baystudio/droide/core/WorkspaceAcpHostTurnBoundaryR30Test.kt": "d723a6b41a7b5160f7f046c88fd913f3495ed667b10d8242a8e0ba0004c67f6d",
+    "app/src/test/java/com/baystudio/droide/core/WorkspaceAcpHostTurnBoundaryR30Test.kt": "ada44b3b80828cf862d3b2e900be93c954f53b4c76b80663b96f84872545c886",
     "app/src/test/java/com/baystudio/droide/core/WorkspaceAcpModeBoundaryTest.kt": "bd0fc29d51b3ce5efa268945a3b5d6f603328f986066f6183937422efe131ca5",
     "app/src/test/java/com/baystudio/droide/core/WorkspaceAcpModeToolExecutionTest.kt": "5c322dacc0ee1be473bc1572061cd5e4d0b30e892538dd025016ba783b6502f9",
     "app/src/test/java/com/baystudio/droide/core/WorkspaceAgentAvailabilityProbeTest.kt": "bf28b500fbcbc19c5159dc037b5691a4e761b373283e238315637626a4acf735",
@@ -6585,8 +6585,8 @@
     "third_party/jgit/upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/util/IO.java": "8b0b3c88227348a574312fa9ffb91c55c09e766dd61c668f60f7aaed97562f4e",
     "app/src/main/java/com/baystudio/droide/ui/ExternalTranscriptHistory.kt": "cbb4b2bc916baf7533874197e49abc2c391b9ff43a90f6131a59c6247e1b98a6",
     "app/src/test/java/com/baystudio/droide/ui/ExternalTranscriptScrollTest.kt": "ed0c3f44cc201876945b6798a75246af6012bda6b96f91120af8d9231d8d7ee3",
-    "app/src/main/java/com/baystudio/droide/core/AcpBrowserTool.kt": "e746c2a2723c20a135e81609a596820bb328edfde2f345e934db6a9963e6ae40",
-    "app/src/test/java/com/baystudio/droide/core/AcpBrowserDomTest.kt": "0bd9ff948834fd2321713622df160362c06c325509f1bde371427eb592f5318b"
+    "app/src/main/java/com/baystudio/droide/core/AcpBrowserTool.kt": "92be0986c49a05995f82e6b9845fd0dd8ad610f2d52e75b6d9149d6474f264bb",
+    "app/src/test/java/com/baystudio/droide/core/AcpBrowserDomTest.kt": "43fc510265eae9113d3d8ed23bf6f109434b3c8e14178a2f17b713ff075e67c1"
   },
   "fdroidAccepted": false
 }

@@ -157,7 +157,10 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         }
 
     @Test fun browserCallsAreAdmittedOnlyBetweenTheSentPromptAndItsReply() = unpreparedFixture { host, processes ->
-        val browser = AcpBrowserTool({ true }, {}) { _, turn, _ ->
+        val owners = mutableListOf<String>()
+        val released = mutableListOf<String>()
+        val browser = AcpBrowserTool({ true }, { released.add(it) }) { _, turn, _ ->
+            owners.add(turn.owner)
             buildJsonObject { put("success", true); put("session", turn.sessionId); put("mode", turn.mode.name) }.toString()
         }
         val base = ExternalIdeToolRegistry.bind("acp-host-browser", processes.root, object : ExternalIdeToolRegistry.Provider {
@@ -181,6 +184,16 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
             peer.finish(prompt)
             running.await()
             assertEquals(JsonPrimitive(true), read()["isError"])
+            val followUp = async { host.runTurn("opencode", "Read the next section", WorkspaceAgentMode.PLAN, null, {}) }
+            val second = peer.next("session/prompt")
+            assertEquals(JsonPrimitive(false), read()["isError"])
+            assertEquals(2, owners.size)
+            assertEquals(owners[0], owners[1])
+            host.selectBrowserChat("codex", "session_one")
+            assertEquals(listOf(owners.first()), released)
+            assertEquals(JsonPrimitive(true), read()["isError"])
+            peer.finish(second)
+            followUp.await()
         } finally { ExternalIdeToolRegistry.unbind(base) }
     }
 
