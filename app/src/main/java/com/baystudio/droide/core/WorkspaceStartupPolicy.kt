@@ -63,7 +63,10 @@ object WorkspaceStartupPolicy {
                                          readOnlyCatalog: Boolean = false, block: suspend () -> T): T {
         // A deadline between journal writes can strand a newly installed workspace. The
         // caller still owns cancellation. Temporary recovery only reads an existing catalog.
-        if (phase == WorkspaceStartupPhase.PROJECT_CATALOG && !readOnlyCatalog) return block()
+        if (phase == WorkspaceStartupPhase.PROJECT_CATALOG && !readOnlyCatalog) {
+            currentCoroutineContext().ensureActive()
+            return block()
+        }
         return bounded(phase, timeoutMs, projectId, block)
     }
 

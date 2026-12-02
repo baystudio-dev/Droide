@@ -87,6 +87,15 @@ class DefaultProjectStartupTest {
         }
     }
 
+    @Test fun missingStorageAfterReviewDoesNotRecreateTheRegistration() = fixture { app ->
+        val review = interruptAfterMembership(app)
+        val storage = app.resolve("catalog-startup")
+        Files.move(storage.toPath(), app.resolve("saved-registration").toPath())
+        val before = snapshot(app)
+        assertNotNull(runCatching { ProjectManager.forApplication(app).init(emptySetupGeneration = review.generation) }.exceptionOrNull())
+        assertEquals(before, snapshot(app))
+    }
+
     @Test fun applicationStartupRegistersBeforePublishingDefaultAndReopensAfterMoreProjects() = fixture { app ->
         val manager = ProjectManager.forApplication(app)
         manager.init()

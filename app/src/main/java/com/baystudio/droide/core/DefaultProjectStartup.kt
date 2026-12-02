@@ -36,7 +36,17 @@ internal class DefaultProjectStartup(
             val context = currentCoroutineContext()
             guard.requireRoot(app)
             val hasEvidence = AnchoredWorkspaceFiles(app).use { files ->
-                val existing = files.kind(storage.name) != AnchoredWorkspaceFiles.Kind.ABSENT
+                val storageKind = files.kind(storage.name)
+                val existing = storageKind != AnchoredWorkspaceFiles.Kind.ABSENT
+                if (emptySetupGeneration != null) {
+                    check(storageKind == AnchoredWorkspaceFiles.Kind.DIRECTORY &&
+                        files.kind(".droide") == AnchoredWorkspaceFiles.Kind.DIRECTORY &&
+                        files.kind("projects") == AnchoredWorkspaceFiles.Kind.DIRECTORY &&
+                        files.kind(storage.name + "/" + membership.name) == AnchoredWorkspaceFiles.Kind.FILE &&
+                        files.kind(storage.name + "/" + slot.name) == AnchoredWorkspaceFiles.Kind.ABSENT) {
+                        "The reviewed registration changed. Retry normal startup."
+                    }
+                }
                 // Do not enroll or migrate a pre-existing installation merely by opening it.
                 if (!existing && files.kind(".droide/projects.json") != AnchoredWorkspaceFiles.Kind.ABSENT) return@withRoot
                 ensureDirectory(files, ".droide")
