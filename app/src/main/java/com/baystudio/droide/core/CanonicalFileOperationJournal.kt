@@ -4,6 +4,7 @@ import android.database.Cursor
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.os.Build
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -1628,15 +1629,23 @@ internal class CanonicalFileOperationJournal(
     private fun <T> accessDatabase(verify: () -> Unit, readOnly: Boolean = false, action: (SQLiteDatabase) -> T): T =
         openExisting(readOnly).use { db ->
             verify()
-            check(db.version in 1..4) { "Unsupported authority schema" }
             if (!readOnly) databaseSizeLimitBytes?.let { db.setMaximumSize(it) }
-            db.beginTransaction()
+            val legacyRead = readOnly && Build.VERSION.SDK_INT < 35
+            when {
+                !readOnly -> db.beginTransaction()
+                Build.VERSION.SDK_INT >= 35 -> db.beginTransactionReadOnly()
+                // A top-level savepoint starts a deferred transaction on this dedicated rollback-mode connection.
+                else -> db.execSQL("SAVEPOINT journal_inspection")
+            }
             var failure: Throwable? = null
             try {
-                action(db).also { verify(); db.setTransactionSuccessful() }
+                check(db.version in 1..4) { "Unsupported authority schema" }
+                action(db).also { verify(); if (!legacyRead) db.setTransactionSuccessful() }
             } catch (error: Throwable) { failure = error; throw error }
             finally {
-                try { db.endTransaction() } catch (end: Throwable) {
+                try {
+                    if (legacyRead) db.execSQL("RELEASE journal_inspection") else db.endTransaction()
+                } catch (end: Throwable) {
                     if (failure == null) { failure = end; throw end }
                     if (failure !== end) failure.addSuppressed(end)
                 } finally {
@@ -1653,7 +1662,16 @@ internal class CanonicalFileOperationJournal(
         val parameters = SQLiteDatabase.OpenParams.Builder()
             .setOpenFlags((if (readOnly) SQLiteDatabase.OPEN_READONLY else SQLiteDatabase.OPEN_READWRITE) or
                 SQLiteDatabase.NO_LOCALIZED_COLLATORS)
-            .apply { if (!readOnly) { setJournalMode("DELETE"); setSynchronousMode("EXTRA") } }
+            .apply {
+                if (!readOnly) {
+                    setJournalMode("DELETE")
+                    setSynchronousMode("EXTRA")
+                } else if (Build.VERSION.SDK_INT < 35) {
+                    // Keep the savepoint's single connection until this read-only handle closes.
+                    @Suppress("DEPRECATION")
+                    setIdleConnectionTimeout(Long.MAX_VALUE)
+                }
+            }
             .setErrorHandler(DatabaseErrorHandler {
                 throw SQLiteDatabaseCorruptException("Authority is corrupt; existing bytes were preserved")
             }).build()

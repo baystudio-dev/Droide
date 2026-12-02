@@ -382,6 +382,7 @@ class CanonicalJournalBootstrapTest {
         }
     }
 
+    @Config(sdk = [29, 35])
     @Test fun readOnlyInspectionPreservesEmptyAndPendingAuthorityBytes() {
         val f = Fixture()
         val journal = f.journal(f.create())

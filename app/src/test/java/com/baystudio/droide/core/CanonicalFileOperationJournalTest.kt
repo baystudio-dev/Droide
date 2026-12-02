@@ -1,5 +1,7 @@
 package com.baystudio.droide.core
 
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteFullException
 import java.io.File
 import java.io.IOException
@@ -28,6 +30,36 @@ import org.robolectric.annotation.SQLiteMode
 @Config(application = android.app.Application::class, sdk = [35])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class CanonicalFileOperationJournalTest {
+    @Config(sdk = [29, 35])
+    @Test fun readOnlyReviewSharesItsSnapshotWithReadersAndPreventsAnExclusiveWriter() = fixture { f ->
+        val policy = CanonicalJournalRetention.Policy(4, 2_000_000)
+        f.journal().enableCompletionRetention(policy, empty)
+        val flags = SQLiteDatabase.NO_LOCALIZED_COLLATORS
+        SQLiteDatabase.openDatabase(f.database.path, null, SQLiteDatabase.OPEN_READONLY or flags).use { reader ->
+            SQLiteDatabase.openDatabase(f.database.path, null, SQLiteDatabase.OPEN_READWRITE or flags).use { writer ->
+                writer.rawQuery("PRAGMA busy_timeout=0", null).use { assertTrue(it.moveToFirst()) }
+                val version = reader.version
+                val before = tree(f.base)
+                var observed = false
+                val journal = f.journal(checkpoint = { at ->
+                    if (at == "preflight-receipts-observed") {
+                        assertEquals(version, reader.version)
+                        assertThrows(SQLiteDatabaseLockedException::class.java) {
+                            writer.beginTransaction()
+                            writer.endTransaction()
+                        }
+                        observed = true
+                    }
+                })
+                assertEquals(policy, journal.collectRetentionReview(empty).policy)
+                assertTrue(observed)
+                writer.beginTransaction()
+                writer.endTransaction()
+                assertEquals(before, tree(f.base))
+            }
+        }
+    }
+
     @Test fun emptyAuthorityReadLeavesTheExplicitEnrollmentAndWorkspaceUnchanged() = fixture { f ->
         val before = tree(f.base)
         repeat(3) { assertNull(f.journal().read()) }
