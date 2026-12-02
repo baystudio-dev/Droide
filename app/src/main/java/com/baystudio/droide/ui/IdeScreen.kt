@@ -998,10 +998,11 @@ internal fun IdeScreen(
             }
             val visibleExplorer = !browserExpanded && ((sidebarRendered && sidebarTool == DroideRailTool.Files) ||
                 (workspaceContentVisible && !expanded && workspaceTab == 0 && !showSearch))
+            val showExplorerTree = explorerState.treeMode
+            val explorerReady = uiResumed && recoveryReady
             SideEffect {
                 reportStatusBar(editorStatusBar)
-                explorerRefresh.updateVisibility(explorerLease, uiResumed && recoveryReady,
-                    visibleExplorer, explorerTreeMode(explorerState.query))
+                explorerRefresh.updateVisibility(explorerLease, explorerReady, visibleExplorer, showExplorerTree)
                 visibleFiles.update(WorkspaceVisibilityReconciler.Visibility(
                     resumed = uiResumed && recoveryReady,
                     editor = visibleEditor,

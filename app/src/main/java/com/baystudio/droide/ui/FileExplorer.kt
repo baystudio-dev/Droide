@@ -140,7 +140,7 @@ private fun WorkspaceFileExplorer(
             importCopyRecoveryActions(controller))
     }
     val paging = state.loadingPages
-    val treeMode = explorerTreeMode(state.query)
+    val treeMode = state.treeMode
 
     suspend fun userDirectory(requested: String): String = withContext(Dispatchers.IO) {
         val normalized = ExplorerFilePolicy.requireUserTarget(files.root, requested)

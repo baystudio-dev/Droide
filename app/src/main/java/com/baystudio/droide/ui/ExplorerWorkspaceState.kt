@@ -143,6 +143,7 @@ class ExplorerWorkspaceState {
         }
     }
     var query by mutableStateOf("")
+    internal val treeMode by derivedStateOf { explorerTreeMode(query) }
     var searchResults by mutableStateOf<List<String>>(emptyList())
     var searchNotice by mutableStateOf<String?>(null)
     internal var workspaceRevision by androidx.compose.runtime.mutableLongStateOf(0L)

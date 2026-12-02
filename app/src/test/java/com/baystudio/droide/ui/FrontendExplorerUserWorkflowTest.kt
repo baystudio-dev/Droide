@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.baystudio.droide.core.FileRepository
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -99,21 +100,25 @@ class FrontendExplorerUserWorkflowTest {
 
     @Test fun repeatedWorkspaceWritesStillLetTheCurrentFilenameSearchPublish() {
         root.resolve("needle.kt").writeText("result")
-        mount()
-        compose.mainClock.autoAdvance = false
-        fun awaitWhileWriting(expected: Set<String>) = compose.waitUntil(5_000) {
-            compose.runOnUiThread { explorer.workspaceRevision++ }
-            compose.mainClock.advanceTimeBy(96)
-            explorer.searchResults.toSet() == expected
+        explorer.query = "needle"
+        compose.setContent {
+            LaunchedEffect(explorer) {
+                while (true) {
+                    delay(96)
+                    explorer.workspaceRevision++
+                }
+            }
+            DroideTheme { Box(Modifier.width(360.dp).height(640.dp)) {
+                compose.TestFileExplorer(repository, explorer, onOpen = {})
+            } }
         }
-        try {
-            compose.runOnUiThread { explorer.query = "needle" }
-            awaitWhileWriting(setOf("needle.kt"))
-            root.resolve("needle-new.kt").writeText("new result")
-            awaitWhileWriting(setOf("needle.kt", "needle-new.kt"))
-        } finally {
-            compose.mainClock.autoAdvance = true
+        fun awaitResults(expected: Set<String>) = compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            explorer.workspaceRevision >= 3 && explorer.searchResults.toSet() == expected
         }
+        awaitResults(setOf("needle.kt"))
+        root.resolve("needle-new.kt").writeText("new result")
+        awaitResults(setOf("needle.kt", "needle-new.kt"))
     }
 
     @Test fun refreshRepeatsTheActiveSearchAfterTerminalCreatesAFile() {

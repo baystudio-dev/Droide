@@ -43,7 +43,8 @@ internal fun ComposeContentTestRule.TestFileExplorer(
             now = { mainClock.currentTime })
     }
     val lease = remember(refresh) { refresh.newUiLease() }
-    SideEffect { refresh.updateVisibility(lease, true, true, explorerTreeMode(state.query)) }
+    val showTree = state.treeMode
+    SideEffect { refresh.updateVisibility(lease, true, true, showTree) }
     DisposableEffect(refresh) { onDispose { refresh.detach(lease); refresh.close() } }
     FileExplorer(files, state, refresh, lease, onOpen, canMutatePath, onRenamed, imports = imports, onExport = onExport,
         onExportStatus = onExportStatus, exportStatusLabel = exportStatusLabel, onDismissExportStatus = onDismissExportStatus, preparePathMutation = preparePathMutation)
