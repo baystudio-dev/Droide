@@ -1,0 +1,1 @@
+Local ACP chat adapters such as OpenCode can use Droide’s browser to read pages and interact with forms. External CLI conversations scroll as one history. Explorer resumes interrupted refreshes. Git file operations work more reliably on Android 10, and the first launch of the local runtime has more time to finish.

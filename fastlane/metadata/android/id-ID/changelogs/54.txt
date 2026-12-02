@@ -1,0 +1,1 @@
+Chat CLI lokal lewat ACP, termasuk OpenCode, kini bisa membaca halaman dan mengisi formulir di browser Droide. Riwayat chat CLI bisa digulir dalam satu percakapan. Explorer melanjutkan refresh yang terputus. Operasi file Git di Android 10 lebih andal, dan lingkungan Linux mendapat waktu untuk menyelesaikan startup pertama.
