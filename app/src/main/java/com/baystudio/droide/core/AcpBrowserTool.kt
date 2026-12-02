@@ -9,25 +9,31 @@ import kotlinx.serialization.json.*
 internal class AcpBrowserSession(parent: Job) {
     val lifetime = Job(parent)
     @Volatile private var active: Turn? = null
-    @Volatile private var connected = false
+    private var grants: Grants? = null
+    @Volatile private var attached = false
 
-    fun connected() { connected = true }
+    fun attach() { attached = true }
 
-    class Turn(val sessionId: String, val mode: WorkspaceAgentMode, parent: Job) {
-        val owner = "acp-browser-${UUID.randomUUID()}"
+    class Grants(parent: Job) {
+        val id = "acp-browser-${UUID.randomUUID()}"
         val job = Job(parent)
         private val cleanupBound = AtomicBoolean()
 
-        fun onEndOnce(release: (String) -> Unit) {
-            if (cleanupBound.compareAndSet(false, true)) job.invokeOnCompletion { release(owner) }
+        fun onRevoke(release: (String) -> Unit) {
+            if (cleanupBound.compareAndSet(false, true)) job.invokeOnCompletion { release(id) }
         }
+    }
+
+    class Turn(val sessionId: String, val mode: WorkspaceAgentMode, val grants: Grants) {
+        val owner get() = grants.id
+        val job = Job(grants.job)
     }
 
     @Synchronized fun begin(sessionId: String, mode: WorkspaceAgentMode) {
         end()
-        if (!connected) return
+        if (!attached) return
         check(lifetime.isActive) { "ACP browser connection is closed" }
-        active = Turn(sessionId, mode, lifetime)
+        active = Turn(sessionId, mode, grants ?: Grants(lifetime).also { grants = it })
     }
 
     @Synchronized fun end() {
@@ -36,10 +42,14 @@ internal class AcpBrowserSession(parent: Job) {
         previous?.job?.cancel()
     }
 
-    fun close() {
-        lifetime.cancel()
+    @Synchronized fun revoke() {
         end()
+        val previous = grants
+        grants = null
+        previous?.job?.cancel()
     }
+
+    fun close() { lifetime.cancel(); revoke() }
 
     suspend fun <T> use(block: suspend (Turn, () -> Boolean) -> T): T = coroutineScope {
         val turn = checkNotNull(active) { "Browser tools require an active ACP prompt" }
@@ -69,7 +79,7 @@ internal class AcpBrowserTool(
             check(enabled()) { "Droide browser is disabled for this workspace" }
             AgentPluginJsonSchema.requireValid(definition.getValue("inputSchema").jsonObject, arguments)
             return session.use { turn, current ->
-                turn.onEndOnce(release)
+                turn.grants.onRevoke(release)
                 val text = execute(arguments, turn, current)
                 val operation = arguments.getValue("operation").jsonPrimitive.content
                 AgentToolResultSemantics.classify("browser", text, operation).annotate("browser", text)

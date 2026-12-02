@@ -65,7 +65,7 @@ internal object ExternalIdeToolRegistry {
         synchronized(entries) {
             check(entries[binding.workspaceId] === parent && session.lifetime.isActive) { "ACP browser connection expired" }
             parent.connections[child.binding.token] = child
-            session.connected()
+            session.attach()
         }
         session.lifetime.invokeOnCompletion {
             retire(synchronized(entries) { parent.connections.remove(child.binding.token) })

@@ -300,7 +300,7 @@ object AgentTools {
         val mediaCopyAttempts: MediaCopyAttemptLedger = MediaCopyAttemptLedger(),
         val onProgress: (AgentToolProgress) -> Unit = {},
     ) {
-        // ACP permission dialogs display the CLI's native session ID. Grants belong to Droide's own turn.
+        // ACP dialogs display the CLI's native session ID. Grants use a distinct Droide-owned identity.
         internal var acpBrowserOwner: String? = null
         internal val approvalOwner get() = acpBrowserOwner ?: provenance.sessionId.ifBlank { sessionId.orEmpty() }
         val permissionScope: String get() = if (acpBrowserOwner != null) EXTERNAL_ACP_PERMISSION_SCOPE else AgentPermissionScope.id(mode, provenance)

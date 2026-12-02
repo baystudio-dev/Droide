@@ -92,6 +92,12 @@ fun AgentPane(
     var agentBackendId by uiState.backendId
     var showAgentBackendMenu by remember { mutableStateOf(false) }
     val externalController = uiState.externalController
+    fun selectBackend(id: String) {
+        if (id != agentBackendId) {
+            agentPlugins?.selectBrowserChat(id, externalController[id].sessionId)
+            agentBackendId = id
+        }
+    }
     val retainedRecoveryAllowed by rememberUpdatedState(!busy && !externalController.busy)
     var retainedRecovery by remember(agentPlugins, agentBackendId) { mutableStateOf<AgentRetainedRecoveryController?>(null) }
     fun openRecovery(earlier: Int?) {
@@ -964,7 +970,7 @@ fun AgentPane(
                                         text = { Column { Text("Droide Agent"); Text("Built-in", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) } },
                                         enabled = !busy && !externalBusy && !preflightBusy,
                                         trailingIcon = if (agentBackendId == "droide") {{ Icon(Icons.Default.Check, null) }} else null,
-                                        onClick = { agentBackendId = "droide"; showAgentBackendMenu = false },
+                                        onClick = { selectBackend("droide"); showAgentBackendMenu = false },
                                     )
                                     pluginAvailability.forEach { item ->
                                         DropdownMenuItem(
@@ -977,7 +983,7 @@ fun AgentPane(
                                             trailingIcon = if (agentBackendId == item.spec.id) {{ Icon(Icons.Default.Check, null) }} else null,
                                             onClick = {
                                                 showAgentBackendMenu = false
-                                                if (item.available) agentBackendId = item.spec.id
+                                                if (item.available) selectBackend(item.spec.id)
                                                 else onOpenAgentExtensions?.invoke(item.spec.familyId)
                                             },
                                         )

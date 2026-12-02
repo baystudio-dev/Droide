@@ -1776,6 +1776,7 @@ internal fun IdeScreen(
                 onPickDroide = { saved -> launchUserAction {
                     check(!agentUiState.externalController.busy && agentUiState.preflightJob.value?.isActive != true) { "Finish the active task or use Stop before opening another conversation." }
                     agent.loadSession(saved, requireIdle = true)
+                    agentPlugins.selectBrowserChat("droide", null)
                     agentUiState.backendId.value = "droide"
                     showSessions = false
                     openAgentPane()
@@ -1784,6 +1785,7 @@ internal fun IdeScreen(
                     check(!agent.busy.value && !agentUiState.externalController.busy && agentUiState.preflightJob.value?.isActive != true) { "Finish the active task or use Stop before opening another conversation." }
                     val saved = agentUiState.externalController.openSaved(entry.id, entry.agentId)
                     check(!agent.busy.value && agentUiState.preflightJob.value?.isActive != true) { "The active task changed; finish it or use Stop before opening another conversation." }
+                    agentPlugins.selectBrowserChat(saved.summary.agentId, saved.summary.nativeSessionId)
                     agentUiState.backendId.value = saved.summary.agentId
                     agent.setMode(if (saved.summary.mode == WorkspaceAgentMode.PLAN) AgentMode.PLAN else AgentMode.BUILD)
                     showSessions = false

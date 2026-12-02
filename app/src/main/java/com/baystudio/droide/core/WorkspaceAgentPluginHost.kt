@@ -176,7 +176,7 @@ class WorkspaceAgentPluginHost internal constructor(
                 configuration.collaborationModeConfigId != value.collaborationModeConfigId ||
                 configuration.collaborationModeObserved != value.collaborationModeObserved) {
                 configurationRevision++
-                rpc.browserSession.end()
+                rpc.browserSession.revoke()
             }
             configuration = value
         }
@@ -363,6 +363,12 @@ class WorkspaceAgentPluginHost internal constructor(
 
     suspend fun availability(): List<WorkspaceAgentAvailability> =
         WorkspaceAgentAvailabilityProbe.inspect(processHost::resolveExecutable)
+
+    internal fun selectBrowserChat(agentId: String, sessionId: String?) {
+        sessions.values.forEach { live ->
+            if (live.spec.id != agentId || live.sessionId != sessionId) live.rpc.browserSession.revoke()
+        }
+    }
 
     override suspend fun runTurn(
         agentId: String,
@@ -1475,7 +1481,7 @@ internal class AcpNdjsonConnection(
         // A connection owns one native session. Retire its outstanding authority before binding can reject reuse;
         // queued file replies/writes must not retain authority from a failed ownership transition.
         authorityEpoch.incrementAndGet()
-        browserSession.end()
+        browserSession.revoke()
         readSessionBinding = null
         mutationTurnBinding = null
         permissionLedger.clear()
@@ -1612,7 +1618,7 @@ internal class AcpNdjsonConnection(
         require(sessionId == expectedSessionId) { "ACP session mismatch" }
         synchronized(this) {
             authorityEpoch.incrementAndGet()
-            browserSession.end()
+            browserSession.revoke()
             mutationTurnBinding = null
             accessPolicy.setMode(WorkspaceAgentMode.PLAN)
             permissionLedger.clear()
