@@ -40,6 +40,7 @@ object UnifiedDiffParser {
         val result = mutableListOf<DiffFile>()
         var oldPath: String? = null
         var newPath: String? = null
+        var standardPrefixes = true
         var headers = mutableListOf<String>()
         var hunks = mutableListOf<DiffHunk>()
         var i = 0
@@ -50,9 +51,13 @@ object UnifiedDiffParser {
             }
             oldPath = null
             newPath = null
+            standardPrefixes = true
             headers = mutableListOf()
             hunks = mutableListOf()
         }
+
+        fun patchPath(path: String, prefix: String): String? =
+            path.takeUnless { it == "/dev/null" }?.let { if (standardPrefixes) it.removePrefix(prefix) else it }
 
         while (i < source.size) {
             val line = source[i]
@@ -62,21 +67,24 @@ object UnifiedDiffParser {
                 val paths = line.removePrefix("diff --git ")
                 val split = gitPathSeparator(paths)
                 if (split >= 0) {
-                    oldPath = patchPath(paths.substring(0, split), "a/")
-                    newPath = patchPath(paths.substring(split + 1), "b/")
+                    val old = gitPath(paths.substring(0, split))
+                    val new = gitPath(paths.substring(split + 1))
+                    standardPrefixes = old.startsWith("a/") && new.startsWith("b/")
+                    oldPath = patchPath(old, "a/")
+                    newPath = patchPath(new, "b/")
                 }
                 i++
                 continue
             }
             if (line.startsWith("--- ")) {
                 if (hunks.isNotEmpty()) flushFile()
-                oldPath = patchPath(line.removePrefix("--- ").substringBefore('\t'), "a/")
+                oldPath = patchPath(gitPath(line.removePrefix("--- ").substringBefore('\t')), "a/")
                 headers += line
                 i++
                 continue
             }
             if (line.startsWith("+++ ")) {
-                newPath = patchPath(line.removePrefix("+++ ").substringBefore('\t'), "b/")
+                newPath = patchPath(gitPath(line.removePrefix("+++ ").substringBefore('\t')), "b/")
                 headers += line
                 i++
                 continue
@@ -149,9 +157,6 @@ object UnifiedDiffParser {
     private fun gitPath(path: String): String =
         if (path.startsWith('"') && path.endsWith('"')) QuotedString.GIT_PATH.dequote(path) else path
 
-    private fun patchPath(field: String, prefix: String): String? =
-        gitPath(field).takeUnless { it == "/dev/null" }?.removePrefix(prefix)
-
     private fun gitPathSeparator(paths: String): Int {
         if (paths.startsWith('"')) {
             var i = 1
@@ -167,7 +172,11 @@ object UnifiedDiffParser {
         // Mode-only diffs repeat the same path, which can itself contain " b/".
         val middle = paths.length / 2
         if (paths.startsWith(" b/", middle)) return middle
+        if (paths.length % 2 == 1 && paths[middle] == ' ' &&
+            paths.regionMatches(0, paths, middle + 1, middle)) return middle
         val quoted = paths.indexOf(" \"b/")
-        return if (quoted >= 0) quoted else paths.indexOf(" b/")
+        if (quoted >= 0) return quoted
+        val standard = paths.indexOf(" b/")
+        return if (standard >= 0) standard else paths.indexOf(' ')
     }
 }

@@ -46,4 +46,14 @@ class UnifiedDiffParserTest {
         val edit = UnifiedDiffParser.parse("diff --git $quoted $target\n--- $quoted\n+++ $target\n@@ -1 +1 @@\n-a\n+b\n").single()
         assertEquals("b/café.txt" to "b/café.txt", edit.oldPath to edit.newPath)
     }
+
+    @Test fun gitNoPrefixKeepsModeOnlyFilenamesAndLiteralLeadingDirectories() {
+        for (path in listOf("task.sh", "a/job b/parser.sh", "b/real name.sh")) {
+            val heading = "diff --git $path $path"
+            val mode = UnifiedDiffParser.parse("$heading\nold mode 100644\nnew mode 100755").single()
+            assertEquals(path to path, mode.oldPath to mode.newPath)
+            val changed = UnifiedDiffParser.parse("$heading\n--- $path\n+++ $path\n@@ -1 +1 @@\n-a\n+b").single()
+            assertEquals(path to path, changed.oldPath to changed.newPath)
+        }
+    }
 }
