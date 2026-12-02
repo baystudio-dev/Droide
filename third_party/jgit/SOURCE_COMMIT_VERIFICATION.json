@@ -3,6 +3,14 @@
   "commit": "9d12b89dd9e7c17eb958d923dde4001995c47a5c",
   "status": "verified",
   "files": {
+    "org/eclipse/jgit/dircache/DirCacheCheckout.java": {
+      "sha256": "41a04606b398cbd3c2fa792173739e372db4ea215f812a546c52d929b3183015",
+      "git_blob_sha1": "6ae5153c1227d85a9b42b098ea6cc43879b84811",
+      "commit_source_url": "https://eclipse.googlesource.com/jgit/jgit/+/9d12b89dd9e7c17eb958d923dde4001995c47a5c/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCacheCheckout.java?format=TEXT",
+      "saved_commit_source": "upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/dircache/DirCacheCheckout.java",
+      "http_status": 200,
+      "gitiles_response_sha256": "7a537e4e08d1ede57e94c025bcd885c45ac03b3f83186bf8d51b450cf6160cd2"
+    },
     "org/eclipse/jgit/internal/storage/file/GC.java": {
       "sha256": "f06d03490b8200d889d53a5c6370511b4437fc5007149e7e148087fb0eb545aa",
       "git_blob_sha1": "3cc43ebb049ff870f98b0570c4c9779616771ae2",
@@ -34,6 +42,14 @@
       "saved_commit_source": "upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/transport/HttpAuthMethod.java",
       "http_status": 200,
       "gitiles_response_sha256": "07338bc4d85591cb9e9283f08dde81911000e51595fbfe82cb83c6cf0a6abec1"
+    },
+    "org/eclipse/jgit/util/IO.java": {
+      "sha256": "8b0b3c88227348a574312fa9ffb91c55c09e766dd61c668f60f7aaed97562f4e",
+      "git_blob_sha1": "8cc53162712bd8a2c72ebb7f9930dfb6f0dadb8b",
+      "commit_source_url": "https://eclipse.googlesource.com/jgit/jgit/+/9d12b89dd9e7c17eb958d923dde4001995c47a5c/org.eclipse.jgit/src/org/eclipse/jgit/util/IO.java?format=TEXT",
+      "saved_commit_source": "upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/util/IO.java",
+      "http_status": 200,
+      "gitiles_response_sha256": "5979dd6ef432775165a72f4be03b66b703157496371b80959946b53061156f70"
     }
   }
 }

@@ -1441,8 +1441,8 @@
          </artifact>
       </component>
       <component group="com.baystudio.compat" name="jgit-android-compat" version="6.10.1.202505221210-r-droide-reconstruction1">
-         <artifact name="jgit-android-compat-6.10.1.202505221210-r-droide-reconstruction1.jar">
-            <sha256 value="34ddf32173ff109392e7b123aae599426cd846aee02bb28d6fff550bd141ed3b" origin="Measured reconstructed derivative; third_party/jgit/REBUILD.json"/>
+         <artifact name="jgit-android-compat-6.10.1.202505221210-r-droide-reconstruction1-api29.jar">
+            <sha256 value="14f6165de93f7a12563988c8573a13d28a95ea7e36ada22da1a851e4ae21deeb" origin="Measured reconstructed derivative; third_party/jgit/REBUILD.json"/>
          </artifact>
          <artifact name="jgit-android-compat-6.10.1.202505221210-r-droide-reconstruction1.pom">
             <sha256 value="01ffcf4b7352e84b98feb94d9cd2593db5bfe3564c51030aa5d73b0c135a06cb" origin="Measured reconstructed derivative; third_party/jgit/REBUILD.json"/>

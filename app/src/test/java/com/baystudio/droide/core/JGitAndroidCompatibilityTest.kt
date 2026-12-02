@@ -2,6 +2,9 @@ package com.baystudio.droide.core
 
 import android.app.Application
 import android.os.Process
+import java.io.ByteArrayInputStream
+import java.io.EOFException
+import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import org.eclipse.jgit.api.Git
@@ -11,6 +14,7 @@ import org.eclipse.jgit.internal.storage.file.GC
 import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.lib.ProgressMonitor
 import org.eclipse.jgit.treewalk.TreeWalk
+import org.eclipse.jgit.util.IO
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +25,30 @@ import org.robolectric.shadows.ShadowProcess
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, manifest = Config.NONE)
 class JGitAndroidCompatibilityTest {
+    @Test fun bulkReadsKeepTheirLimitsAndHandleFragmentedInputOnAndroid() {
+        val file = Files.createTempFile("droide-git-bulk", ".bin").toFile()
+        try {
+            val bytes = ByteArray(20_003) { (it % 127).toByte() }
+            file.writeBytes(bytes)
+            assertArrayEquals(bytes, IO.readFully(file))
+            assertArrayEquals(byteArrayOf(), IO.readSome(file, 0))
+            assertArrayEquals(bytes.copyOf(11), IO.readSome(file, 11))
+            assertThrows(IOException::class.java) { IO.readFully(file, 11) }
+            val fragmented = object : ByteArrayInputStream(bytes) {
+                override fun read(target: ByteArray, offset: Int, length: Int): Int =
+                    super.read(target, offset, minOf(length, 3))
+            }
+            val buffer = IO.readWholeStream(fragmented, 2)
+            assertArrayEquals(bytes, ByteArray(buffer.remaining()).also { buffer.get(it) })
+            val target = ByteArray(8)
+            IO.readFully(ByteArrayInputStream(byteArrayOf(1, 2)), target, 3, 2)
+            assertArrayEquals(byteArrayOf(0, 0, 0, 1, 2, 0, 0, 0), target)
+            assertThrows(EOFException::class.java) { IO.readFully(ByteArrayInputStream(byteArrayOf()), target) }
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun forcedGcUsesAndroidPidPreservesObjectsAndReleasesLock() {
         val root = Files.createTempDirectory("jgit-android-gc-").toFile()
         val oldPid = Process.myPid()

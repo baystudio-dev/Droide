@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 JGIT_VERSION = "6.10.1.202505221210-r-droide-reconstruction1"
 JGIT_COORDINATE = "com.baystudio.compat:jgit-android-compat:" + JGIT_VERSION
 JGIT_ARTIFACT_HASHES = {
-    "jgit-android-compat-" + JGIT_VERSION + ".jar": "34ddf32173ff109392e7b123aae599426cd846aee02bb28d6fff550bd141ed3b",
+    "jgit-android-compat-" + JGIT_VERSION + "-api29.jar": "14f6165de93f7a12563988c8573a13d28a95ea7e36ada22da1a851e4ae21deeb",
     "jgit-android-compat-" + JGIT_VERSION + ".pom": "01ffcf4b7352e84b98feb94d9cd2593db5bfe3564c51030aa5d73b0c135a06cb",
 }
 JGIT_LOCK_CONFIGURATIONS = "debugCompileClasspath,debugRuntimeClasspath,debugUnitTestCompileClasspath,debugUnitTestRuntimeClasspath,releaseAndroidTestCompileClasspath,releaseCompileClasspath,releaseRuntimeClasspath,releaseUnitTestCompileClasspath,releaseUnitTestRuntimeClasspath"
@@ -41,7 +41,7 @@ def direct_runtime_dependencies(app: str) -> set[str]:
 
 def inspect_jgit_compat(app: str) -> None:
     declared = direct_runtime_dependencies(app)
-    if JGIT_COORDINATE not in declared or any(c.startswith("org.eclipse.jgit:org.eclipse.jgit:") for c in declared):
+    if JGIT_COORDINATE + ":api29" not in declared or any(c.startswith("org.eclipse.jgit:org.eclipse.jgit:") for c in declared):
         fail("the exact Android JGit derivative must replace desktop JGit")
     rows = text("app/gradle.lockfile").splitlines()
     jgit_rows = [r for r in rows if r.startswith(("org.eclipse.jgit:org.eclipse.jgit:", "com.baystudio.compat:jgit-android-compat:"))]
@@ -77,7 +77,7 @@ def inspect_jgit_compat(app: str) -> None:
         fail("packaged JGit upstream notice differs from the original")
     for name, expected in {
         "JGit-EDL-1.0.txt": "10f5ea95859c008c924854e945ef92e49088ba9abb8c818b525b80d960170cf8",
-        "JGit-Android-Compatibility-NOTICE.txt": "b42271565b8c88bd5533058fb0283624d1e0e92fc1f88017d85f8b3e94161fe0",
+        "JGit-Android-Compatibility-NOTICE.txt": "c62ca8eca166474eff6f30d4a07bac705b08f3b837e4371dad44c35f36005a9d",
     }.items():
         if hashlib.sha256((legal / name).read_bytes()).hexdigest() != expected:
             fail("JGit packaged license/complete bundled MIT notice changed: " + name)

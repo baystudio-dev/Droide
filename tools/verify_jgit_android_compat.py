@@ -22,6 +22,8 @@ FAMILIES = (
     'org/eclipse/jgit/internal/storage/file/WindowCache',
     'org/eclipse/jgit/storage/file/WindowCacheStats',
     'org/eclipse/jgit/transport/HttpAuthMethod',
+    'org/eclipse/jgit/util/IO',
+    'org/eclipse/jgit/dircache/DirCacheCheckout',
 )
 REMOVED = {
     'org/eclipse/jgit/util/Monitoring.class',
@@ -51,7 +53,7 @@ def paths(root):
     vendor = root / 'third_party/jgit'
     dest = root / 'third_party/maven/com/baystudio/compat/jgit-android-compat' / VERSION
     name = 'jgit-android-compat-' + VERSION
-    return vendor, dest / (name + '.jar'), dest / (name + '.pom')
+    return vendor, dest / (name + '-api29.jar'), dest / (name + '.pom')
 
 
 def entries(path):

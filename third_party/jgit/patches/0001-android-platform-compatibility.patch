@@ -1,3 +1,43 @@
+--- upstream/org/eclipse/jgit/dircache/DirCacheCheckout.java
++++ android/org/eclipse/jgit/dircache/DirCacheCheckout.java
+@@ -1631,8 +1631,26 @@
+ 				}
+ 			} else {
+ 				try (InputStream in = inputStream.load()) {
+-					in.transferTo(channel);
+-				}
++					copyContent(in, channel);
++				}
++			}
++		}
++	}
++
++	// InputStream.transferTo is unavailable on Android 10.
++	private static void copyContent(InputStream input, OutputStream output)
++			throws IOException {
++		byte[] buffer = new byte[8192];
++		int count;
++		while ((count = input.read(buffer)) != -1) {
++			if (count == 0) {
++				int next = input.read();
++				if (next < 0) {
++					break;
++				}
++				output.write(next);
++			} else {
++				output.write(buffer, 0, count);
+ 			}
+ 		}
+ 	}
+@@ -1693,7 +1711,7 @@
+ 					// command then proceed as if there would not have been a
+ 					// builtin filter (only if the filter is not mandatory).
+ 					try (InputStream again = inputStream.load()) {
+-						again.transferTo(channel);
++						copyContent(again, channel);
+ 					}
+ 				} else {
+ 					throw e;
 --- upstream/org/eclipse/jgit/internal/storage/file/GC.java
 +++ android/org/eclipse/jgit/internal/storage/file/GC.java
 @@ -1932,7 +1932,8 @@
@@ -140,3 +180,126 @@
 -		}
 -	}
  }
+--- upstream/org/eclipse/jgit/util/IO.java
++++ android/org/eclipse/jgit/util/IO.java
+@@ -12,6 +12,7 @@
+ 
+ package org.eclipse.jgit.util;
+ 
++import java.io.ByteArrayOutputStream;
+ import java.io.EOFException;
+ import java.io.File;
+ import java.io.FileNotFoundException;
+@@ -32,6 +33,67 @@
+  */
+ public class IO {
+ 
++	// Android API 29 lacks the Java 9/11 InputStream bulk reads.
++	private static byte[] readAtMost(InputStream input, int limit, int sizeHint)
++			throws IOException {
++		if (limit < 0) {
++			throw new IllegalArgumentException("Negative byte limit"); //$NON-NLS-1$
++		}
++		if (limit == 0) {
++			return new byte[0];
++		}
++		int capacity = Math.min(limit, Math.min(8192, Math.max(1, sizeHint)));
++		byte[] first = new byte[capacity];
++		int count = readAtMost(input, first, 0, capacity);
++		if (count < capacity) {
++			return java.util.Arrays.copyOf(first, count);
++		}
++		if (count == limit) {
++			return first;
++		}
++		int next = input.read();
++		if (next < 0) {
++			return first;
++		}
++		ByteArrayOutputStream result = new ByteArrayOutputStream(capacity + 1);
++		result.write(first, 0, count);
++		result.write(next);
++		byte[] buffer = new byte[Math.min(8192, limit - result.size())];
++		while (result.size() < limit) {
++			int requested = Math.min(buffer.length, limit - result.size());
++			int n = readAtMost(input, buffer, 0, requested);
++			result.write(buffer, 0, n);
++			if (n < requested) {
++				break;
++			}
++		}
++		return result.toByteArray();
++	}
++
++	private static int readAtMost(InputStream input, byte[] target, int offset,
++			int length) throws IOException {
++		if (offset < 0 || length < 0 || length > target.length - offset) {
++			throw new IndexOutOfBoundsException();
++		}
++		int count = 0;
++		while (count < length) {
++			int n = input.read(target, offset + count, length - count);
++			if (n < 0) {
++				break;
++			}
++			if (n == 0) {
++				int next = input.read();
++				if (next < 0) {
++					break;
++				}
++				target[offset + count++] = (byte) next;
++			} else {
++				count += n;
++			}
++		}
++		return count;
++	}
++
+ 	/**
+ 	 * Read an entire local file into memory as a byte array.
+ 	 *
+@@ -66,7 +128,7 @@
+ 	public static final byte[] readSome(File path, int limit)
+ 			throws FileNotFoundException, IOException {
+ 		try (SilentFileInputStream in = new SilentFileInputStream(path)) {
+-			return in.readNBytes(limit);
++			return readAtMost(in, limit, in.available());
+ 		}
+ 	}
+ 
+@@ -87,7 +149,7 @@
+ 	public static final byte[] readFully(File path, int max)
+ 			throws FileNotFoundException, IOException {
+ 		try (SilentFileInputStream in = new SilentFileInputStream(path)) {
+-			byte[] buf = in.readNBytes(max);
++			byte[] buf = readAtMost(in, max, in.available());
+ 			if (in.read() != -1) {
+ 				throw new IOException(MessageFormat.format(
+ 						JGitText.get().fileIsTooLarge, path));
+@@ -118,7 +180,7 @@
+ 	 */
+ 	public static ByteBuffer readWholeStream(InputStream in, int sizeHint)
+ 			throws IOException {
+-		return ByteBuffer.wrap(in.readAllBytes());
++		return ByteBuffer.wrap(readAtMost(in, Integer.MAX_VALUE, sizeHint));
+ 	}
+ 
+ 	/**
+@@ -139,7 +201,7 @@
+ 	 */
+ 	public static void readFully(final InputStream fd, final byte[] dst,
+ 			int off, int len) throws IOException {
+-		int read = fd.readNBytes(dst, off, len);
++		int read = readAtMost(fd, dst, off, len);
+ 		if (read != len)
+ 			throw new EOFException(JGitText.get().shortReadOfBlock);
+ 	}
+@@ -209,7 +271,7 @@
+ 	 */
+ 	public static int readFully(InputStream fd, byte[] dst, int off)
+ 			throws IOException {
+-		return fd.readNBytes(dst, off, dst.length - off);
++		return readAtMost(fd, dst, off, dst.length - off);
+ 	}
+ 
+ 	/**

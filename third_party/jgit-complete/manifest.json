@@ -938,10 +938,12 @@
     "third_party/jgit-complete/src/about.html": "657a3c8185dd5ab1e9997f675ad3bcc79ca87249da08b12d4138212d2ae74262"
   },
   "overlays": {
-    "third_party/jgit/src/org/eclipse/jgit/transport/HttpAuthMethod.java": "06949a30b220f2e259e3652b8a4cea67e8b8fe81f30d871e0a9d0a5c4ce19942",
+    "third_party/jgit/src/org/eclipse/jgit/dircache/DirCacheCheckout.java": "26c99dbd9813d7d52d07ee6eb258788de542447adf29b47ad12e865d344eb214",
     "third_party/jgit/src/org/eclipse/jgit/internal/storage/file/GC.java": "1dfc35090cc5fced0dabf08f6f9e1a8d4b5720ddb77c0e9e3108d3d17b8fc7d9",
     "third_party/jgit/src/org/eclipse/jgit/internal/storage/file/WindowCache.java": "d1363789f9055861a893368c4062cc17a5349f6d0a43dadaf7e0d36585fe6816",
-    "third_party/jgit/src/org/eclipse/jgit/storage/file/WindowCacheStats.java": "6725bdb90f724dfdc119e752d446225a30c906abf1b4a0356eb3f9be033e0b98"
+    "third_party/jgit/src/org/eclipse/jgit/storage/file/WindowCacheStats.java": "6725bdb90f724dfdc119e752d446225a30c906abf1b4a0356eb3f9be033e0b98",
+    "third_party/jgit/src/org/eclipse/jgit/transport/HttpAuthMethod.java": "06949a30b220f2e259e3652b8a4cea67e8b8fe81f30d871e0a9d0a5c4ce19942",
+    "third_party/jgit/src/org/eclipse/jgit/util/IO.java": "8bb8e794982317877d65d368a21de5105791ebc510e45577aad8768bde81b5cf"
   },
   "compileClasspath": {
     "slf4j-api-1.7.36.jar": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0",

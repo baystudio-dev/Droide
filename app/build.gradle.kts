@@ -773,7 +773,7 @@ dependencies {
             implementation(coordinate)
             add(requireNotNull(fdroidJgitClasspath).name, coordinate)
         }
-    } else implementation("com.baystudio.compat:jgit-android-compat:6.10.1.202505221210-r-droide-reconstruction1")
+    } else implementation("com.baystudio.compat:jgit-android-compat:6.10.1.202505221210-r-droide-reconstruction1:api29")
     implementation("androidx.documentfile:documentfile:1.1.0")
 
     testImplementation("junit:junit:4.13.2")

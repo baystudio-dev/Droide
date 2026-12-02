@@ -1,9 +1,12 @@
 {
   "artifacts": {
-    "third_party/maven/com/baystudio/compat/jgit-android-compat/6.10.1.202505221210-r-droide-reconstruction1/jgit-android-compat-6.10.1.202505221210-r-droide-reconstruction1.jar": "34ddf32173ff109392e7b123aae599426cd846aee02bb28d6fff550bd141ed3b",
+    "third_party/maven/com/baystudio/compat/jgit-android-compat/6.10.1.202505221210-r-droide-reconstruction1/jgit-android-compat-6.10.1.202505221210-r-droide-reconstruction1-api29.jar": "14f6165de93f7a12563988c8573a13d28a95ea7e36ada22da1a851e4ae21deeb",
     "third_party/maven/com/baystudio/compat/jgit-android-compat/6.10.1.202505221210-r-droide-reconstruction1/jgit-android-compat-6.10.1.202505221210-r-droide-reconstruction1.pom": "01ffcf4b7352e84b98feb94d9cd2593db5bfe3564c51030aa5d73b0c135a06cb"
   },
   "classes": {
+    "org/eclipse/jgit/dircache/DirCacheCheckout$CheckoutMetadata.class": "e5d9a75978bbd41a7b5e725775cc8d133908636c965e5f763744349dbd6773c4",
+    "org/eclipse/jgit/dircache/DirCacheCheckout$StreamSupplier.class": "d993d28e3e4ffb5387c0e075e6593a244702ed5b29fd81f4d315f07be0580946",
+    "org/eclipse/jgit/dircache/DirCacheCheckout.class": "a63de74e0794fd08a9ac39aca4f6f6cd2039a20385e1e9411a89d04b49f684c9",
     "org/eclipse/jgit/internal/storage/file/GC$PidLock.class": "e38e313e3067105fbffdef3ed63c7a02349af4f748f355e2cbde982f0eaefb42",
     "org/eclipse/jgit/internal/storage/file/GC$RepoStatistics.class": "7fe628606757344f06a0996c3388b15537409f871e74765e745a909c1c430944",
     "org/eclipse/jgit/internal/storage/file/GC.class": "d35fdc4ca5f1abb62cfac68f0b4d4ac0aca9ab067beb9aadc86a899ec82da384",
@@ -27,7 +30,8 @@
     "org/eclipse/jgit/transport/HttpAuthMethod$Type$3.class": "04c27c34fc8614dee442bafa52baf31d99dd5b06624fcf966aeae97cd0f3b535",
     "org/eclipse/jgit/transport/HttpAuthMethod$Type$4.class": "83b0bc9f85a742dc4942dbbb0047de0e421fe0487d25c6bf793a60e0c933bbfc",
     "org/eclipse/jgit/transport/HttpAuthMethod$Type.class": "80ba973b3e77251cd006dac84e7493ffb446e8ece766aab9bfb7f69ce275d910",
-    "org/eclipse/jgit/transport/HttpAuthMethod.class": "fc2b08c4c21cb700c7612f4294bc38effc5e2ab2014218efaabaa12d7799fd98"
+    "org/eclipse/jgit/transport/HttpAuthMethod.class": "fc2b08c4c21cb700c7612f4294bc38effc5e2ab2014218efaabaa12d7799fd98",
+    "org/eclipse/jgit/util/IO.class": "d789c54dcc0039f804a514236e36fda1895d0d695ad38228852a12b6cb5254c5"
   },
   "compiler_options": [
     "--release",
@@ -40,25 +44,29 @@
   ],
   "coordinate": "com.baystudio.compat:jgit-android-compat:6.10.1.202505221210-r-droide-reconstruction1",
   "inputs": {
-    "third_party/jgit/NOTICE.md": "db0a9448e80fa029ad1534f609e1b8a2db09bd0fa4cc2a8f3e9425bb7297a530",
-    "third_party/jgit/README.md": "ba6e4be815423c19897cc1e06e57500a05ff2e42c403a2d28729e0c4de4d697c",
-    "third_party/jgit/SOURCE_COMMIT_VERIFICATION.json": "26602fea843da15e1166ad9a949b1951e842145db632c89ae0f9ad27cd5c0f84",
+    "third_party/jgit/NOTICE.md": "9650a3f7e28075e3ce9ec121730bd8ecd3861a40bb75a851efd0e0631091be28",
+    "third_party/jgit/README.md": "db2eb494fbf5e51e4b1c1f85272a18d79d5910e1b683626d87384dffba0184f7",
+    "third_party/jgit/SOURCE_COMMIT_VERIFICATION.json": "5ee20801fd2b28c1218f4526e406b3647a40bc6b02b67b3e5ca85be7f1cdad14",
     "third_party/jgit/TOOLCHAIN_PINS.json": "bffae5c59c674b93e6bbb20f1a3a44a484c6a7b44f269ae7333fcb66aa1bcaa1",
     "third_party/jgit/UPSTREAM_ABOUT.html": "657a3c8185dd5ab1e9997f675ad3bcc79ca87249da08b12d4138212d2ae74262",
     "third_party/jgit/jgit-android-compat.pom": "01ffcf4b7352e84b98feb94d9cd2593db5bfe3564c51030aa5d73b0c135a06cb",
-    "third_party/jgit/patches/0001-android-platform-compatibility.patch": "2726a10a50d22996b706d3a8e3d37b76f3da9887b8560a65bf0c8787eb59357a",
+    "third_party/jgit/patches/0001-android-platform-compatibility.patch": "b63b6fdbcd30a7e740d577fb56825d915b427d3d239ba23194666f306bc532b4",
+    "third_party/jgit/src/org/eclipse/jgit/dircache/DirCacheCheckout.java": "26c99dbd9813d7d52d07ee6eb258788de542447adf29b47ad12e865d344eb214",
     "third_party/jgit/src/org/eclipse/jgit/internal/storage/file/GC.java": "1dfc35090cc5fced0dabf08f6f9e1a8d4b5720ddb77c0e9e3108d3d17b8fc7d9",
     "third_party/jgit/src/org/eclipse/jgit/internal/storage/file/WindowCache.java": "d1363789f9055861a893368c4062cc17a5349f6d0a43dadaf7e0d36585fe6816",
     "third_party/jgit/src/org/eclipse/jgit/storage/file/WindowCacheStats.java": "6725bdb90f724dfdc119e752d446225a30c906abf1b4a0356eb3f9be033e0b98",
     "third_party/jgit/src/org/eclipse/jgit/transport/HttpAuthMethod.java": "06949a30b220f2e259e3652b8a4cea67e8b8fe81f30d871e0a9d0a5c4ce19942",
+    "third_party/jgit/src/org/eclipse/jgit/util/IO.java": "8bb8e794982317877d65d368a21de5105791ebc510e45577aad8768bde81b5cf",
+    "third_party/jgit/upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/dircache/DirCacheCheckout.java": "41a04606b398cbd3c2fa792173739e372db4ea215f812a546c52d929b3183015",
     "third_party/jgit/upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/internal/storage/file/GC.java": "f06d03490b8200d889d53a5c6370511b4437fc5007149e7e148087fb0eb545aa",
     "third_party/jgit/upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/internal/storage/file/WindowCache.java": "5d771d63be01a91aeecf3afd68ffb2fc7714f179aba72f5b9c6cf66792c03e41",
     "third_party/jgit/upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/storage/file/WindowCacheStats.java": "0a4fd87520f25c1b323e3303b95817b0eeba924c04448b661cb2ac8c7b57198d",
     "third_party/jgit/upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/transport/HttpAuthMethod.java": "cc43ebac6369c205e5526e66f4d61f34eead8b73d9e8858e7b4247f61c7655af",
+    "third_party/jgit/upstream/commit-9d12b89dd9e7c17eb958d923dde4001995c47a5c/org/eclipse/jgit/util/IO.java": "8b0b3c88227348a574312fa9ffb91c55c09e766dd61c668f60f7aaed97562f4e",
     "third_party/jgit/upstream/org.eclipse.jgit-6.10.1.202505221210-r-sources.jar": "0e784465d1c6d03629327b35800ac2e80288f85e601538aa90fb28c2fdef5310",
     "third_party/jgit/upstream/org.eclipse.jgit-6.10.1.202505221210-r.jar": "8f0135ca45d00c4da8e7ba2e96d44e1ade452bf279d79ca4eb54921e8f27952c",
     "tools/build_jgit_android_compat.py": "1c2d4b239561d953d4559d1ee4a5d1b416b019c2b10741d1b22b13541e799491",
-    "tools/verify_jgit_android_compat.py": "611ca16c394f27b8495813ce6cf3408d2c90827b9fa81b1fab214f65bbe1e235"
+    "tools/verify_jgit_android_compat.py": "efec1d8e736c2adc34c9733ba9a5860ef2f8aecc4260f37d26ed37f78786a961"
   },
   "inventory": {
     "added_entries": [
@@ -75,8 +83,8 @@
       "org/eclipse/jgit/util/GSSManagerFactory.class",
       "org/eclipse/jgit/util/Monitoring.class"
     ],
-    "replacement_classes": 24,
-    "unchanged_file_entries": 1612
+    "replacement_classes": 28,
+    "unchanged_file_entries": 1608
   },
   "runtime_validated": false,
   "schema": 1,

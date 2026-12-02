@@ -203,9 +203,9 @@
       "copyright": "Copyright Eclipse JGit contributors; SHA-1 UbcCheck copyright (c) 2017 Marc Stevens and Dan Shumow",
       "licenseTextAsset": "legal/licenses/JGit-Android-Compatibility-NOTICE.txt",
       "source": "third_party/jgit/README.md",
-      "notice": "Android-specific reconstruction of pinned upstream JGit 6.10.1.202505221210-r, commit 9d12b89dd9e7c17eb958d923dde4001995c47a5c. Four minimal platform adaptations retain Git GC and Basic/Digest authentication; desktop JMX and Kerberos/GSS are unsupported. Original licenses, complete UbcCheck MIT notice, sources and measured reproducible build receipt are retained under third_party/jgit/. The packaged JGit-UPSTREAM-ABOUT.html is an exact upstream copy.",
+      "notice": "Android-specific reconstruction of pinned upstream JGit 6.10.1.202505221210-r, commit 9d12b89dd9e7c17eb958d923dde4001995c47a5c. Android stream adaptations cover repository reads and checkout. The other adaptations retain Git GC and Basic/Digest authentication; desktop JMX and Kerberos/GSS are unsupported. Original licenses, complete UbcCheck MIT notice, sources and measured reproducible build receipt are retained under third_party/jgit/. The packaged JGit-UPSTREAM-ABOUT.html is an exact upstream copy.",
       "dependencyKeys": [
-        "com.baystudio.compat:jgit-android-compat:6.10.1.202505221210-r-droide-reconstruction1"
+        "com.baystudio.compat:jgit-android-compat:6.10.1.202505221210-r-droide-reconstruction1:api29"
       ],
       "noticeTextAssets": [
         "legal/licenses/JGit-Android-Derivative-NOTICE.txt",

@@ -11,7 +11,7 @@ No APK, AAR, native library, emulator or device operation belongs to this recipe
 - Derivative: `com.baystudio.compat:jgit-android-compat:6.10.1.202505221210-r-droide-reconstruction1`.
 - The original signed JAR and exact source JAR are retained under `upstream/`.
 - Fixed upstream/source SHA256 pins are enforced by the offline verifier.
-- SOURCE_COMMIT_VERIFICATION.json records all four source entries independently
+- SOURCE_COMMIT_VERIFICATION.json records the overlaid source entries independently
   compared byte-for-byte with Eclipse's official Gitiles mirror at the JAR's commit.
   Actual decoded mirror responses are retained under upstream/commit-<commit>/ and
   must also match those source entries; the receipt records their response identity.
@@ -22,7 +22,10 @@ No APK, AAR, native library, emulator or device operation belongs to this recipe
 
 ## Reviewed scope
 
-Four source changes only: real Android PID in GC; no JMX registration/annotation;
+The `api29` classifier uses bounded stream reads supported on Android 10 when JGit opens local configuration and reads object data. It also uses buffered stream copies for checkout and discard. The source-only build compiles the same overlays.
+
+
+The other platform changes are real Android PID in GC; no JMX registration/annotation;
 no GSS Negotiate implementation. Basic/Digest, GC policy/locking and cache counters
 remain. Recompile the complete nested families; remove closed Monitoring/GSS
 families, invalid upstream signature files and root manifest digests. Unrelated

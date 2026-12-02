@@ -6,6 +6,8 @@ This is a modified Android-specific derivative of Eclipse JGit 6.10.1.2025052212
 
 Changes: Android real-process PID for unchanged GC locking; no desktop JMX registration/annotation (statistics preserved); no SPNEGO/Kerberos GSS implementation (Basic/Digest preserved). Monitoring and GSSManagerFactory public optional APIs are absent. This is not a full desktop JGit ABI-compatible replacement.
 
+The api29 classifier uses bounded Android-compatible stream reads for local configuration and object data, and buffered stream copies for checkout and discard.
+
 All upstream source copyright headers, about.html (Eclipse Distribution License 1.0/BSD-3-Clause and bundled MIT notice), translations and unrelated entries are preserved. UPSTREAM_ABOUT.html is the complete upstream notice. The original signed JAR is retained unchanged under upstream/. Derivative signatures and obsolete manifest digests are removed; the original manifest is preserved solely as attribution in META-INF/droide-jgit/UPSTREAM.MF.
 
 Reconstruction sources and patch were prepared on 2026-10-15. No artifact, runtime certification or lost-checkpoint equivalence is implied by source preparation. Future build provenance is REBUILD.json and must be verified against actual inputs/output.
