@@ -289,10 +289,14 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
+                                val reviewedGeneration by workspaceModel.emptySetupGeneration.collectAsState()
                                 WorkspaceStartupFailureContent(
                                     error = error ?: "Unknown error",
                                     onRetry = workspaceModel::initializeWorkspace,
                                     onTemporaryBuiltins = workspaceModel::initializeWithBuiltinsTemporarily,
+                                    onFinishEmptySetup = reviewedGeneration?.let { generation ->
+                                        { workspaceModel.finishEmptySetup(generation) }
+                                    },
                                 )
                                 ProjectCatalogRecoveryEntry(workspaceModel.coordinator.projects)
                             }
@@ -543,11 +547,16 @@ internal fun WorkspaceStartupFailureContent(
     error: String,
     onRetry: () -> Unit,
     onTemporaryBuiltins: () -> Unit,
+    onFinishEmptySetup: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Cannot initialize workspace", style = MaterialTheme.typography.titleMedium)
         Text(error, style = MaterialTheme.typography.bodySmall)
+        if (onFinishEmptySetup != null) {
+            Button(onClick = onFinishEmptySetup) { Text("Finish setup for empty workspace") }
+        }
         Button(onClick = onRetry) { Text("Retry normal startup") }
+        if (onFinishEmptySetup != null) return@Column
         Text(
             "You can open the saved project temporarily with built-in components. " +
                 "Installed extensions, language servers and automatic tool setup will be unavailable. " +

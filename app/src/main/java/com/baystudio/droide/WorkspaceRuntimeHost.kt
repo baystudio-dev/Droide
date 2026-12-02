@@ -70,6 +70,8 @@ internal class WorkspaceRuntimeHost(
 
     private val _initError = MutableStateFlow<String?>(null)
     val initError: StateFlow<String?> = _initError
+    private val _emptySetupGeneration = MutableStateFlow<String?>(null)
+    internal val emptySetupGeneration: StateFlow<String?> = _emptySetupGeneration
 
 
     private var editorRuntime: WorkspaceRuntime? = null
@@ -260,15 +262,19 @@ internal class WorkspaceRuntimeHost(
         initializeWorkspace()
     }
 
-    fun initializeWorkspace(mode: WorkspaceStartupMode = WorkspaceStartupMode.NORMAL) {
+    fun initializeWorkspace(mode: WorkspaceStartupMode = WorkspaceStartupMode.NORMAL, reviewedGeneration: String? = null) {
         // A retry must never clear errors, change modes or replace a live dirty workspace.
         if (!ApplicationWorkAdmission.isOpen || initJob?.isActive == true || coordinator.runtime.value != null) return
         if (mode == WorkspaceStartupMode.TEMPORARY_BUILTINS &&
             (_initError.value == null || coordinator.startup.value.phase != WorkspaceStartupPhase.FAILED)) return
+        if (reviewedGeneration != null && (mode != WorkspaceStartupMode.NORMAL || reviewedGeneration != _emptySetupGeneration.value)) return
         initJob = runtimeScope.launch {
             _initError.value = null
-            runSuspendCatching { coordinator.init(mode) }
-                .onFailure { _initError.value = it.message ?: "Workspace initialization failed" }
+            _emptySetupGeneration.value = null
+            runSuspendCatching { coordinator.init(mode, reviewedGeneration) }.onFailure { failure ->
+                _emptySetupGeneration.value = (failure as? com.baystudio.droide.core.IncompleteEmptyProjectSetup)?.generation
+                _initError.value = failure.message ?: "Workspace initialization failed"
+            }
         }
     }
 

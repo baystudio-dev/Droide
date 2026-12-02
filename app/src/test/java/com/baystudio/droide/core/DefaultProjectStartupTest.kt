@@ -31,6 +31,62 @@ class DefaultProjectStartupTest {
         }
     }
 
+    @Test fun slowFirstRegistrationFinishesAndTheSameCatalogReopens() = fixture { app ->
+        var reached = false
+        WorkspaceStartupPolicy.runPhase(WorkspaceStartupPhase.PROJECT_CATALOG, 1_000) {
+            DefaultProjectStartup(app) { checkpoint ->
+                if (checkpoint == "enrollment/membership-after-publication") {
+                    reached = true
+                    Thread.sleep(1_100)
+                }
+            }.prepare()
+        }
+        assertTrue(reached)
+        val manager = ProjectManager.forApplication(app)
+        manager.init()
+        assertEquals("default", manager.activeId.value)
+        assertTrue(app.resolve("projects/default").isDirectory)
+    }
+
+    private suspend fun interruptAfterMembership(app: File): IncompleteEmptyProjectSetup {
+        val interrupted = runCatching { DefaultProjectStartup(app) { point ->
+            if (point == "enrollment/membership-after-publication") throw CancellationException("first launch interrupted")
+        }.prepare() }.exceptionOrNull()
+        assertTrue(interrupted is CancellationException)
+        return runCatching { ProjectManager.forApplication(app).init() }.exceptionOrNull() as IncompleteEmptyProjectSetup
+    }
+
+    @Test fun reviewedEmptySetupResumesTheOriginalMembershipAndReopens() = fixture { app ->
+        val review = interruptAfterMembership(app)
+        val membership = app.resolve("catalog-startup/catalog-membership.json")
+        val key = Files.getAttribute(membership.toPath(), "unix:ino")
+        val bytes = membership.readBytes()
+        val before = snapshot(app)
+        assertNotNull(runCatching { ProjectManager.forApplication(app).init(emptySetupGeneration = "stale") }.exceptionOrNull())
+        assertEquals(before, snapshot(app))
+        val manager = ProjectManager.forApplication(app)
+        manager.init(emptySetupGeneration = review.generation)
+        assertEquals("default", manager.activeId.value)
+        assertEquals(key, Files.getAttribute(membership.toPath(), "unix:ino"))
+        assertArrayEquals(bytes, membership.readBytes())
+        app.resolve("projects/default/keep.txt").writeText("saved work")
+        ProjectManager.forApplication(app).init()
+        assertEquals("saved work", app.resolve("projects/default/keep.txt").readText())
+    }
+
+    @Test fun existingWorkOrAdditionalEvidenceInvalidatesTheEmptySetupReview() = fixture { app ->
+        val review = interruptAfterMembership(app)
+        for (path in listOf("projects/keep", ".droide/keep", "catalog-startup/keep")) {
+            val keep = app.resolve(path).apply { writeText("existing work") }
+            val before = snapshot(app)
+            val failure = runCatching { ProjectManager.forApplication(app).init(emptySetupGeneration = review.generation) }.exceptionOrNull()
+            assertNotNull(failure)
+            assertFalse(failure is IncompleteEmptyProjectSetup)
+            assertEquals(before, snapshot(app))
+            assertTrue(keep.delete())
+        }
+    }
+
     @Test fun applicationStartupRegistersBeforePublishingDefaultAndReopensAfterMoreProjects() = fixture { app ->
         val manager = ProjectManager.forApplication(app)
         manager.init()

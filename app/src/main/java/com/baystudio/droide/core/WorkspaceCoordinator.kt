@@ -251,7 +251,7 @@ class WorkspaceCoordinator internal constructor(
         _runtime.value?.reconcileSaf()
     }
 
-    suspend fun init(requestedMode: WorkspaceStartupMode = WorkspaceStartupMode.NORMAL) = transitionMutex.withLock {
+    suspend fun init(requestedMode: WorkspaceStartupMode = WorkspaceStartupMode.NORMAL, emptySetupGeneration: String? = null) = transitionMutex.withLock {
         ApplicationWorkAdmission.requireOpen()
         // Activity recreation/retry must not construct a second live runtime over the same workspace.
         if (_runtime.value != null) return@withLock
@@ -276,7 +276,7 @@ class WorkspaceCoordinator internal constructor(
                     "outcome=${measurement.outcome.name.lowercase()} elapsed_ms=${measurement.elapsedMs}")
                 startupMeasurementObserver(measurement)
             })
-            return trace.phase { WorkspaceStartupPolicy.bounded(phase, timeoutMs, projectId) { trace.block() } }
+            return trace.phase { WorkspaceStartupPolicy.runPhase(phase, timeoutMs, projectId, readOnlyCatalog = builtinsOnly) { trace.block() } }
         }
 
         try {
@@ -298,7 +298,7 @@ class WorkspaceCoordinator internal constructor(
                 }
             }
             stage(WorkspaceStartupPhase.PROJECT_CATALOG, WorkspaceStartupPolicy.PROJECT_CATALOG_TIMEOUT_MS) {
-                step(WorkspaceStartupStep.PROJECT_STORE) { projects.init(readOnlyExisting = builtinsOnly) }
+                step(WorkspaceStartupStep.PROJECT_STORE) { projects.init(readOnlyExisting = builtinsOnly, emptySetupGeneration = emptySetupGeneration) }
             }
             val active = projects.active() ?: error("No active project")
             var recoveredFrom: Throwable? = null

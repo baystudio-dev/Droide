@@ -12,6 +12,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkspaceStartupPolicyTest {
+    @Test fun slowCatalogHonorsExplicitCancellationAndKeepsReadOnlyStartupBounded() = runTest {
+        val phase = WorkspaceStartupPhase.PROJECT_CATALOG
+        val stopped = runCatching {
+            withTimeout(100) { WorkspaceStartupPolicy.runPhase(phase, 1_000) { delay(5_000) } }
+        }.exceptionOrNull()
+        assertTrue(stopped is TimeoutCancellationException)
+        val readOnly = runCatching {
+            WorkspaceStartupPolicy.runPhase(phase, 1_000, readOnlyCatalog = true) { delay(5_000) }
+        }.exceptionOrNull()
+        assertTrue(readOnly is WorkspaceStartupTimeoutException)
+    }
+
     @Test
     fun safRuntimeGetsMoreTimeThanPrivateRuntimeButAllBudgetsStayBounded() {
         val local = DroideProject("local", "Local", "/tmp/local")

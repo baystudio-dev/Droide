@@ -59,6 +59,14 @@ object WorkspaceStartupPolicy {
     fun runtimeTimeoutMs(project: DroideProject): Long =
         if (project.treeUri.isNullOrBlank()) LOCAL_RUNTIME_TIMEOUT_MS else SAF_RUNTIME_TIMEOUT_MS
 
+    internal suspend fun <T> runPhase(phase: WorkspaceStartupPhase, timeoutMs: Long, projectId: String? = null,
+                                         readOnlyCatalog: Boolean = false, block: suspend () -> T): T {
+        // A deadline between journal writes can strand a newly installed workspace. The
+        // caller still owns cancellation. Temporary recovery only reads an existing catalog.
+        if (phase == WorkspaceStartupPhase.PROJECT_CATALOG && !readOnlyCatalog) return block()
+        return bounded(phase, timeoutMs, projectId, block)
+    }
+
     suspend fun <T> bounded(
         phase: WorkspaceStartupPhase,
         timeoutMs: Long,

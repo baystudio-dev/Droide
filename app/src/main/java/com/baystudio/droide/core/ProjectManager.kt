@@ -158,11 +158,14 @@ class ProjectManager private constructor(
 
     private var startupCleanup: List<File> = emptyList()
 
-    suspend fun init(readOnlyExisting: Boolean = false) = withContext(Dispatchers.IO) { registryMutex.withLock(readOnly = readOnlyExisting) {
+    suspend fun init(readOnlyExisting: Boolean = false, emptySetupGeneration: String? = null) = withContext(Dispatchers.IO) { registryMutex.withLock(readOnly = readOnlyExisting) {
         requireSelectionCertain()
         resolveCatalogForStartup()
         relocation.recover(store, readOnlyExisting)
-        if (!readOnlyExisting) defaultStartup?.prepare()
+        if (emptySetupGeneration != null) {
+            check(!readOnlyExisting && defaultStartup != null) { "Review the current project catalog before continuing setup." }
+        }
+        if (!readOnlyExisting) defaultStartup?.prepare(emptySetupGeneration)
         val startup = requireCatalogStartupReady()
         if (readOnlyExisting) {
             initializeExistingLocked(startup)

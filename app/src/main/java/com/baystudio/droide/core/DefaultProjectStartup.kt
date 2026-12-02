@@ -6,6 +6,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+internal class IncompleteEmptyProjectSetup(val generation: String) : IllegalStateException(
+    "Initial setup stopped after recording the registration. The project catalog and workspace folders are empty.",
+)
+
 /** Application-only first registration; existing catalogs keep their current store and format. */
 internal class DefaultProjectStartup(
     appFilesDir: File,
@@ -26,7 +30,7 @@ internal class DefaultProjectStartup(
         requireDefaultMode()
     }
 
-    suspend fun prepare() = withContext(Dispatchers.IO) {
+    suspend fun prepare(emptySetupGeneration: String? = null) = withContext(Dispatchers.IO) {
         WorkspaceFileMutationLocks.withRoot(app) { guard ->
             requireDefaultMode()
             val context = currentCoroutineContext()
@@ -53,6 +57,26 @@ internal class DefaultProjectStartup(
                 }
             }
             val bootstrap = CanonicalJournalBootstrap(slot, MAX_CATALOG_BYTES) { checkedCheckpoint("enrollment/$it") }
+            val witnessOnly = hasEvidence && AnchoredWorkspaceFiles(storage).use { files ->
+                files.kind(slot.name) == AnchoredWorkspaceFiles.Kind.ABSENT &&
+                    files.kind(membership.name) == AnchoredWorkspaceFiles.Kind.FILE
+            }
+            if (emptySetupGeneration != null) check(witnessOnly) { "Setup changed. Retry normal startup." }
+            if (witnessOnly) {
+                bootstrap.finishReviewedEmptyRegistration(metadata, InitialProjectRegistration.AUTHORITY_ID, membership, context) { generation ->
+                    requireDefaultMode()
+                    AnchoredWorkspaceFiles(app).use { files ->
+                        for (folder in listOf(".droide", "projects")) files.forEachChild(folder) {
+                            error("Existing project data requires review before setup can continue.")
+                        }
+                        files.forEachChild(storage.name) { name ->
+                            check(name == membership.name) { "Additional registration records require review." }
+                        }
+                    }
+                    if (emptySetupGeneration == null) throw IncompleteEmptyProjectSetup(generation)
+                    check(emptySetupGeneration == generation) { "The reviewed registration changed. Retry normal startup." }
+                }
+            }
             val inspection = if (hasEvidence) {
                 bootstrap.inspectWithMembership(metadata, InitialProjectRegistration.AUTHORITY_ID, membership, context)
             } else {

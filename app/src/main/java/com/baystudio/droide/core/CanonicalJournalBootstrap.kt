@@ -273,6 +273,16 @@ internal class CanonicalJournalBootstrap(
             guardedMembershipBootstrap(::verify).createGeneration(root, projectId, witness.generation, context).also { verify() }
         }
 
+    /** Explicit first-install recovery keeps the already published generation and witness inode. */
+    internal fun finishReviewedEmptyRegistration(root: File, projectId: String, membership: File,
+                                                 context: CoroutineContext, review: (String) -> Unit) {
+        withExistingMembership(root, projectId, membership, context) { witness, verify ->
+            review(witness.generation)
+            verify()
+            guardedMembershipBootstrap(verify).createGeneration(root, projectId, witness.generation, context)
+        }
+    }
+
     fun readWithMembership(root: File, projectId: String, membership: File,
                            context: CoroutineContext): CanonicalFileOperationJournal.Enrollment =
         withExistingMembership(root, projectId, membership, context) { witness, verify ->
