@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 internal object ExternalIdeToolRegistry {
     interface Provider {
         val definitions: JsonArray
+        val acpBrowser: AcpBrowserTool? get() = null
         suspend fun call(name: String, arguments: JsonObject): String
         fun close() = Unit
     }
@@ -17,6 +18,8 @@ internal object ExternalIdeToolRegistry {
     data class Binding(val workspaceId: String, val token: String, val root: File)
     private class Entry(val binding: Binding, val provider: Provider) {
         val jobs = mutableSetOf<Job>()
+        val connections = mutableMapOf<String, Entry>()
+        fun select(token: String?) = if (token == null || token == binding.token) this else connections[token]
     }
     private val entries = mutableMapOf<String, Entry>()
 
@@ -41,6 +44,8 @@ internal object ExternalIdeToolRegistry {
 
     private fun retire(entry: Entry?) {
         if (entry == null) return
+        val children = synchronized(entries) { entry.connections.values.toList().also { entry.connections.clear() } }
+        children.forEach(::retire)
         val jobs = synchronized(entries) { entry.jobs.toList() }
         jobs.forEach { it.cancel(CancellationException("IDE tool workspace was closed or replaced")) }
         entry.provider.close()
@@ -52,12 +57,28 @@ internal object ExternalIdeToolRegistry {
         return synchronized(entries) { entries.values.singleOrNull { it.binding.root == canonical }?.binding }
     }
 
+    fun forAcp(binding: Binding, session: AcpBrowserSession): Binding {
+        val parent = synchronized(entries) { entries[binding.workspaceId]?.takeIf { it.binding == binding } }
+            ?: error("IDE workspace was replaced during ACP startup")
+        val tool = parent.provider.acpBrowser ?: return binding
+        val child = Entry(binding.copy(token = UUID.randomUUID().toString()), tool.provider(parent.provider, session))
+        synchronized(entries) {
+            check(entries[binding.workspaceId] === parent && session.lifetime.isActive) { "ACP browser connection expired" }
+            parent.connections[child.binding.token] = child
+            session.connected()
+        }
+        session.lifetime.invokeOnCompletion {
+            retire(synchronized(entries) { parent.connections.remove(child.binding.token) })
+        }
+        return child.binding
+    }
+
     suspend fun <T> use(workspaceId: String?, token: String? = null, action: suspend (Provider) -> T): T =
         useBound(workspaceId, token, true, action)
 
-    /** Installation has its own deadline; human review must not consume the observation timeout. */
+    /** Installation and browser consent can wait for the user. Their owners cancel them on retirement. */
     suspend fun call(workspaceId: String?, token: String, name: String, args: JsonObject): String =
-        useBound(workspaceId, token, name != "droide_toolchain") { it.call(name, args) }
+        useBound(workspaceId, token, name != "droide_toolchain" && name != AcpBrowserTool.NAME) { it.call(name, args) }
 
     private suspend fun <T> useBound(workspaceId: String?, token: String?, bounded: Boolean,
         action: suspend (Provider) -> T): T = coroutineScope {
@@ -65,13 +86,13 @@ internal object ExternalIdeToolRegistry {
         val operation = currentCoroutineContext().job
         val entry = synchronized(entries) {
             val current = checkNotNull(entries[workspaceId]) { "IDE tools are unavailable for this workspace" }
-            check(token == null || token == current.binding.token) { "IDE tool connection expired; reconnect to the current workspace" }
-            current.jobs.add(operation)
-            current
+            val selected = checkNotNull(current.select(token)) { "IDE tool connection expired; reconnect to the current workspace" }
+            selected.jobs.add(operation)
+            selected
         }
         fun requireCurrent() {
             operation.ensureActive()
-            check(ApplicationWorkAdmission.isCurrentOpen(epoch) && synchronized(entries) { entries[workspaceId] === entry }) {
+            check(ApplicationWorkAdmission.isCurrentOpen(epoch) && synchronized(entries) { entries[workspaceId]?.select(token) === entry }) {
                 "IDE tool workspace was closed or replaced"
             }
         }

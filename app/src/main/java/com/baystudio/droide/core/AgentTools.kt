@@ -300,7 +300,10 @@ object AgentTools {
         val mediaCopyAttempts: MediaCopyAttemptLedger = MediaCopyAttemptLedger(),
         val onProgress: (AgentToolProgress) -> Unit = {},
     ) {
-        val permissionScope: String get() = AgentPermissionScope.id(mode, provenance)
+        // ACP permission dialogs display the CLI's native session ID. Grants belong to Droide's own turn.
+        internal var acpBrowserOwner: String? = null
+        internal val approvalOwner get() = acpBrowserOwner ?: provenance.sessionId.ifBlank { sessionId.orEmpty() }
+        val permissionScope: String get() = if (acpBrowserOwner != null) EXTERNAL_ACP_PERMISSION_SCOPE else AgentPermissionScope.id(mode, provenance)
         // Service-owned production recorder. Direct local/test callers retain their existing
         // behavior and do not claim durable session evidence without this original owner.
         internal var textEditCall: AgentTextEditCall? = null
@@ -1174,7 +1177,7 @@ object AgentTools {
         val readOrFeedScroll = op in setOf("read", "find", "links") || op == "scroll" && target.isBlank()
         val existingSite = BrowserSiteSession.resource(effectiveUrl)?.takeIf { readOrFeedScroll && reboundDocument == null }
         val existingGrant = existingSite?.let { c.approvals.sessionApprovalValidity(
-            c.provenance.sessionId.ifBlank { c.sessionId.orEmpty() }, c.permissionScope, BrowserSiteSession.ACTION, it) }
+            c.approvalOwner, c.permissionScope, BrowserSiteSession.ACTION, it) }
         suspend fun refreshBeforeInput(): String? {
             if (existingGrant?.invoke() != true || !c.browserRequestCurrent() ||
                 browserPermissionDenial(requiredPermissions, c) != null) return null
@@ -1220,7 +1223,7 @@ object AgentTools {
             // Site-session consent covers captured embedded output, not future navigation/control of that
             // origin.
             if (BrowserSiteSession.resource(effectiveUrl)?.let { resource ->
-                c.approvals.hasSessionApproval(c.provenance.sessionId.ifBlank { c.sessionId.orEmpty() },
+                c.approvals.hasSessionApproval(c.approvalOwner,
                     c.permissionScope, BrowserSiteSession.ACTION, resource)
             } == true) continue
             gate("webfetch", source, c, BrowserSessionApprovalScope.browserReadGrantResource(source),
@@ -1256,7 +1259,7 @@ object AgentTools {
                         detail = "$scope\n${BrowserOutputConsent.DISCLOSURE}",
                         action = "webfetch", resource = readResource, permissionScope = c.permissionScope,
                         provenance = c.provenance,
-                        approvalSessionId = c.provenance.sessionId.ifBlank { c.sessionId.orEmpty() },
+                        approvalSessionId = c.approvalOwner,
                         sessionGrantAction = BrowserSiteSession.ACTION,
                         sessionGrantResource = BrowserSiteSession.resource(effectiveUrl).orEmpty(),
                         browserContext = BrowserApprovalContext(op, effectiveUrl,
@@ -1674,7 +1677,7 @@ object AgentTools {
             PermEffect.DENY -> "DENIED (policy): $action $resource"
             PermEffect.ASK -> {
                 val siteResource = browserContext?.url?.let(BrowserSiteSession::resource)
-                val sessionId = c.provenance.sessionId.ifBlank { c.sessionId.orEmpty() }
+                val sessionId = c.approvalOwner
                 if (siteResource == null || !c.approvals.hasSessionApproval(sessionId, c.permissionScope, BrowserSiteSession.ACTION, siteResource))
                     c.onProgress(AgentToolProgress(detail = "Waiting for approval"))
                 val dec = c.approvals.requestApproval(
@@ -1708,7 +1711,7 @@ object AgentTools {
 
     private fun bindBrowserSiteGrant(c: Ctx, url: String) {
         val resource = BrowserSiteSession.resource(url) ?: return
-        c.approvals.sessionApprovalValidity(c.provenance.sessionId.ifBlank { c.sessionId.orEmpty() },
+        c.approvals.sessionApprovalValidity(c.approvalOwner,
             c.permissionScope, BrowserSiteSession.ACTION, resource)?.let(c.browserPublication::bindSessionGrant)
     }
 

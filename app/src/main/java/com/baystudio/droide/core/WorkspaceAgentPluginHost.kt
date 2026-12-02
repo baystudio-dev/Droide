@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -173,7 +174,10 @@ class WorkspaceAgentPluginHost internal constructor(
                 configuration.modes != value.modes || configuration.collaborationModes != value.collaborationModes ||
                 configuration.currentCollaborationModeId != value.currentCollaborationModeId ||
                 configuration.collaborationModeConfigId != value.collaborationModeConfigId ||
-                configuration.collaborationModeObserved != value.collaborationModeObserved) configurationRevision++
+                configuration.collaborationModeObserved != value.collaborationModeObserved) {
+                configurationRevision++
+                rpc.browserSession.end()
+            }
             configuration = value
         }
     }
@@ -534,7 +538,7 @@ class WorkspaceAgentPluginHost internal constructor(
                         beforeWrite = {
                             synchronized(session) {
                                 session.modeSelection.requireCurrent(modeAdmission, session.configuration, session.configurationRevision)
-                                session.rpc.requireTurn(activeEpoch)
+                                session.rpc.admitBrowserTurn(activeEpoch, mode)
                             }
                         },
                     ).also { response ->
@@ -1296,6 +1300,7 @@ internal class AcpNdjsonConnection(
     private var mirrorEdit: AcpMirrorEditGrant.Proposal? = null
     private var mirrorRevision = 0L
     private val accessPolicy = WorkspaceAgentAccessPolicy()
+    val browserSession = AcpBrowserSession(scope.coroutineContext.job)
     private val terminal = AcpTerminalController(processHost, mapper, approvals, permissions, permissionLedger, accessPolicy, scope,
         lifecycleLock = this)
     private val writer = OutputStreamWriter(process.stdin, Charsets.UTF_8).buffered()
@@ -1356,6 +1361,7 @@ internal class AcpNdjsonConnection(
                         val numericId = rawId?.jsonPrimitive?.contentOrNull?.toLongOrNull()
                         if (rawId != null && ("result" in msg || "error" in msg)) {
                             if (numericId != null) pending.remove(numericId)?.let { call ->
+                                if (call.method == "session/prompt") browserSession.end()
                                 AcpResponseCompletion.complete(msg, call, configurationDelivery::retainStartupConfiguration)
                             }
                             continue
@@ -1436,6 +1442,7 @@ internal class AcpNdjsonConnection(
             } finally {
                 val failure = IllegalStateException(diagnosticMessage(readerFailure?.message ?: "ACP agent process closed"), readerFailure)
                 transportFailure = failure
+                browserSession.close()
                 pending.values.forEach { it.deferred.completeExceptionally(failure) }
                 pending.clear()
                 inbound.values.forEach { it.job.cancel() }
@@ -1468,6 +1475,7 @@ internal class AcpNdjsonConnection(
         // A connection owns one native session. Retire its outstanding authority before binding can reject reuse;
         // queued file replies/writes must not retain authority from a failed ownership transition.
         authorityEpoch.incrementAndGet()
+        browserSession.end()
         readSessionBinding = null
         mutationTurnBinding = null
         permissionLedger.clear()
@@ -1486,6 +1494,7 @@ internal class AcpNdjsonConnection(
     @Synchronized
     fun beginTurn(mode: WorkspaceAgentMode) {
         authorityEpoch.incrementAndGet()
+        browserSession.end()
         mutationTurnBinding = null
         permissionLedger.clear()
         mirrorEdit = null; mirrorRevision++
@@ -1516,8 +1525,15 @@ internal class AcpNdjsonConnection(
     }
 
     @Synchronized
+    fun admitBrowserTurn(epoch: Long, mode: WorkspaceAgentMode) {
+        requireTurn(epoch)
+        browserSession.begin(checkNotNull(sessionId), mode)
+    }
+
+    @Synchronized
     fun freezeMutations() {
         authorityEpoch.incrementAndGet()
+        browserSession.end()
         mutationTurnBinding = null
         permissionLedger.clear()
         mirrorEdit = null; mirrorRevision++
@@ -1596,6 +1612,7 @@ internal class AcpNdjsonConnection(
         require(sessionId == expectedSessionId) { "ACP session mismatch" }
         synchronized(this) {
             authorityEpoch.incrementAndGet()
+            browserSession.end()
             mutationTurnBinding = null
             accessPolicy.setMode(WorkspaceAgentMode.PLAN)
             permissionLedger.clear()
@@ -2025,6 +2042,7 @@ internal class AcpNdjsonConnection(
     @Synchronized
     override fun close() {
         authorityEpoch.incrementAndGet()
+        browserSession.close()
         mutationTurnBinding = null
         readSessionBinding = null
         transportFailure = transportFailure ?: IllegalStateException("ACP agent connection closed")

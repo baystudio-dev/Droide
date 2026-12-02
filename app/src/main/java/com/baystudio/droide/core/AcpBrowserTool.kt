@@ -1,0 +1,99 @@
+package com.baystudio.droide.core
+
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+
+/** The MCP connection can discover tools during startup. Only an admitted ACP prompt can use the DOM. */
+internal class AcpBrowserSession(parent: Job) {
+    val lifetime = Job(parent)
+    @Volatile private var active: Turn? = null
+    @Volatile private var connected = false
+
+    fun connected() { connected = true }
+
+    class Turn(val sessionId: String, val mode: WorkspaceAgentMode, parent: Job) {
+        val owner = "acp-browser-${UUID.randomUUID()}"
+        val job = Job(parent)
+        private val cleanupBound = AtomicBoolean()
+
+        fun onEndOnce(release: (String) -> Unit) {
+            if (cleanupBound.compareAndSet(false, true)) job.invokeOnCompletion { release(owner) }
+        }
+    }
+
+    @Synchronized fun begin(sessionId: String, mode: WorkspaceAgentMode) {
+        end()
+        if (!connected) return
+        check(lifetime.isActive) { "ACP browser connection is closed" }
+        active = Turn(sessionId, mode, lifetime)
+    }
+
+    @Synchronized fun end() {
+        val previous = active
+        active = null
+        previous?.job?.cancel()
+    }
+
+    fun close() {
+        lifetime.cancel()
+        end()
+    }
+
+    suspend fun <T> use(block: suspend (Turn, () -> Boolean) -> T): T = coroutineScope {
+        val turn = checkNotNull(active) { "Browser tools require an active ACP prompt" }
+        val call = currentCoroutineContext().job
+        val stop = turn.job.invokeOnCompletion { call.cancel(CancellationException("ACP browser turn ended")) }
+        fun current() = call.isActive && turn.job.isActive && active === turn
+        try {
+            check(current()) { "ACP browser turn ended" }
+            block(turn, ::current).also { call.ensureActive(); check(current()) { "ACP browser turn ended" } }
+        } finally { stop.dispose() }
+    }
+}
+
+/** Adds one DOM tool to the existing IDE server for this connection. Ordinary terminal clients keep their catalog. */
+internal class AcpBrowserTool(
+    private val enabled: () -> Boolean,
+    private val release: (String) -> Unit,
+    private val execute: suspend (JsonObject, AcpBrowserSession.Turn, () -> Boolean) -> String,
+) {
+    fun provider(base: ExternalIdeToolRegistry.Provider, session: AcpBrowserSession) = object : ExternalIdeToolRegistry.Provider {
+        override fun close() = session.close()
+        override val definitions: JsonArray get() =
+            if (enabled()) JsonArray(base.definitions + definition) else base.definitions
+
+        override suspend fun call(name: String, arguments: JsonObject): String {
+            if (name != NAME) return base.call(name, arguments)
+            check(enabled()) { "Droide browser is disabled for this workspace" }
+            AgentPluginJsonSchema.requireValid(definition.getValue("inputSchema").jsonObject, arguments)
+            return session.use { turn, current ->
+                turn.onEndOnce(release)
+                val text = execute(arguments, turn, current)
+                val operation = arguments.getValue("operation").jsonPrimitive.content
+                AgentToolResultSemantics.classify("browser", text, operation).annotate("browser", text)
+            }
+        }
+    }
+
+    companion object {
+        const val NAME = "droide_browser"
+        private val definition by lazy {
+            val native = AgentToolCatalog.definitions.asSequence().map { it.jsonObject.getValue("function").jsonObject }
+                .first { it["name"] == JsonPrimitive("browser") }.getValue("parameters").jsonObject
+            // The existing stdio server carries text. Offer DOM operations with their native parameter contracts.
+            val properties = native.getValue("properties").jsonObject.toMutableMap()
+            val operation = properties.getValue("operation").jsonObject
+            properties["operation"] = JsonObject(operation + ("enum" to JsonArray(operation.getValue("enum").jsonArray
+                .filterNot { it == JsonPrimitive("screenshot") || it == JsonPrimitive("console") })))
+            properties.remove("full_page")
+            buildJsonObject {
+                put("name", NAME)
+                put("description", "Use Droide's on-device browser during this ACP prompt. Open a page, read its visible DOM, then use returned element references to interact. Use start_line, element_start or start to page through results. The agent tab is the default. Request the user's Web tab only when asked. Droide reviews site access and actions in the app.")
+                put("inputSchema", JsonObject(native + mapOf("properties" to JsonObject(properties), "additionalProperties" to JsonPrimitive(false))))
+                put("annotations", buildJsonObject { put("readOnlyHint", false); put("openWorldHint", true) })
+            }
+        }
+    }
+}

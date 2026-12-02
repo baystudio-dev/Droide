@@ -79,6 +79,26 @@ class AgentService(
         toolchain = toolchainActions?.let { actions -> { args, provenance, current ->
             actions.execute(args, AgentMode.BUILD, perms, approvals, "external-cli-ide", provenance, current)
         } },
+        acpBrowser = browserController?.let { browser ->
+            AcpBrowserTool(
+                enabled = { exitFence.isOpen && perms.toolAllowed("browser") && perms.actionVisible("webfetch", EXTERNAL_ACP_PERMISSION_SCOPE) },
+                release = { owner -> browserTabs?.revoke(owner); approvals.clearSessionApprovals(owner, EXTERNAL_ACP_PERMISSION_SCOPE) },
+            ) { args, turn, current ->
+                val route = browserTabs?.route(args["tab"]?.jsonPrimitive?.contentOrNull, turn.owner)
+                val ctx = AgentTools.Ctx(files, terminal, git, approvals, questions, editHistory, perms,
+                    if (turn.mode == WorkspaceAgentMode.EDIT) AgentMode.BUILD else AgentMode.PLAN,
+                    llm, AgentConfig(), workDir, todos, turn.owner, lsp,
+                    provenance = AgentRequestProvenance.primary(turn.sessionId),
+                    browserController = if (route == null) browser else route.browser, browserTabs = browserTabs,
+                    browserRequestCurrent = { current() && exitFence.isOpen && perms.toolAllowed("browser") &&
+                        (route == null || browserTabs.isCurrent(route)) },
+                    webResearch = webResearch,
+                ).apply { acpBrowserOwner = turn.owner }
+                val result = AgentTools.browserRequestPreflight("browser", args, ctx)
+                    ?: AgentTools.execute("browser", args, ctx)
+                ctx.browserPublication.denial() ?: result
+            }
+        },
     )
     private val backgroundCommands = BackgroundCommandManager(terminal, onCommandFinished = {
         documentAuthority?.reconcileAfterExternalCommand()

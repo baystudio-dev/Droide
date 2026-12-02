@@ -66,7 +66,7 @@ internal object ExternalIdeProtocol {
                     toolResult(value, AgentToolResultSemantics.parseAnnotation(value)?.isFailure == true)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { toolResult(failure.message?.take(400) ?: "IDE tool failed", true) }
-                return response(id, result)
+                return response(id, result, browser = name == AcpBrowserTool.NAME)
             }
             ExternalIdeToolRegistry.use(workspaceId, token) { provider ->
                 val result = when (method) {
@@ -90,10 +90,11 @@ internal object ExternalIdeProtocol {
         catch (failure: Exception) { error(id, -32000, failure.message?.take(400) ?: "IDE tools unavailable") }
     }
 
-    private fun response(id: JsonElement, result: JsonObject): String {
-        val response = buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("result", result) }.toString()
-        return if (response.toByteArray(Charsets.UTF_8).size > 64_000) error(id, -32000, "IDE result exceeds transport capacity; request a smaller range")
-            else response + "\n"
+    private fun response(id: JsonElement, result: JsonObject, browser: Boolean = false): String {
+        val encoded = buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("result", result) }.toString()
+        if (encoded.toByteArray(Charsets.UTF_8).size <= 64_000) return encoded + "\n"
+        return if (browser) response(id, toolResult("Browser output exceeds the MCP limit. Inspect the current DOM with a smaller num_lines and element_count. An input may already have been dispatched; do not repeat it automatically.", true))
+            else error(id, -32000, "IDE result exceeds transport capacity; request a smaller range")
     }
 
     private fun parse(text: String): JsonObject {

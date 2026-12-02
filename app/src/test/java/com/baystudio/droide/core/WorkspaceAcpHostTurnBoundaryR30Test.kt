@@ -17,6 +17,7 @@ import org.junit.Test
 
 /** Real Host/runMediaTurn, constructor-only seam; all process and workspace operations are fakes. */
 class WorkspaceAcpHostTurnBoundaryR30Test {
+    @get:org.junit.Rule val admission: org.junit.rules.TestRule = ApplicationWorkAdmissionFixture()
     private class Peer(private val supportsLoad: Boolean = true) : AutoCloseable {
         private val alive = AtomicBoolean(true)
         private val exited = CompletableDeferred<Unit>()
@@ -25,6 +26,7 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         private val clientOutput = PipedInputStream(serverOutput, 4_096)
         private val captured = ByteArrayOutputStream()
         val methods = CopyOnWriteArrayList<String>()
+        var mcpServers = JsonArray(emptyList())
         val loadedIds = CopyOnWriteArrayList<String>()
         var cleanupGate = CompletableDeferred(Unit)
         val cleanupEntered = CompletableDeferred<Unit>()
@@ -42,6 +44,9 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
                     val request = Json.parseToJsonElement(line).jsonObject
                     val method = request["method"]!!.jsonPrimitive.content
                     methods += method
+                    if (method == "session/new" || method == "session/load") {
+                        mcpServers = request.getValue("params").jsonObject.getValue("mcpServers").jsonArray
+                    }
                     when (method) {
                         "initialize" -> respond(request, buildJsonObject {
                             put("protocolVersion", 1)
@@ -150,6 +155,34 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
             assertEquals("session_one", config.sessionId)
             block(host, processes, processes.nextPeer())
         }
+
+    @Test fun browserCallsAreAdmittedOnlyBetweenTheSentPromptAndItsReply() = unpreparedFixture { host, processes ->
+        val browser = AcpBrowserTool({ true }, {}) { _, turn, _ ->
+            buildJsonObject { put("success", true); put("session", turn.sessionId); put("mode", turn.mode.name) }.toString()
+        }
+        val base = ExternalIdeToolRegistry.bind("acp-host-browser", processes.root, object : ExternalIdeToolRegistry.Provider {
+            override val definitions = JsonArray(emptyList())
+            override val acpBrowser = browser
+            override suspend fun call(name: String, arguments: JsonObject): String = error("Unexpected workspace tool")
+        })
+        try {
+            host.prepareSession("opencode", null, {})
+            val peer = processes.nextPeer()
+            val token = peer.mcpServers.single().jsonObject.getValue("args").jsonArray.last().jsonPrimitive.content
+            suspend fun read() = Json.parseToJsonElement(ExternalIdeProtocol.rpc(base.workspaceId, token,
+                """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"droide_browser","arguments":{"operation":"read"}}}"""))
+                .jsonObject.getValue("result").jsonObject
+            assertEquals(JsonPrimitive(true), read()["isError"])
+            val running = async { host.runTurn("opencode", "Inspect preview", WorkspaceAgentMode.PLAN, null, {}) }
+            val prompt = peer.next("session/prompt")
+            val result = read()
+            assertEquals(result.toString(), JsonPrimitive(false), result["isError"])
+            assertTrue(result.toString().contains("session_one") && result.toString().contains("PLAN"))
+            peer.finish(prompt)
+            running.await()
+            assertEquals(JsonPrimitive(true), read()["isError"])
+        } finally { ExternalIdeToolRegistry.unbind(base) }
+    }
 
     private fun unpreparedFixture(sharedRoot: File? = null,
         block: suspend CoroutineScope.(WorkspaceAgentPluginHost, Processes) -> Unit) = runBlocking {

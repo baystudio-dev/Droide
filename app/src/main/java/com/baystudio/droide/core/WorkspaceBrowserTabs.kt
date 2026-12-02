@@ -60,4 +60,8 @@ class WorkspaceBrowserTabs internal constructor(val agent: AgentBrowserControlle
         shared.value = null
         user.cancelSharedTabWork()
     }
+
+    @Synchronized internal fun revoke(sessionId: String) {
+        if (shared.value?.sessionId == sessionId) revoke()
+    }
 }

@@ -16,6 +16,16 @@ To use a page that the user already opened, request `request_user_tab` only when
 
 ## Supported interaction
 
+### External CLI chat over ACP
+
+Local Ubuntu CLI adapters that use the MCP servers supplied by ACP can call `droide_browser` on Droide's existing IDE server. Open or reconnect the CLI chat so the adapter loads its tool catalog. Ask it to open a page in Droide, read the visible DOM, find a control and interact with its returned reference. For example, in Build mode ask it to “open my local preview, enter Sample in the search field and tell me which results are visible.” Use `start_line`, `element_start` and the returned offsets for long pages.
+
+The default target is the agent tab. If you ask to use your Web tab, the CLI must request the handoff in Droide. Site approvals, input checks and browser Stop use the built-in controls. Plan mode permits observation. Form input needs Build mode. Browser access and any tab handoff for the external CLI end when its prompt finishes, is stopped, or loses its confirmed mode. Each new prompt gets its own grants.
+
+The ACP tool returns text and DOM element references. Screenshots and console capture use the built-in agent. The separate-device ADB transport and commands typed directly in a terminal use their existing tool catalogs.
+
+### DOM actions
+
 - Click, check, key, hover, swipe and drag validate a visible, enabled, unobstructed target. Pointer targets must settle before dispatch; small SVG controls use prepared coordinates rather than relying on an HTML-only click method.
 - Reads report each returned control’s pointer state in the current viewport. For covered targets, actions try reachable points and can center a target under a sticky header. A blocking dialog or fixed banner can return a short list of reachable controls. A full-screen layer can be handled without scrolling the page behind it. The agent can use these references to handle the dialog when authorized.
 - Input is dispatched once. Cancellation ends a partial gesture with CANCEL; an uncertain action is not replayed. Below-slop swipes/drags are rejected to prevent accidental clicks.

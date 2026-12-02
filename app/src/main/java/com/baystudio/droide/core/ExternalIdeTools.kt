@@ -18,6 +18,7 @@ internal class ExternalIdeTools(
     private val skills: SkillManagement? = null,
     private val media: MediaAuthoringTools? = null,
     private val storage: com.baystudio.droide.core.storage.StorageOperationService? = null,
+    override val acpBrowser: AcpBrowserTool? = null,
 ) : ExternalIdeToolRegistry.Provider {
     private val reads = AgentReadContext(files, documents, lsp, UUID.randomUUID().toString(), "external-cli-ide")
     private val reader = AgentWorkspaceReader(files, documents)

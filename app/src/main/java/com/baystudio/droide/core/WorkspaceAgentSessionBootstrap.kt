@@ -96,7 +96,7 @@ internal object WorkspaceAgentSessionBootstrap {
                 supportsResume -> "session/resume"
                 else -> null
             }
-            val mcpServers = WorkspaceMcpServers.project(projectRoot, mapper, processHost)
+            val mcpServers = WorkspaceMcpServers.project(projectRoot, mapper, processHost, rpc.browserSession)
             val sessionResult: JsonObject
             val sessionId: String
             onEvent(WorkspaceAgentEvent.Status(if (resumeSessionId == null) "Loading ${spec.displayName} models and session…" else "Restoring ${spec.displayName} session…"))

@@ -13,13 +13,14 @@ import org.junit.Test
 /** Future integrated RPC hooks required. Fake NDJSON only; no real CLI/provider/native process. */
 class ExternalIdeBootstrapTest {
     @get:org.junit.Rule val applicationWork: org.junit.rules.TestRule = ApplicationWorkAdmissionFixture()
-    private suspend fun exercise(resume: Boolean, local: Boolean = true) {
+    private suspend fun exercise(resume: Boolean, local: Boolean = true, browser: Boolean = false) {
         val root = Files.createTempDirectory("acp-command-bootstrap-").toFile()
         val mapper = WorkspacePathMapper(root, "/workspace")
         root.resolve(".droide").mkdir()
         root.resolve(".droide/mcp.json").writeText("""{"servers":{"droide-ide":{"command":"fixture-mcp","args":[]}}}""")
         val binding = ExternalIdeToolRegistry.bind("bootstrap-fixture", root, object : ExternalIdeToolRegistry.Provider {
             override val definitions = JsonArray(emptyList())
+            override val acpBrowser = if (browser) AcpBrowserTool({ true }, {}) { _, _, _ -> error("No browser input during startup") } else null
             override suspend fun call(name: String, arguments: JsonObject) = error("No tools executed during discovery")
         })
         val clientIn = PipedOutputStream(); val serverIn = PipedInputStream(clientIn, 4_096)
@@ -90,7 +91,14 @@ class ExternalIdeBootstrapTest {
                                 check(servers.single { it["name"] == JsonPrimitive("droide-ide") }["command"] == JsonPrimitive("fixture-mcp"))
                                 if (local) {
                                     val builtIn = servers.single { it["name"] == JsonPrimitive("droide-ide-2") }
-                                    check(builtIn == ExternalIdeProtocol.configuration(binding, "droide", "sh", "droide-ide-2"))
+                                    val token = builtIn.getValue("args").jsonArray.last().jsonPrimitive.content
+                                    check((token != binding.token) == browser)
+                                    check(builtIn == ExternalIdeProtocol.configuration(binding.copy(token = token), "droide", "sh", "droide-ide-2"))
+                                    if (browser) runBlocking {
+                                        ExternalIdeToolRegistry.use(binding.workspaceId, token) {
+                                            check(it.definitions.single().jsonObject["name"] == JsonPrimitive("droide_browser"))
+                                        }
+                                    }
                                 }
                                 commands("wrong", "untrusted")
                                 commands("selected", "superseded")
@@ -147,4 +155,9 @@ class ExternalIdeBootstrapTest {
 
     @Test(timeout = 8_000) fun newSessionCommandsArriveBeforeResponseAndSurviveListenerGap() = runBlocking { exercise(false) }
     @Test(timeout = 8_000) fun loadedSessionCommandsArriveBeforeResponseWithoutReplayOrPermissionEffects() = runBlocking { exercise(true) }
+    @Test(timeout = 8_000) fun newAndResumedAcpSessionsDiscoverTheirOwnBrowserConnection() = runBlocking {
+        exercise(resume = false, browser = true)
+        exercise(resume = true, browser = true)
+        exercise(resume = false, local = false, browser = true)
+    }
 }

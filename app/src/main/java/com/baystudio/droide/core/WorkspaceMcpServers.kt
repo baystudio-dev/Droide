@@ -13,6 +13,7 @@ internal object WorkspaceMcpServers {
         projectRoot: File,
         mapper: WorkspacePathMapper,
         processHost: StdioProcessHost,
+        browserSession: AcpBrowserSession? = null,
     ): JsonArray {
         val servers = McpManager(projectRoot, AgentPluginSource.EMPTY).list().filter { it.enabled }
         val executables = mutableMapOf<String, String?>()
@@ -33,7 +34,8 @@ internal object WorkspaceMcpServers {
                 var name = "droide-ide"
                 var suffix = 2
                 while (name in existing) name = "droide-ide-${suffix++}"
-                add(ExternalIdeProtocol.configuration(binding, cli, shell, name))
+                val connection = browserSession?.let { ExternalIdeToolRegistry.forAcp(binding, it) } ?: binding
+                add(ExternalIdeProtocol.configuration(connection, cli, shell, name))
             }
             var projected = 0
             for (server in servers) {
