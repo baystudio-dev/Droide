@@ -41,6 +41,10 @@ interface PluginTranscriptReader {
 
     companion object {
         const val PARTS_PER_BLOCK = 8
+        internal const val LOOKAHEAD_PARTS = 80
+
+        fun blockReadEnd(start: Long, archiveEnd: Long): Long =
+            minOf(archiveEnd, start + PARTS_PER_BLOCK + LOOKAHEAD_PARTS + 1)
     }
 }
 

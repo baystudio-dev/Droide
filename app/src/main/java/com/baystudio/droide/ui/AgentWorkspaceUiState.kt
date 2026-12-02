@@ -432,6 +432,7 @@ class AgentWorkspaceUiState internal constructor(
             }
         }
         chatPositions.clear()
+        externalTranscriptCache.clear()
         externalController.close()
         scope.cancel("Workspace replaced")
     }

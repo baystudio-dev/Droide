@@ -285,45 +285,65 @@ class SqlitePluginConversationHistory(
         // A prefix of committed ordinals is immutable, including during our own running turn.
         // Only a previously opened read-only preview can include its retained live checkpoints.
         val lower = (start - 1).coerceAtLeast(0)
-        val upper = minOf(archiveEnd, start + 2L * stride + 1)
-        val parts = mutableListOf<Part>()
-        fun read(statement: String, from: Long, until: Long) {
-            if (from >= until) return
-            db.rawQuery(statement, arrayOf(id, from.toString(), until.toString())).use { cursor ->
-                while (cursor.moveToNext()) parts += Part(cursor.getLong(0), if (cursor.isNull(1)) null else cursor.getInt(1),
-                    cursor.getString(2), cursor.historyText(), cursor.getString(3))
-            }
+        val upper = PluginTranscriptReader.blockReadEnd(start, archiveEnd)
+        // Inspect only ordinals, sizes and boundary code units while locating complete messages.
+        // Text, attachments and tool payloads are decoded only for rows owned by this block.
+        val marks = mutableListOf<TranscriptPartMark>()
+        val metadata = """activity IS NOT NULL, COALESCE(length(content_utf16)/2, length(content), 0) + COALESCE(length(activity), 0),
+            substr(content_utf16,2,1) BETWEEN X'DC' AND X'DF', substr(content_utf16,-1,1) BETWEEN X'D8' AND X'DB'"""
+        readPartRange(db, saved, lower, upper, includeLive, metadata) { cursor ->
+            marks += TranscriptPartMark(if (cursor.isNull(1)) null else cursor.getInt(1),
+                cursor.getInt(3) != 0, cursor.getLong(4), cursor.getInt(5) != 0, cursor.getInt(6) != 0)
         }
-        read("SELECT ordinal,logical_ordinal,role,activity,$historyTextProjection FROM message_parts WHERE conversation_id=? AND ordinal>=? AND ordinal<? ORDER BY ordinal",
-            lower, minOf(upper, saved.partCount))
-        if (includeLive && upper > saved.partCount) {
-            read("SELECT ${saved.partCount}+ordinal,NULL,'assistant',activity,$historyTextProjection FROM live_parts WHERE conversation_id=? AND ordinal>=? AND ordinal<? ORDER BY ordinal",
-                (lower - saved.partCount).coerceAtLeast(0), upper - saved.partCount)
-        }
-        check(parts.size.toLong() == upper - lower) { "Saved transcript range is incomplete" }
+        check(marks.size.toLong() == upper - lower) { "Saved transcript range is incomplete" }
         fun beginsMessage(index: Int): Boolean {
-            val part = parts[index]
-            if (part.ordinal == 0L) return true
-            val previous = parts[index - 1]
-            return part.logical != previous.logical || part.logical == null && (previous.activity != null || part.activity != null)
+            if (lower + index == 0L) return true
+            val part = marks[index]
+            val previous = marks[index - 1]
+            return part.logical != previous.logical || part.logical == null && (previous.activity || part.activity)
         }
         fun boundary(position: Long): Long {
             if (position == 0L || position >= archiveEnd) return minOf(position, archiveEnd)
             val index = (position - lower).toInt()
-            for (i in index until parts.size) {
-                if (parts[i].ordinal > position + stride) break
-                if (beginsMessage(i)) return parts[i].ordinal
+            var units = 0L
+            var i = index
+            while (i < marks.size && i - index <= PluginTranscriptReader.LOOKAHEAD_PARTS && units <= 512_000L) {
+                if (beginsMessage(i)) return lower + i
+                units += marks[i].units
+                i++
             }
-            if (archiveEnd - position <= stride) return archiveEnd
-            // Extremely long streams can span blocks. Keep a UTF-16 pair in the same display row.
-            return if (parts[index].text.firstOrNull()?.isLowSurrogate() == true &&
-                parts[index - 1].text.lastOrNull()?.isHighSurrogate() == true) position + 1 else position
+            if (lower + i == archiveEnd && units <= 512_000L && i - index <= PluginTranscriptReader.LOOKAHEAD_PARTS) return archiveEnd
+            // Bound a single exceptional reply by the same budget used in saved history.
+            // Never put the two halves of a supplementary character in different rendered rows.
+            return position + if (marks[index].startsLow && marks[index - 1].endsHigh) 1 else 0
         }
-        val first = (boundary(start) - lower).toInt()
-        val last = (boundary(minOf(start + stride, archiveEnd)) - lower).toInt()
-        val slice = parts.subList(first, last)
-        if (slice.isEmpty()) return@access emptyList()
-        projectMessages(db, saved, slice, includeFirstMedia = beginsMessage(first))
+        val first = boundary(start)
+        val last = boundary(minOf(start + stride, archiveEnd))
+        if (first == last) return@access emptyList()
+        val parts = mutableListOf<Part>()
+        readPartRange(db, saved, first, last, includeLive, "activity,$historyTextProjection") { cursor ->
+            parts += Part(cursor.getLong(0), if (cursor.isNull(1)) null else cursor.getInt(1),
+                cursor.getString(2), cursor.historyText(), cursor.getString(3))
+        }
+        check(parts.size.toLong() == last - first) { "Saved transcript range changed" }
+        projectMessages(db, saved, parts, includeFirstMedia = beginsMessage((first - lower).toInt()))
+    }
+
+    private data class TranscriptPartMark(val logical: Int?, val activity: Boolean, val units: Long,
+                                          val startsLow: Boolean, val endsHigh: Boolean)
+
+    private fun readPartRange(db: SQLiteDatabase, saved: PluginHistorySummary, lower: Long, upper: Long,
+                              includeLive: Boolean, fields: String, visit: (Cursor) -> Unit) {
+        fun read(source: String, projection: String, from: Long, until: Long) {
+            if (from >= until) return
+            db.rawQuery("SELECT $projection,$fields FROM $source WHERE conversation_id=? AND ordinal>=? AND ordinal<? ORDER BY ordinal",
+                arrayOf(saved.id, from.toString(), until.toString())).use { cursor -> while (cursor.moveToNext()) visit(cursor) }
+        }
+        read("message_parts", "ordinal,logical_ordinal,role", lower, minOf(upper, saved.partCount))
+        if (includeLive && upper > saved.partCount) {
+            read("live_parts", "${saved.partCount}+ordinal,NULL,'assistant'",
+                (lower - saved.partCount).coerceAtLeast(0), upper - saved.partCount)
+        }
     }
 
     private fun window(db: SQLiteDatabase, id: String, beforePart: Long? = null, readOnlyReason: String? = null): PluginHistoryWindow {
@@ -380,7 +400,10 @@ class SqlitePluginConversationHistory(
             }
         }
         fun flush() {
-            currentLogical?.let { logical -> messages += AgentMessage(currentRole, text.toString(), streamPart = currentActivity, media = if (messages.isEmpty() && !includeFirstMedia) emptyList() else mediaByLogical[logical].orEmpty()) }
+            currentLogical?.let { logical ->
+                val media = if (messages.isEmpty() && !includeFirstMedia) emptyList() else mediaByLogical[logical].orEmpty()
+                messages += AgentMessage(currentRole, text.toString(), streamPart = currentActivity, media = media)
+            }
             text = StringBuilder()
         }
         var liveLogical = saved.messageCount - 1

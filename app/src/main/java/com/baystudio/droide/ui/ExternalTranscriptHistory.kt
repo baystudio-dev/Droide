@@ -38,21 +38,23 @@ internal class ExternalTranscriptCache {
     }
     operator fun get(block: ExternalTranscriptBlock): List<AgentMessage>? = blocks[block]
     fun put(block: ExternalTranscriptBlock, messages: List<AgentMessage>) { blocks[block] = messages }
+    fun clear() = blocks.clear()
 }
 
 @Composable
 internal fun ArchivedExternalMessages(reader: PluginTranscriptReader, cache: ExternalTranscriptCache,
     block: ExternalTranscriptBlock, ready: Boolean, details: Boolean, workDir: File, spacing: Dp) {
-    var messages by remember(cache, block) { mutableStateOf(cache[block]) }
+    // Keep the rendered rows while a new turn extends this block at the archive/tail boundary.
+    // A background read must never replace the reader's anchor with a shorter loading row.
+    var messages by remember(cache, block.id, block.start, block.readOnly) { mutableStateOf(cache[block]) }
     var failed by remember(block) { mutableStateOf(false) }
     var attempt by remember(block) { mutableIntStateOf(0) }
-    var lastHeight by rememberSaveable(block.id, block.start, block.end, details) { mutableIntStateOf(0) }
+    var lastHeight by rememberSaveable(block.id, block.start, details) { mutableIntStateOf(0) }
     LaunchedEffect(reader, block, ready, attempt) {
-        if (!ready || messages != null) return@LaunchedEffect
+        if (!ready) return@LaunchedEffect
         try {
-            val data = reader.readTranscriptBlock(block.id, block.start, block.end, block.readOnly)
-            cache.put(block, data)
-            messages = data
+            messages = cache[block] ?: reader.readTranscriptBlock(block.id, block.start, block.end, block.readOnly)
+                .also { cache.put(block, it) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -63,13 +65,15 @@ internal fun ArchivedExternalMessages(reader: PluginTranscriptReader, cache: Ext
     when {
         rows != null -> Column(Modifier.fillMaxWidth().onSizeChanged { lastHeight = it.height },
             verticalArrangement = Arrangement.spacedBy(spacing)) {
-            for (message in rows) {
-                if (message.streamPart?.visibleInChat(details) != false)
+            rows.forEachIndexed { index, message ->
+                if (message.streamPart?.visibleInChat(details) != false) key(index) {
                     AgentTranscriptItem(message, details, workDir, legacyAssistantPresentation = AgentTextPresentation.RESPONSE)
+                }
             }
         }
-        failed -> TextButton(onClick = { failed = false; attempt++ }) { Text("Couldn’t load these messages. Retry") }
+        failed -> Unit
         else -> Box(Modifier.fillMaxWidth().height(if (lastHeight > 0) with(LocalDensity.current) { lastHeight.toDp() } else 64.dp),
             contentAlignment = Alignment.Center) { if (ready) LinearProgressIndicator(Modifier.width(64.dp)) }
     }
+    if (failed) TextButton(onClick = { failed = false; attempt++ }) { Text("Couldn’t load these messages. Retry") }
 }

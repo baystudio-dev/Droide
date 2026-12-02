@@ -645,7 +645,7 @@ fun AgentPane(
                                 val stride = PluginTranscriptReader.PARTS_PER_BLOCK
                                 val start = index.toLong() * stride
                                 val block = ExternalTranscriptBlock(historyWindow.summary.id, start,
-                                    minOf(archiveEnd, start + 2L * stride + 1), historyWindow.readOnlyReason != null)
+                                    PluginTranscriptReader.blockReadEnd(start, archiveEnd), historyWindow.readOnlyReason != null)
                                 ArchivedExternalMessages(archiveReader, uiState.externalTranscriptCache, block,
                                     chatViewport.ready, showStreamDetails, agent.workDir, if (compactTranscript) 10.dp else 14.dp)
                             }

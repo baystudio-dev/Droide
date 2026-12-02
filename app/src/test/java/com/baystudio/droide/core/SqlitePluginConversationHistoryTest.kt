@@ -46,7 +46,7 @@ class SqlitePluginConversationHistoryTest {
         // The fourth answer crosses a block boundary in storage but fits in one user-visible reply.
         repeat(53) { i ->
             val prompt = "Question $i"
-            val answer = if (i == 3) "one reply 🚀".repeat(4_000) else "Answer $i"
+            val answer = if (i == 3) "one reply 🚀".repeat(20_000) else "Answer $i"
             expected.add(prompt); expected.add(answer)
             id = db.beginTurn(id, "codex", prompt, WorkspaceAgentMode.EDIT, "native-one").summary.id
             db.finish(checkNotNull(id), answer, emptyList(), PluginHistoryStatus.COMPLETED)
@@ -104,7 +104,7 @@ class SqlitePluginConversationHistoryTest {
             val saved = complete(first, spec.id, "Question for ${spec.displayName}", "Reply from ${spec.id}")
             spec.id to saved.summary.id
         }
-        assertEquals(5, ids.values.toSet().size)
+        assertEquals(WorkspaceAgentPluginCatalog.entries.size, ids.values.toSet().size)
         first.close()
         val reopened = store()
         for (spec in WorkspaceAgentPluginCatalog.entries) {

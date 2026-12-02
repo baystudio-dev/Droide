@@ -28,10 +28,25 @@ class ExternalTranscriptScrollTest {
     private val app get() = RuntimeEnvironment.getApplication() as DroideApplication
     private val root = Files.createTempDirectory("external-transcript-").toFile()
     private val history by lazy { SqlitePluginConversationHistory(root) }
-    private val ui by lazy { AgentWorkspaceUiState(app.workspaceHost.runtimeScope, app, history = history) }
+    private val reads = mutableListOf<Long>()
+    private var failNextRead = false
+    private val ui by lazy {
+        val source = object : PluginConversationHistory by history {
+            override val transcriptReader = object : PluginTranscriptReader {
+                override suspend fun readTranscriptBlock(id: String, start: Long, archiveEnd: Long, includeLive: Boolean): List<AgentMessage> {
+                    reads += start
+                    if (failNextRead) {
+                        failNextRead = false
+                        throw java.io.IOException("Test storage read failed")
+                    }
+                    return history.readTranscriptBlock(id, start, archiveEnd, includeLive)
+                }
+            }
+        }
+        AgentWorkspaceUiState(app.workspaceHost.runtimeScope, app, history = source)
+    }
     private val agent by lazy { AgentService(FileRepository(root), AgentWorkflowTerminal(), GitManager(root),
         maxSubagentDepth = 0, appContext = app, runtimeScope = app.workspaceHost.runtimeScope) }
-    private var height by mutableStateOf(640.dp)
 
     @Suppress("UNCHECKED_CAST")
     private val states get() = ExternalAgentSessionController::class.java.getDeclaredField("states")
@@ -44,7 +59,7 @@ class ExternalTranscriptScrollTest {
     @After fun cleanup() { agent.shutdown(); ui.close(); app.workspaceHost.close(); PathSecurity.deleteTreeNoFollow(root) }
 
     private fun mount() {
-        compose.setContent { DroideTheme { Box(Modifier.width(360.dp).height(height)) {
+        compose.setContent { DroideTheme { Box(Modifier.width(360.dp).height(640.dp)) {
             AgentPane(agent, ui, app.workspaceHost.coordinator.providerConnections, app.workspaceHost.coordinator.localLlamaAgentModels)
         } } }
         compose.waitForIdle()
@@ -64,19 +79,28 @@ class ExternalTranscriptScrollTest {
         ui.backendId.value = "codex"
         mount()
         val transcript = compose.onNodeWithContentDescription("Agent conversation")
+        val inTranscript = hasAnyAncestor(hasContentDescription("Agent conversation"))
+        fun row(label: String) = hasText(label) and inTranscript
         fun awaitVisible(label: String) = compose.waitUntil(10_000) {
             compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(row(label)).fetchSemanticsNodes().isNotEmpty()
         }
         awaitVisible("CLI answer 57")
         compose.onNodeWithText("Earlier messages").assertDoesNotExist()
         compose.onNodeWithText("Latest messages").assertDoesNotExist()
+        compose.runOnIdle { assertTrue("Restoring the tail read archived rows: $reads", reads.isEmpty()); failNextRead = true }
         transcript.performScrollToIndex(0)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Couldn’t load these messages. Retry").fetchSemanticsNodes().isNotEmpty() }
+        assertNull(ui.externalController["codex"].persistenceError)
+        assertFalse(ui.externalController.busy)
+        compose.onNodeWithText("Couldn’t load these messages. Retry").performClick()
         awaitVisible("CLI question 0")
-        compose.onNodeWithText("CLI question 0").assertIsDisplayed()
+        compose.onNode(row("CLI question 0")).assertIsDisplayed()
         val key = AgentChatConversationKey("codex", saved.summary.id)
         compose.waitUntil(5_000) { ui.chatPosition(key)?.following == false }
         val anchor = checkNotNull(ui.chatPosition(key))
+        assertEquals(0, anchor.unread)
+
         compose.runOnIdle {
             activeRun.value = ExternalAgentActiveRun(9, "codex", "native-chat")
             states["codex"] = states.getValue("codex").copy(liveText = "Current CLI output",
@@ -84,7 +108,7 @@ class ExternalTranscriptScrollTest {
                     AgentStreamPartState.RUNNING, text = "Current CLI output")))
         }
         compose.waitForIdle()
-        compose.onNodeWithText("CLI question 0").assertIsDisplayed()
+        compose.onNode(row("CLI question 0")).assertIsDisplayed()
         assertEquals(anchor.anchorKey, ui.chatPosition(key)?.anchorKey)
         assertEquals(anchor.offset, ui.chatPosition(key)?.offset)
         compose.onNodeWithContentDescription("Scroll to latest activity").performClick()
