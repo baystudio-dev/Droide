@@ -113,7 +113,13 @@ class ExplorerRefreshController internal constructor(
         synchronized(gate) { activation++ }
         nextSafetyAt = now() + limits.safetyIntervalMillis
         watchScopeChanged = true
-        queuePass(manual = false, token = null)
+        // The project outlives this controller. Resume its latest unfinished refresh on this lane.
+        if (state.refreshOutcome == ExplorerRefreshOutcome.QUEUED) {
+            state.refreshOutcome = ExplorerRefreshOutcome.PENDING
+            queuePass(manual = true, token = state.handledRefreshToken)
+        } else {
+            queuePass(manual = false, token = null)
+        }
         bypassAvailable = true
         ensureWorker()
         signal()
@@ -192,8 +198,8 @@ class ExplorerRefreshController internal constructor(
         pass = null
         deferred = null
         demands.clear()
-        state.refreshOutcome = ExplorerRefreshOutcome.PENDING
-        queuePass(manual = true, token = token)
+        state.refreshOutcome = if (visible) ExplorerRefreshOutcome.PENDING else ExplorerRefreshOutcome.QUEUED
+        if (visible) queuePass(manual = true, token = token)
         if (admitted == null && pass == null) bypassAvailable = true
         signal()
     }
@@ -247,11 +253,9 @@ class ExplorerRefreshController internal constructor(
         bindingVersion++
         admitted?.cancel()
         nextSafetyAt = Long.MAX_VALUE
-        pass?.request?.takeIf { it.token != null }?.let { interrupted ->
-            if (nextPass?.token == null) nextPass = interrupted
-        }
+        if (state.refreshOutcome == ExplorerRefreshOutcome.PENDING) state.refreshOutcome = ExplorerRefreshOutcome.QUEUED
         pass = null; deferred = null; safety = null
-        if (nextPass?.token == null) nextPass = null
+        nextPass = null
         demands.clear()
         state.loadingPages.clear()
         stopWatches()

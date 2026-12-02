@@ -401,6 +401,72 @@ class ExplorerRefreshControllerTest {
         h.close()
     }
 
+    @Test fun returningToTheSameProjectFinishesItsInterruptedRefreshToken() = runTest {
+        val state = ExplorerWorkspaceState()
+        val lane = Mutex()
+        val old = Harness(this, state, lane = lane)
+        val release = CompletableDeferred<DirectoryPage>()
+        old.loader = { _, _, _, _ -> withContext(NonCancellable) { release.await() } }
+        old.show()
+        state.requestRefresh()
+        old.owner.requestRefresh(old.lease, state.refreshToken)
+        old.current()
+        assertEquals(ExplorerRefreshOutcome.PENDING, state.refreshOutcome)
+        old.close()
+
+        val next = Harness(this, state, lane = lane)
+        try {
+            next.disk[""] = page(file("current.txt"))
+            next.show()
+            next.owner.requestRefresh(next.lease, state.refreshToken)
+            next.current()
+            assertTrue(next.calls.isEmpty())
+            release.complete(page(file("obsolete.txt")))
+            next.current()
+            assertEquals(listOf("current.txt"), state.children[""]?.map { it.path })
+            assertEquals(ExplorerRefreshOutcome.COMPLETE, state.refreshOutcome)
+            assertEquals(state.refreshToken, state.loadedRefreshToken)
+            assertNull(state.refreshNotice)
+            assertTrue(state.loadingPages.isEmpty())
+        } finally {
+            release.complete(page())
+            next.close()
+        }
+    }
+
+    @Test fun refreshesRequestedWhilePausedResumeOnceAndAReadFailureCanBeRetried() = runTest {
+        val h = Harness(this)
+        try {
+            h.disk[""] = page(file("cached.txt"))
+            h.show(); h.current()
+            h.owner.updateVisibility(h.lease, false, true, true)
+            repeat(3) {
+                h.state.requestRefresh()
+                h.owner.requestRefresh(h.lease, h.state.refreshToken)
+            }
+            h.tick(120_000)
+            assertEquals(1, h.calls.size)
+            assertNull(h.state.refreshNotice)
+            assertTrue(h.watches.live.isEmpty())
+
+            h.loader = { _, _, _, _ -> throw IOException("folder unavailable") }
+            h.show(); h.current()
+            assertEquals(2, h.calls.size)
+            assertEquals(ExplorerRefreshOutcome.INCOMPLETE, h.state.refreshOutcome)
+            assertEquals("cached.txt", h.state.children[""]?.single()?.path)
+            assertTrue(h.state.refreshNotice.orEmpty().contains("folder unavailable"))
+
+            h.loader = { _, _, _, _ -> page(file("available.txt")) }
+            h.state.requestRefresh()
+            h.owner.requestRefresh(h.lease, h.state.refreshToken)
+            h.current()
+            assertEquals(3, h.calls.size)
+            assertEquals(h.state.refreshToken, h.state.loadedRefreshToken)
+            assertEquals("available.txt", h.state.children[""]?.single()?.path)
+            assertNull(h.state.refreshNotice)
+        } finally { h.close() }
+    }
+
     @Test fun replacementWorkspaceOwnerUsesSameLaneUntilOldReadReallyFinishes() = runTest {
         val lane = Mutex()
         val old = Harness(this, lane = lane)

@@ -303,7 +303,7 @@ internal fun flattenExplorerRows(
 }
 
 
-internal enum class ExplorerRefreshOutcome { IDLE, PENDING, COMPLETE, INCOMPLETE }
+internal enum class ExplorerRefreshOutcome { IDLE, QUEUED, PENDING, COMPLETE, INCOMPLETE }
 
 /** Entries live only as long as a cached page or a reachable expansion requires them. */
 internal data class ExplorerPageFreshness(

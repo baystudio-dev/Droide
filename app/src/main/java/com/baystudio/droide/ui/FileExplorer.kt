@@ -28,6 +28,7 @@ import com.baystudio.droide.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -377,7 +378,7 @@ private fun WorkspaceFileExplorer(
         if (state.sortPreferenceLoaded) refreshController.requestRefresh(refreshLease, state.refreshToken)
     }
     val searchVisible = rememberUiResumed()
-    LaunchedEffect(workspaceKey, state.query, state.refreshToken, searchRevision, state.workspaceRevision, searchVisible) {
+    LaunchedEffect(workspaceKey, state.query, state.refreshToken, searchRevision, searchVisible) {
         if (!searchVisible) return@LaunchedEffect
         val requestQuery = state.query
         val clean = cleanedExplorerQuery(requestQuery)
@@ -387,6 +388,10 @@ private fun WorkspaceFileExplorer(
         }
         val hints = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
         val watches = mutableListOf<AutoCloseable>()
+        // A workspace write schedules another scan without cancelling the one that can publish results.
+        val workspaceChanges = launch {
+            snapshotFlow { state.workspaceRevision }.drop(1).collect { hints.trySend(Unit) }
+        }
         try {
             searchBusy = true
             delay(220)
@@ -422,6 +427,7 @@ private fun WorkspaceFileExplorer(
                 state.searchNotice = "File search failed: ${failure.message ?: failure::class.java.simpleName}"
             }
         } finally {
+            workspaceChanges.cancel()
             hints.close()
             watches.forEach { it.close() }
             if (state.query == requestQuery) searchBusy = false
@@ -432,7 +438,7 @@ private fun WorkspaceFileExplorer(
     LaunchedEffect(state.pendingReveal, state.pageGeneration, state.loadedRefreshToken,
         state.children.toMap(), state.moreAfter.toMap(), state.loadingPages.toMap(), state.refreshOutcome) {
         val target = state.pendingReveal ?: return@LaunchedEffect
-        if (state.refreshOutcome == ExplorerRefreshOutcome.PENDING) return@LaunchedEffect
+        if (state.refreshOutcome == ExplorerRefreshOutcome.QUEUED || state.refreshOutcome == ExplorerRefreshOutcome.PENDING) return@LaunchedEffect
         // Resolve each ancestor through the normal paged loader. Never invent entries or bypass stale-page guards.
         var parent = ""
         for (segment in target.split('/')) {

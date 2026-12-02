@@ -78,6 +78,44 @@ class FrontendExplorerUserWorkflowTest {
         compose.onNodeWithText("needle-first.kt").assertDoesNotExist()
     }
 
+    @Test fun completedFilenameSearchDoesNotShowARefreshForTheHiddenTree() {
+        root.resolve("needle.kt").writeText("result")
+        explorer.query = "needle"
+        mount()
+        awaitText("needle.kt")
+        compose.onNodeWithText("Refreshing Explorer…").assertDoesNotExist()
+        assertNull(explorer.children[""])
+        compose.onNodeWithContentDescription("Refresh Explorer and linked folder").performClick()
+        awaitText("needle.kt")
+        compose.onNodeWithText("Refreshing Explorer…").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Clear file search").performClick()
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            explorer.loadedRefreshToken == explorer.refreshToken
+        }
+        assertEquals(listOf("needle.kt"), explorer.children[""]?.map { it.path })
+    }
+
+    @Test fun repeatedWorkspaceWritesStillLetTheCurrentFilenameSearchPublish() {
+        root.resolve("needle.kt").writeText("result")
+        mount()
+        compose.mainClock.autoAdvance = false
+        fun awaitWhileWriting(expected: Set<String>) = compose.waitUntil(5_000) {
+            compose.runOnUiThread { explorer.workspaceRevision++ }
+            compose.mainClock.advanceTimeBy(96)
+            explorer.searchResults.toSet() == expected
+        }
+        try {
+            compose.runOnUiThread { explorer.query = "needle" }
+            awaitWhileWriting(setOf("needle.kt"))
+            root.resolve("needle-new.kt").writeText("new result")
+            awaitWhileWriting(setOf("needle.kt", "needle-new.kt"))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun refreshRepeatsTheActiveSearchAfterTerminalCreatesAFile() {
         root.resolve("needle-first.kt").writeText("first")
         explorer.query = "needle"
