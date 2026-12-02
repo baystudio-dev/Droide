@@ -12,6 +12,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkspaceStartupPolicyTest {
+    @Test fun coldLocalRuntimeCanFinishSlowExtensionLoadingAndStillHasADeadline() = runTest {
+        val project = DroideProject("default", "Default", "/workspace/default")
+        val phase = WorkspaceStartupPhase.ACTIVE_RUNTIME
+        val cold = WorkspaceStartupPolicy.runtimeTimeoutMs(project, coldStart = true)
+        val warm = WorkspaceStartupPolicy.runtimeTimeoutMs(project)
+        assertEquals("ready", WorkspaceStartupPolicy.runPhase(phase, cold) { delay(28_000); "ready" })
+        for (limit in listOf(cold, warm)) {
+            assertTrue(limit <= 60_000L)
+            val expired = runCatching { WorkspaceStartupPolicy.runPhase(phase, limit) { delay(limit + 1) } }.exceptionOrNull()
+            assertTrue(expired is WorkspaceStartupTimeoutException)
+        }
+        assertEquals(15_000L, warm)
+    }
+
     @Test fun slowCatalogHonorsExplicitCancellationAndKeepsReadOnlyStartupBounded() = runTest {
         val phase = WorkspaceStartupPhase.PROJECT_CATALOG
         val stopped = runCatching {

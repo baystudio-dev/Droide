@@ -168,6 +168,7 @@ class WorkspaceCoordinator internal constructor(
     private val transitionMutex = Mutex()
     private val editorHandoff = WorkspaceHandoffGate()
     private var startupAttempt = 0L
+    private var attemptedNormalRuntimeStartup = false
     private var startupMode = WorkspaceStartupMode.NORMAL
 
     val githubAccount = GitHubAccountManager(context.applicationContext)
@@ -302,10 +303,12 @@ class WorkspaceCoordinator internal constructor(
             }
             val active = projects.active() ?: error("No active project")
             var recoveredFrom: Throwable? = null
+            val coldStart = !builtinsOnly && !attemptedNormalRuntimeStartup
+            if (!builtinsOnly) attemptedNormalRuntimeStartup = true
             val prepared = try {
                 stage(
                     WorkspaceStartupPhase.ACTIVE_RUNTIME,
-                    WorkspaceStartupPolicy.runtimeTimeoutMs(active),
+                    WorkspaceStartupPolicy.runtimeTimeoutMs(active, coldStart),
                     active.id,
                 ) { buildRuntime(active, refreshSaf = false, startupTrace = this).also(unpublishedRuntime::retain) }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {

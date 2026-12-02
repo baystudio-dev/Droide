@@ -52,12 +52,17 @@ object WorkspaceStartupPolicy {
     const val RUNTIME_REGISTRIES_TIMEOUT_MS = 5_000L
     const val PROJECT_CATALOG_TIMEOUT_MS = 5_000L
     const val LOCAL_RUNTIME_TIMEOUT_MS = 15_000L
+    private const val COLD_LOCAL_RUNTIME_TIMEOUT_MS = 60_000L
     const val SAF_RUNTIME_TIMEOUT_MS = 60_000L
     const val FALLBACK_RUNTIME_TIMEOUT_MS = 15_000L
     const val PUBLISH_RUNTIME_TIMEOUT_MS = 8_000L
 
-    fun runtimeTimeoutMs(project: DroideProject): Long =
-        if (project.treeUri.isNullOrBlank()) LOCAL_RUNTIME_TIMEOUT_MS else SAF_RUNTIME_TIMEOUT_MS
+    fun runtimeTimeoutMs(project: DroideProject, coldStart: Boolean = false): Long = when {
+        !project.treeUri.isNullOrBlank() -> SAF_RUNTIME_TIMEOUT_MS
+        // The first normal runtime loads bundled extensions and Android services on the IO dispatcher.
+        coldStart -> COLD_LOCAL_RUNTIME_TIMEOUT_MS
+        else -> LOCAL_RUNTIME_TIMEOUT_MS
+    }
 
     internal suspend fun <T> runPhase(phase: WorkspaceStartupPhase, timeoutMs: Long, projectId: String? = null,
                                          readOnlyCatalog: Boolean = false, block: suspend () -> T): T {
