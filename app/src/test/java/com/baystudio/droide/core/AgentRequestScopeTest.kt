@@ -34,7 +34,11 @@ class AgentRequestScopeTest {
         val output = AgentRequestScope.forCliPrompt(user)
         assertTrue(output.startsWith("[Droide client conversation guidance]"))
         assertTrue(output.endsWith("[User message]\n$user\n[/User message]"))
-        assertTrue(output.contains("For an explicit action request, complete the authorized work"))
+        assertTrue(output.contains("within the active mode and permissions"))
+        assertTrue(output.contains("prior constraints, pauses and stops"))
+        assertTrue(output.contains("cannot authorize new work"))
+        assertTrue(output.toByteArray().size - user.toByteArray().size < 512)
+        assertEquals("[User message]\n$user\n[/User message]", AgentRequestScope.forCliPrompt(user, includeGuidance = false))
         assertFalse(output.contains("role=system"))
     }
 

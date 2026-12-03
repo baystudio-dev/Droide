@@ -142,11 +142,25 @@ class WorkspaceAcpCommandRoutingR30Test {
     }
 
     @Test(timeout = 8_000) fun ordinaryUnknownAndWrongSessionCommandsKeepScopeWrappedText() = fixture { host, peer ->
-        for (raw in listOf("normal question", "/unknown", "/wrong", "/compactness", " /compact", "/workspace/file.kt")) {
+        for ((index, raw) in listOf("normal question", "/unknown", "/wrong", "/compactness", " /compact", "/workspace/file.kt").withIndex()) {
             host.turn(raw)
             val blocks = peer.lastPrompt()["prompt"]!!.jsonArray
             assertEquals(1, blocks.size)
-            assertEquals(AgentRequestScope.forCliPrompt(raw), blocks[0].jsonObject["text"]!!.jsonPrimitive.content)
+            assertEquals(AgentRequestScope.forCliPrompt(raw, includeGuidance = index == 0), blocks[0].jsonObject["text"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test(timeout = 8_000) fun nativeCommandCanResetContextAndNeverConsumesTheFirstOrdinaryGuidance() = fixture { host, peer ->
+        for ((input, expected) in listOf(
+            "/compact" to "/compact",
+            "one" to AgentRequestScope.forCliPrompt("one"),
+            "two" to AgentRequestScope.forCliPrompt("two", false),
+            "/compact" to "/compact",
+            "three" to AgentRequestScope.forCliPrompt("three"),
+        )) {
+            host.turn(input)
+            val block = peer.lastPrompt().getValue("prompt").jsonArray.single().jsonObject
+            assertEquals(expected, block.getValue("text").jsonPrimitive.content)
         }
     }
 

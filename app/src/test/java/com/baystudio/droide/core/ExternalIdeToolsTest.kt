@@ -74,6 +74,31 @@ class ExternalIdeToolsTest {
         }
     }
 
+    @Test fun externalDescriptionsMatchTheDocumentBridgeLimitAndItsAvailableTools() = runBlocking {
+        ExternalIdeFixture(includeMedia = true).use { f ->
+            val tools = f.rpc("tools/list").getValue("result").jsonObject.getValue("tools").jsonArray
+                .associate { tool -> tool.jsonObject.getValue("name").jsonPrimitive.content to tool.jsonObject }
+            val document = tools.getValue("droide_document")
+            val fields = document.getValue("inputSchema").jsonObject.getValue("properties").jsonObject
+            val content = fields.getValue("content").jsonObject
+            val limit = content.getValue("maxLength").jsonPrimitive.int
+            assertEquals(256, limit)
+            assertFalse(content.getValue("description").jsonPrimitive.content.contains("40000"))
+            assertFalse(tools.getValue("droide_read_file").toString().contains("droide-tool-output://"))
+            assertFalse(tools.getValue("droide_search_files").toString().contains("run_command"))
+            assertFalse(tools.getValue("droide_audio").toString().contains("transcribe_audio"))
+            val result = f.rpc("tools/call", buildJsonObject {
+                put("name", "droide_document")
+                put("arguments", buildJsonObject {
+                    put("operation", "create_docx"); put("content", "x".repeat(limit + 1)); put("destination", "oversized.docx")
+                })
+            }).getValue("result").jsonObject
+            assertEquals(JsonPrimitive(true), result.getValue("isError"))
+            assertTrue(result.toString().contains("content exceeds the IDE tool string limit"))
+            assertFalse(f.root.resolve("oversized.docx").exists())
+        }
+    }
+
     @Test fun searchUsesDirtyOverlayAndNativeContinuationTokens() = runBlocking {
         ExternalIdeFixture().use { f ->
             f.documents.current = agentWorkflowSnapshot("sample.kt", (1..120).joinToString("\n") { "needle $it " + "x".repeat(160) })

@@ -1,5 +1,7 @@
 package com.baystudio.droide.core
 
+import com.baystudio.droide.ui.AgentAttachedContext
+import com.baystudio.droide.ui.composeAgentPrompt
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
@@ -94,5 +96,57 @@ class AcpChatMediaTest {
         val excerpt = blocks[1].jsonObject["resource"]!!.jsonObject["text"]!!.jsonPrimitive.content
         assertTrue(excerpt.contains("excerpt truncated")); assertFalse(excerpt.contains("🚀tail"))
         assertTrue(excerpt.length < 12_200); assertTrue(file.readText().endsWith("🚀tail"))
+    }
+
+    @Test fun composedTextExcerptTravelsOnceAsATypedResourceWithTheExactUserCaption() {
+        val prefix = "🚀\n\n[Attached context]\n\n--- example.txt ---\n"
+        val preview = prefix + "x".repeat(12_000 - prefix.length)
+        val file = File(root, "example.txt").apply { writeText(preview + "tail") }
+        val ref = ref("text/plain").copy(name = file.name, bytes = file.length())
+        val pick = AgentAttachedContext(ref.name, preview, media = ref, previewTruncated = true)
+        // The user literally quoted an earlier receipt, then attached its original again.
+        val caption = composeAgentPrompt("Which part changed?", listOf(pick))
+        val saved = composeAgentPrompt(caption, listOf(pick))
+        val blocks = AcpChatMedia.prompt(saved, emptyList(), listOf(ref to file), root, AcpPromptCapabilities(embeddedContext = true),
+            includeGuidance = false, clientNotes = "Workspace sync pending")
+        val text = blocks[0].jsonObject.getValue("text").jsonPrimitive.content
+        assertEquals(AgentRequestScope.forCliPrompt(caption, false) + "\n\n[Droide client context]\nWorkspace sync pending\n[/Droide client context]", text)
+        val resource = blocks[1].jsonObject.getValue("resource").jsonObject
+        assertEquals("droide-media:${ref.id}", resource.getValue("uri").jsonPrimitive.content)
+        assertTrue(resource.getValue("text").jsonPrimitive.content.startsWith("Attached file: example.txt\n$preview\n"))
+        assertTrue(resource.getValue("text").jsonPrimitive.content.contains("excerpt truncated"))
+        assertTrue(saved.length > caption.length)
+        assertEquals(preview + "tail", file.readText())
+    }
+
+    @Test fun mixedSelectionsKeepImageContextAndOrderForSeparateTextFilesWithTheSameName() {
+        val image = File(root, "attachment.png").apply { writeBytes(png) }
+        val picture = ref()
+        val files = listOf("alpha", "omega").map { id ->
+            val file = File(root, id).apply { writeText("selected $id") }
+            ref("text/plain").copy(id = id, path = id, name = "notes.txt", bytes = file.length()) to file
+        }
+        val (first, last) = files.map { (ref, file) -> AgentAttachedContext(ref.name, file.readText(), media = ref) }
+        val visual = AgentAttachedContext(picture.name, "[Image attachment: attachment.png]", media = picture)
+        val picks = listOf(first, visual, last)
+        val blocks = AcpChatMedia.prompt(composeAgentPrompt("Compare", picks), listOf(image.name), files, root,
+            AcpPromptCapabilities(true, true), media = picks.map { it.media!! }, includeGuidance = false)
+        assertEquals(AgentRequestScope.forCliPrompt(composeAgentPrompt("Compare", listOf(visual)), false),
+            blocks[0].jsonObject.getValue("text").jsonPrimitive.content)
+        assertArrayEquals(png, Base64.getDecoder().decode(blocks[1].jsonObject.getValue("data").jsonPrimitive.content))
+        assertEquals(files.map { (ref, file) -> "droide-media:${ref.id}" to "Attached file: notes.txt\n${file.readText()}" },
+            blocks.drop(2).map { block ->
+                val resource = block.jsonObject.getValue("resource").jsonObject
+                resource.getValue("uri").jsonPrimitive.content to resource.getValue("text").jsonPrimitive.content
+            })
+    }
+
+    @Test fun uncertainOrLegacyAttachmentTextIsPreservedAlongsideTheFile() {
+        val file = File(root, "note.md").apply { writeText("updated on disk") }
+        val ref = ref("text/markdown").copy(name = file.name, bytes = file.length())
+        val original = composeAgentPrompt("Compare them", listOf(AgentAttachedContext(ref.name, "previously selected text", media = ref)))
+        val blocks = AcpChatMedia.prompt(original, emptyList(), listOf(ref to file), root, AcpPromptCapabilities(embeddedContext = true))
+        assertEquals(AgentRequestScope.forCliPrompt(original), blocks[0].jsonObject.getValue("text").jsonPrimitive.content)
+        assertTrue(blocks[1].jsonObject.getValue("resource").jsonObject.getValue("text").jsonPrimitive.content.contains("updated on disk"))
     }
 }

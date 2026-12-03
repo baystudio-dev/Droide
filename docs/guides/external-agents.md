@@ -14,6 +14,12 @@ Use Extensions to install/update, authenticate in the shared Ubuntu terminal, th
 
 ## Reopening a CLI session
 
+Each ordinary ACP prompt carries the current message and its selected attachments. The CLI owns conversation history. Droide sends short scope guidance on the first ordinary prompt of a connection and after a native command or an interrupted turn. Advertised slash commands are delivered verbatim. Reconnecting with `session/load` or `session/resume` uses the existing native session ID.
+
+When a CLI accepts embedded text resources, Droide sends each verified file excerpt in its typed resource and removes the matching composer preview from the outgoing text. Saved chat messages retain their original text and attachment references. A CLI using the local attachment bridge can read the original with the current turn's lease. If a stored preview differs from the file, Droide preserves both for comparison.
+
+The CLI discovers Droide's IDE tools through MCP `tools/list` and decides how to present their schemas to its model. It can request editor buffers, project instructions, diagnostics and handbook sections as needed. [ACP context measurements](../verification/konteks-acp-cli.md)
+
 Droide reuses the project’s CLI working copy after a clean shutdown. If Android interrupted a session and its process may still write files, Droide opens a separate working copy from the saved project. This applies to external agents in the chat panel. The CLI handles conversation resume through its own ACP transport.
 
 Open **Files → Earlier CLI copies** to recover unpublished work. Select a copy and choose **Save working copy as TAR** to save its contents under a new project filename. The same dialog lists file versions retained during synchronization. You can export the resulting archive from Explorer.

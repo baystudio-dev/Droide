@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material.icons.filled.TravelExplore
 import com.baystudio.droide.core.AgentMode
 import com.baystudio.droide.core.AgentService
+import com.baystudio.droide.core.ChatAttachmentEnvelope
 import com.baystudio.droide.core.ChatMediaRef
 import com.baystudio.droide.core.ChatMediaStore
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,7 @@ internal suspend fun readAgentAttachment(context: Context, uri: Uri, workDir: ja
     try {
         val text = if (agentAttachmentIsText(name, ref.mediaType)) {
             store.file(ref)?.bufferedReader()?.use(::readAgentAttachmentPreview).orEmpty()
-        } else "[${if (ref.mediaType.startsWith("image/")) "Image" else if (ref.mediaType.startsWith("video/")) "Video" else "File"} attachment: ${ref.name}]"
+        } else ChatAttachmentEnvelope.placeholder(ref)
         var end = minOf(text.length, 12_000)
         if (end > 0 && end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
         AgentAttachedContext(ref.name, text.take(end), media = ref, previewTruncated = end < text.length)
@@ -102,16 +103,13 @@ internal fun composeAgentPrompt(userText: String, attachments: List<AgentAttache
         out.append(value)
     }
     appendChecked(userText.ifBlank { "Use the attached context for this request." })
-    appendChecked("\n\n[Attached context]\n")
+    appendChecked(ChatAttachmentEnvelope.MARKER)
     attachments.forEach { attachment ->
-        appendChecked("\n--- "); appendChecked(attachment.name); appendChecked(" ---\n")
+        appendChecked(ChatAttachmentEnvelope.heading(attachment.name))
         attachment.media?.let { ref ->
-            appendChecked("[Chat attachment: path="); appendChecked(ref.path)
-            appendChecked("; type="); appendChecked(ref.mediaType)
-            appendChecked("; bytes="); appendChecked(ref.bytes.toString())
-            appendChecked("; expires_at="); appendChecked(ref.expiresAt.toString()); appendChecked("]\n")
-            if (attachment.previewTruncated) appendChecked("[Text excerpt is incomplete; use read_file with this path and next_offset to read the rest.]\n")
-            if (ref.mediaType.startsWith("video/")) appendChecked("[Video input consists of bounded sampled frames only. Audio and unsampled intervals were not analyzed.]\n")
+            appendChecked(ChatAttachmentEnvelope.metadata(ref))
+            if (attachment.previewTruncated) appendChecked(ChatAttachmentEnvelope.TRUNCATED)
+            if (ref.mediaType.startsWith("video/")) appendChecked(ChatAttachmentEnvelope.VIDEO)
         }
         appendChecked(attachment.text)
         appendChecked("\n")

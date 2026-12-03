@@ -61,7 +61,7 @@ class ExternalAgentNativeCommandsUiTest {
                 compose.waitUntil(10_000) { compose.waitForIdle(); cli.prompts.size == index + 1 }
                 val request = cli.prompts[index]
                 assertEquals(cli.sessionId, cli.promptSession(request))
-                assertEquals(if (advertised) input else AgentRequestScope.forCliPrompt(input), cli.promptText(request))
+                assertEquals(if (advertised) input else AgentRequestScope.forCliPrompt(input, includeGuidance = index == 0), cli.promptText(request))
                 assertEquals("", ui.input.value)
                 compose.onNodeWithText("Session results").assertDoesNotExist()
                 compose.onNodeWithText("Prepare continuation").assertDoesNotExist()

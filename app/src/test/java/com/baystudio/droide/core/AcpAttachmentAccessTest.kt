@@ -91,6 +91,26 @@ class AcpAttachmentAccessTest {
         } finally { access.finish() }
     }
 
+    @Test fun bridgeOnlyTextKeepsItsInlinePreviewAndEarlierFilesRemainReadableWithTheNewLease() = runBlocking {
+        val content = "Isi lampiran 😀"
+        val file = ref("note.txt", "text/plain", content.toByteArray())
+        val saved = com.baystudio.droide.ui.composeAgentPrompt("Baca", listOf(
+            com.baystudio.droide.ui.AgentAttachedContext(file.name, content, media = file)))
+        val first = lease()
+        try {
+            val blocks = AcpChatMedia.prompt(saved, emptyList(), listOf(file to store.file(file)!!), root, AcpPromptCapabilities(), first)
+            val text = blocks.single().jsonObject.getValue("text").jsonPrimitive.content
+            assertTrue(text.contains(saved)); assertEquals(1, text.split(content).size - 1)
+        } finally { first.finish() }
+        val next = lease(WorkspaceAgentMode.PLAN)
+        try {
+            val note = next.promptReceipt(emptyList())
+            assertTrue(note.contains(next.token)); assertFalse(note.contains(first.token))
+            assertFalse(note.contains("droide attachment save")); assertTrue(note.toByteArray().size < 512)
+            assertTrue(cli.executeResult(listOf("attachment", "read", next.token, file.id)).stdout.contains(content))
+        } finally { next.finish() }
+    }
+
     @Test fun largeBinaryPromptUsesSmallMetadataAndTheSameCliTransportWithoutEmbeddedContext() = runBlocking {
         val attachment = ref(data = ByteArray(9 * 1024 * 1024) { 7 })
         val access = lease()

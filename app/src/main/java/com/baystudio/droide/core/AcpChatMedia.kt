@@ -38,19 +38,25 @@ internal object AcpChatMedia {
     /** Pixels, rather than a path mentioned in prose, become native ACP image blocks. */
     fun prompt(prompt: String, imagePaths: List<String>, files: List<Pair<ChatMediaRef, File>>,
                workDir: File, capabilities: AcpPromptCapabilities, attachmentAccess: AcpAttachmentAccess.Lease? = null,
-               media: List<ChatMediaRef> = files.map { it.first }): JsonArray {
-        require(prompt.isNotBlank() && prompt.length <= 204_096) { "CLI prompt is empty or too large" }
+               media: List<ChatMediaRef> = files.map { it.first }, includeGuidance: Boolean = true,
+               clientNotes: String = ""): JsonArray {
+        require(prompt.isNotBlank() && prompt.length.toLong() + clientNotes.length <= 204_096) { "CLI prompt is empty or too large" }
         require(files.size <= 4) { "Too many CLI file attachments" }
         require(imagePaths.isEmpty() || capabilities.image) { "CLI image input is unavailable" }
         require(files.isEmpty() || capabilities.embeddedContext || attachmentAccess != null) { "CLI file context input is unavailable" }
         require(imagePaths.size <= VisionSupport.MAX_IMAGES) { "Too many visual frames for this CLI prompt" }
-        var total = 0L
-        return buildJsonArray {
-            add(buildJsonObject {
-                put("type", "text")
-                put("text", listOf(AgentRequestScope.forCliPrompt(prompt), attachmentAccess?.promptReceipt(media).orEmpty())
-                    .filter { it.isNotBlank() }.joinToString("\n\n"))
+        fun textBlock(user: String) = buildJsonObject {
+            put("type", "text")
+            put("text", buildString {
+                append(AgentRequestScope.forCliPrompt(user, includeGuidance))
+                if (clientNotes.isNotBlank()) append("\n\n[Droide client context]\n").append(clientNotes).append("\n[/Droide client context]")
+                attachmentAccess?.let { append("\n\n").append(it.promptReceipt(media)) }
             })
+        }
+        if (imagePaths.isEmpty() && files.isEmpty()) return buildJsonArray { add(textBlock(prompt)) }
+        var total = 0L
+        val embedded = mutableMapOf<ChatMediaRef, TextExcerpt>()
+        val mediaBlocks = buildJsonArray {
             imagePaths.forEach { relative ->
                 val file = if (relative.startsWith(".droide/chat-media/"))
                     requireNotNull(ChatMediaStore(workDir).resolvePath(relative)) { "CLI image attachment expired or is unavailable" }
@@ -84,6 +90,7 @@ internal object AcpChatMedia {
                 if (attachmentAccess != null && (!capabilities.embeddedContext || !textFile(ref))) return@forEach
                 require(file.isFile && !Files.isSymbolicLink(file.toPath()) && file.length() == ref.bytes) { "CLI file attachment is unavailable" }
                 val text = if (textFile(ref)) textExcerpt(file) else null
+                if (text != null) embedded[ref] = text
                 val blob = if (text == null) {
                     require(file.length() in 1..(VisionSupport.MAX_TOTAL_BYTES - total)) { "CLI image and binary file input exceeds eight MiB" }
                     val bytes = boundedBytes(file, VisionSupport.MAX_TOTAL_BYTES - total)
@@ -94,11 +101,50 @@ internal object AcpChatMedia {
                     put("type", "resource")
                     put("resource", buildJsonObject {
                         put("uri", "droide-media:${ref.id}"); put("mimeType", ref.mediaType)
-                        if (text != null) put("text", "Attached file: ${ref.name}\n$text") else put("blob", requireNotNull(blob))
+                        if (text != null) put("text", buildString {
+                            append("Attached file: ").append(ref.name).append('\n').append(text.content)
+                            if (text.truncated) append("\n[Attachment excerpt truncated at 12,000 characters; the complete file remains in chat.]")
+                        })
+                        else put("blob", requireNotNull(blob))
                     })
                 })
             }
         }
+        return buildJsonArray {
+            add(textBlock(withoutEmbeddedPreviews(prompt, media, embedded)))
+            addAll(mediaBlocks)
+        }
+    }
+
+    private data class TextExcerpt(val content: String, val truncated: Boolean)
+
+    /** Verify the entire composer suffix from its end. Quoted headings in the caption stay user
+     * content. If a saved draft has a different layout, keep all of its text. */
+    private fun withoutEmbeddedPreviews(prompt: String, media: List<ChatMediaRef>, embedded: Map<ChatMediaRef, TextExcerpt>): String {
+        if (embedded.isEmpty() || !prompt.endsWith('\n')) return prompt
+        var end = prompt.length
+        val kept = mutableListOf<String>()
+        for (ref in media.asReversed()) {
+            val header = ChatAttachmentEnvelope.heading(ref.name) + ChatAttachmentEnvelope.metadata(ref)
+            val excerpt = embedded[ref]
+            if (excerpt != null) {
+                val block = header + (if (excerpt.truncated) ChatAttachmentEnvelope.TRUNCATED else "") + excerpt.content + "\n"
+                if (prompt.regionMatches(end - block.length, block, 0, block.length)) {
+                    end -= block.length
+                    continue
+                }
+            }
+            val block = header + (if (ref.mediaType.startsWith("video/")) ChatAttachmentEnvelope.VIDEO else "") +
+                ChatAttachmentEnvelope.placeholder(ref) + "\n"
+            if (!prompt.regionMatches(end - block.length, block, 0, block.length)) return prompt
+            kept.add(block)
+            end -= block.length
+        }
+        val marker = ChatAttachmentEnvelope.MARKER
+        val start = end - marker.length
+        if (start < 0 || !prompt.regionMatches(start, marker, 0, marker.length)) return prompt
+        return if (kept.isEmpty()) prompt.substring(0, start)
+        else prompt.substring(0, end) + kept.asReversed().joinToString("")
     }
 
     fun typedOutput(content: JsonElement?): JsonObject? {
@@ -130,7 +176,7 @@ internal object AcpChatMedia {
         output.toByteArray()
     }
 
-    private fun textExcerpt(file: File): String = file.inputStream().use { input ->
+    private fun textExcerpt(file: File): TextExcerpt = file.inputStream().use { input ->
         val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
         InputStreamReader(input, decoder).use { reader ->
             val chars = CharArray(12_001)
@@ -143,7 +189,7 @@ internal object AcpChatMedia {
             val truncated = count > 12_000
             var end = minOf(count, 12_000)
             if (end > 0 && chars[end - 1].isHighSurrogate()) end--
-            String(chars, 0, end) + if (truncated) "\n[Attachment excerpt truncated at 12,000 characters; the complete file remains in chat.]" else ""
+            TextExcerpt(String(chars, 0, end), truncated)
         }
     }
 

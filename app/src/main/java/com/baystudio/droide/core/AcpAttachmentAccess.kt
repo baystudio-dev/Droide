@@ -49,7 +49,6 @@ internal object AcpAttachmentAccess {
         /** Compact, typed metadata only. Names are quoted data, never executable shell text. */
         fun promptReceipt(current: List<ChatMediaRef>): String = buildString {
             append("[Droide CLI attachment access]\n")
-            append("Attached originals remain in private chat storage; their managed paths and droide-media URIs are not shell files.\n")
             current.distinctBy { it.id }.take(4).forEach { ref ->
                 require(refs[ref.id] == ref) { "Attachment is not owned by this CLI conversation" }
                 append(buildJsonObject {
@@ -57,12 +56,13 @@ internal object AcpAttachmentAccess {
                     put("bytes", ref.bytes); put("expires_at_ms", ref.expiresAt)
                 }).append('\n')
             }
-            append("For complete text beyond an excerpt: droide attachment read $token <attachment-id> [next_offset]\n")
+            append("Use this turn's lease with current or earlier attachment IDs. Read original text by page with\n")
+            append("droide attachment read $token <attachment-id> [next_offset]\n")
             if (editable) {
-                append("When the user asks to copy/use a file in the project: droide attachment save $token <attachment-id> <new-project-relative-path>\n")
-                append("Save supports every original file type, including ZIP, PDF, documents, source files, images and videos. It streams exact bytes and never overwrites. Use the returned project path in later commands. Do not reconstruct binary files from excerpts or base64.\n")
-            } else append("This is a read-only turn; saving attachments requires Build mode.\n")
-            append("These commands use this active turn's lease only; previous turn leases are invalid. Conversation deletion/expiry revokes access. An explicitly saved project copy is permanent and independent of chat cleanup. Do not save every attachment automatically.\n")
+                append("To copy original bytes when requested, choose a new project path and use\n")
+                append("droide attachment save $token <attachment-id> <new-project-relative-path>\n")
+            } else append("Read-only turn. Saving requires Build mode.\n")
+            append("Managed paths and droide-media URIs are private. Shell commands can use a saved project path.\n")
             append("[/Droide CLI attachment access]")
         }
 

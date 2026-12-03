@@ -18,6 +18,8 @@ import org.junit.Test
 /** Real Host/runMediaTurn, constructor-only seam; all process and workspace operations are fakes. */
 class WorkspaceAcpHostTurnBoundaryR30Test {
     @get:org.junit.Rule val admission: org.junit.rules.TestRule = ApplicationWorkAdmissionFixture()
+    private fun JsonObject.promptText() = getValue("params").jsonObject.getValue("prompt").jsonArray.single().jsonObject
+        .getValue("text").jsonPrimitive.content
     internal class Peer(private val supportsLoad: Boolean = true) : AutoCloseable {
         private val alive = AtomicBoolean(true)
         private val exited = CompletableDeferred<Unit>()
@@ -500,7 +502,9 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         assertFalse("session/cancel" in peer.methods)
         assertTrue(peer.process.isAlive)
         val next = async { host.turn("next") }
-        peer.finish(peer.next("session/prompt"))
+        val sent = peer.next("session/prompt")
+        assertEquals(AgentRequestScope.forCliPrompt("next"), sent.promptText())
+        peer.finish(sent)
         assertEquals("session_one", next.await().sessionId)
     }
 
@@ -508,6 +512,7 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         for (label in listOf("FIRST", "SECOND")) {
             val turn = async { host.turn(label) }
             val request = peer.next("session/prompt")
+            assertEquals(AgentRequestScope.forCliPrompt(label, includeGuidance = label == "FIRST"), request.promptText())
             peer.text(label); peer.finish(request)
             assertEquals(label, turn.await().text)
         }
@@ -526,6 +531,7 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         assertEquals("cancelled", first.await().stopReason)
         val second = async { host.turn("redirect") }
         val secondPrompt = peer.next("session/prompt")
+        assertEquals(AgentRequestScope.forCliPrompt("redirect"), secondPrompt.promptText())
         peer.text("REDIRECT"); peer.finish(secondPrompt)
         assertEquals("REDIRECT", second.await().text)
         assertEquals(1, processes.peers.size)
@@ -540,6 +546,7 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         val second = async { host.turn("second") }
         val replacement = processes.nextPeer()
         val secondPrompt = replacement.next("session/prompt")
+        assertEquals(AgentRequestScope.forCliPrompt("second"), secondPrompt.promptText())
         replacement.text("RESTORED"); replacement.finish(secondPrompt)
         assertEquals("RESTORED", second.await().text)
         assertEquals(listOf("session_one"), replacement.loadedIds)

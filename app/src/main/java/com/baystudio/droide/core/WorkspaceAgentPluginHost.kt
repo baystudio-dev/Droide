@@ -164,6 +164,7 @@ class WorkspaceAgentPluginHost internal constructor(
         val modeSelection: WorkspaceAgentModeSelection = WorkspaceAgentModeSelection(spec.planModeCandidates, spec.editModeCandidates,
             spec.collaborationPlanModeCandidates, spec.collaborationEditModeCandidates),
         var configurationRevision: Long = 0L,
+        @Volatile var needsClientGuidance: Boolean = true,
         val mutex: Mutex = Mutex(),
         val steering: AcpSteerBoundary = AcpSteerBoundary(),
         @Volatile var attachments: AcpAttachmentAccess.Lease? = null,
@@ -443,8 +444,9 @@ class WorkspaceAgentPluginHost internal constructor(
                 }
                 session.attachments = attachmentAccess
                 val ordinaryContent = withContext(Dispatchers.IO) {
-                    AcpChatMedia.prompt(listOfNotNull(prompt, prepared.description, deferredSync).filter { it.isNotBlank() }.joinToString("\n\n"),
-                        prepared.imagePaths, fileInputs, projectRoot, session.promptCapabilities, attachmentAccess, media)
+                    AcpChatMedia.prompt(prompt, prepared.imagePaths, fileInputs, projectRoot, session.promptCapabilities,
+                        attachmentAccess, media, includeGuidance = session.needsClientGuidance,
+                        clientNotes = listOfNotNull(prepared.description, deferredSync).filter { it.isNotBlank() }.joinToString("\n\n"))
                 }
                 val before = requireAuthoritativeBaseline()
                 val selectedMode = selectTurnMode(session, mode, preparationEpoch, onEvent)
@@ -454,8 +456,8 @@ class WorkspaceAgentPluginHost internal constructor(
                 }
                 // Mode selection may replace advertised commands. Admit on this same live session
                 // after the last preparatory suspension, with no change to mode/permission gates.
-                val content = AcpSessionCommands.nativePrompt(prompt, media.isNotEmpty(), session.rpc.commands.snapshot(session.sessionId))
-                    ?: ordinaryContent
+                val nativeCommand = AcpSessionCommands.nativePrompt(prompt, media.isNotEmpty(), session.rpc.commands.snapshot(session.sessionId))
+                val content = nativeCommand ?: ordinaryContent
                 val streamed = StringBuilder()
                 val answerBoundary = AcpMessageBoundary()
                 val thoughtBoundary = AcpMessageBoundary()
@@ -547,6 +549,9 @@ class WorkspaceAgentPluginHost internal constructor(
                             require((response["stopReason"] as? JsonPrimitive)?.isString == true) {
                                 "ACP prompt response requires a string stopReason"
                             }
+                            // A native command may compact or clear the CLI's context. Only an ordinary
+                            // completed prompt confirms the guidance for this live connection.
+                            session.needsClientGuidance = nativeCommand != null || response.getValue("stopReason").jsonPrimitive.content != "end_turn"
                             promptTurn.acknowledge()
                         },
                         beforeWrite = {

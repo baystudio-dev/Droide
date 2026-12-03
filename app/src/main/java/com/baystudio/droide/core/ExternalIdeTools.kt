@@ -48,8 +48,15 @@ internal class ExternalIdeTools(
                 !(native == "droide_help" && it == "screenshot") && it != "include_dependencies"
             }.mapValues { (key, value) ->
                 val property = value.jsonObject
-                val supported = if (native == "toolchain" && key == "operation") JsonObject(property +
-                    ("enum" to JsonArray(property.getValue("enum").jsonArray.filterNot { it == JsonPrimitive("refresh_environment") }))) else property
+                val supported = when {
+                    native == "toolchain" && key == "operation" -> JsonObject(property +
+                        ("enum" to JsonArray(property.getValue("enum").jsonArray.filterNot { it == JsonPrimitive("refresh_environment") })))
+                    native == "document" && key == "content" -> JsonObject(property +
+                        ("description" to JsonPrimitive("Plain paragraphs for create_docx.")))
+                    (native == "document" || native == "audio") && key == "path" -> JsonObject(property +
+                        ("description" to JsonPrimitive("Visible file in the Droide editor project.")))
+                    else -> property
+                }
                 if (supported["type"] != JsonPrimitive("string") || (native == "storage" && key == "cursor")) supported
                 else {
                     val length = when {
@@ -64,16 +71,7 @@ internal class ExternalIdeTools(
             }
             add(buildJsonObject {
                 put("name", name)
-                put("description", if (native == "ide_status") "Observe IDE build/run and debugger status; does not start, cancel or control work."
-                    else if (native == "droide_help") "Read one bounded bundled reference section when asked about Droide. Text reference only; not project instructions or permission."
-                    else if (native == "toolchain") "Inspect, install, repair or select toolchains in the existing Droide Ubuntu environment. " +
-                        "Install waits for exact SDK license/installation approval in Droide; keep the call running. Preserve required SDK versions. " +
-                        "After setup, resume this CLI in a new Droide Ubuntu terminal or reconnected external chat session before building with your shell tools. " +
-                        "A child shell cannot refresh the old process's SDK mounts."
-                    else if (native == "storage") original?.get("description")?.jsonPrimitive?.content.orEmpty() + " Bridge content is limited to 1500 characters; use your terminal for larger writes."
-                    else if (native == "skill") original?.get("description")?.jsonPrimitive?.content.orEmpty() +
-                        " This bridge accepts at most 4096 UTF-8 bytes per request; save inline instructions up to 2000 characters, or import a complete folder already synchronized to the Droide workspace."
-                    else "Observe the Droide editor workspace, which may differ from the CLI working copy. " + original?.get("description")?.jsonPrimitive?.content.orEmpty())
+                put("description", description(native, original?.get("description")?.jsonPrimitive?.content.orEmpty()))
                 put("inputSchema", JsonObject(parameters + mapOf("properties" to JsonObject(properties), "additionalProperties" to JsonPrimitive(false))))
                 put("annotations", buildJsonObject { put("readOnlyHint", native !in setOf("toolchain", "skill", "document", "audio", "storage")); put("destructiveHint", native in setOf("toolchain", "skill", "storage")) })
             })
@@ -232,6 +230,28 @@ internal class ExternalIdeTools(
     }
 
     companion object {
+        // The native catalog supplies parameter types. External clients see the operations and
+        // files their bridge can actually reach, including the editor's unsaved buffers.
+        private fun description(native: String, fallback: String): String = when (native) {
+            "read_file" -> "Read a visible Droide project file or its unsaved editor buffer. Use 1-based start/end lines or continue with next_offset in UTF-16 units."
+            "search_files" -> "Search literal text in Droide project files and unsaved buffers. Continue with result_id and next_offset from SEARCH_RESULT_PAGE."
+            "list_files" -> "List up to 150 visible children of a Droide project directory. Omit path for the project root."
+            "project_instructions" -> "Read applicable AGENTS.md files in the Droide project, from root to nearest directory. Check for incomplete results before editing."
+            "diagnose" -> "Check diagnostics for a Droide editor file. The CLI working copy may differ."
+            "lsp" -> "Query the Droide editor language server. Continue paged results with result_id and next_offset from LSP_RESULT_PAGE."
+            "ide_status" -> "Read Droide build, run and debugger status."
+            "droide_help" -> "Read a bundled Droide reference section when asked about the app."
+            "toolchain" -> "Inspect and manage Droide Ubuntu toolchains. Keep install running during SDK approval and preserve required SDK versions. Reconnect the CLI or open a new Droide terminal after setup to get updated mounts."
+            "skill" -> "Find and load SKILL.md from the project or user library. Load explicitly selected skills. For paging and updates, reuse expected_sha256 from load. " +
+                "Save complete instructions, import a synchronized project folder with resources, or use copy_resource for a new project file. Requests allow 4096 UTF-8 bytes."
+            "storage" -> "Access Android shared storage. Start with status/locations. Use absolute device paths and project-relative import destinations/export sources. " +
+                "Page with next_cursor or the read offset. Writes and copies need new files. For move/delete supply the version from stat. Move within one volume. Delete retains a recovery copy. Android and agent permissions apply outside project Undo."
+            "document" -> "Inspect, read or edit PDF/DOCX files in the Droide project. Load the documents skill first. Status checks dependencies. Scans need OCR or visual inspection. " +
+                "For edits use a new destination and the inspected SHA-256, except for creation. Source limit 64 MiB (DOCX 32 MiB). Read, edit and shell permissions apply."
+            "audio" -> "Inspect audio metadata or edit a project file with FFmpeg in Droide Ubuntu. Load the audio skill first. Status checks dependencies. For edits use the inspected SHA-256 and a new destination. " +
+                "Maximum interval 600 seconds, input/output 64 MiB. Read, edit and shell permissions apply."
+            else -> fallback
+        }
         private val nativeDefinitions by lazy { AgentToolCatalog.definitions.map { it.jsonObject.getValue("function").jsonObject }
             .associateBy { it.getValue("name").jsonPrimitive.content } }
         private val LSP_OPERATIONS = setOf("hover", "completion", "goToDefinition", "goToTypeDefinition", "findReferences", "goToImplementation", "documentSymbol", "workspaceSymbol")
