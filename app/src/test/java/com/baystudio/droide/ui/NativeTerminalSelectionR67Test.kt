@@ -194,8 +194,33 @@ class NativeTerminalSelectionR67Test {
         }
     }
 
+    @Test @Config(qualifiers = "w800dp-h720dp-land-mdpi-keysexposed-qwerty")
+    fun mouseFocusesTheLocalShellWithoutOpeningTheScreenKeyboard() = surface { s ->
+        val ime = s.view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        val clock = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        ime.hideSoftInputFromWindow(s.view.windowToken, 0)
+        clock.idleFor(java.time.Duration.ofMillis(500))
+        val now = SystemClock.uptimeMillis()
+        mouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_PRIMARY, down = now, body = s.view::dispatchTouchEvent)
+        mouse(MotionEvent.ACTION_UP, 0, down = now, body = s.view::dispatchTouchEvent)
+        clock.idleFor(java.time.Duration.ofMillis(500))
+        assertTrue(s.view.hasFocus())
+        assertFalse(org.robolectric.Shadows.shadowOf(ime).isSoftInputVisible)
+    }
+
+    @Test fun horizontalWheelReachesTheProgramAndContextClickDoesNotReleaseTheLeftButton() = surface { s ->
+        runBlocking(Dispatchers.Default) { s.model.appendText("\u001b[?1000h\u001b[?1006h") }
+        mouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_SECONDARY, body = s.view::dispatchTouchEvent)
+        mouse(MotionEvent.ACTION_UP, 0, body = s.view::dispatchTouchEvent)
+        assertTrue(s.reports.isEmpty())
+        hardwareMouse(MotionEvent.ACTION_SCROLL, 0, horizontal = 1f, body = s.view::dispatchGenericMotionEvent)
+        assertTrue(s.reports.single().startsWith("\u001b[<67;"))
+        hardwareMouse(MotionEvent.ACTION_SCROLL, 0, vertical = 1f, body = s.view::dispatchGenericMotionEvent)
+        assertEquals(3, s.reports.count { it.startsWith("\u001b[<64;") })
+    }
+
     private class Surface(val view: DroideNativeTerminalView, val root: CapturingRoot,
-        val model: DeviceTerminalEmulator, val emulator: TerminalEmulator) {
+        val model: DeviceTerminalEmulator, val emulator: TerminalEmulator, val reports: List<String>) {
         val copied = mutableListOf<Pair<TerminalSession, String>>()
         val pasted = mutableListOf<TerminalSession>()
         var acceptCopy = true
@@ -234,11 +259,12 @@ class NativeTerminalSelectionR67Test {
     private fun surface(body: (Surface) -> Unit) {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().visible()
         val view = DroideNativeTerminalView(activity.get())
-        val model = DeviceTerminalEmulator({}, 80, 24)
+        val reports = mutableListOf<String>()
+        val model = DeviceTerminalEmulator({ reports += it.decodeToString() }, 80, 24)
         val emulator = DeviceTerminalEmulator::class.java.getDeclaredField("emulator")
             .apply { isAccessible = true }.get(model) as TerminalEmulator
         val root = CapturingRoot(activity.get())
-        val s = Surface(view, root, model, emulator)
+        val s = Surface(view, root, model, emulator, reports)
         view.setTerminalViewClient(DroideTerminalViewClient(activity.get(), { view.terminalView }, inputViewProvider = { view }))
         view.setTextSize(14)
         view.copySelection = { session, text -> s.copied += session to text; s.acceptCopy }

@@ -65,7 +65,7 @@ internal class DroideTerminalViewClient(
         }
         inputViewProvider()?.let { view ->
             val session = terminal.currentSession
-            view.requestTerminalKeyboard {
+            view.requestTerminalKeyboard(e) {
                 currentView() === terminal && inputViewProvider() === view && terminal.currentSession === session
             }
         }

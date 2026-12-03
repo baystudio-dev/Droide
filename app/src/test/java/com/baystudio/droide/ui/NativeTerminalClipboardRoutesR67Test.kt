@@ -210,11 +210,20 @@ internal class TestMode(private val context: Context) : ActionMode() {
 }
 
 internal fun <T> mouse(action: Int, buttons: Int, actionButton: Int = 0, down: Long = 1,
-    source: Int = InputDevice.SOURCE_MOUSE, body: (MotionEvent) -> T): T {
+    source: Int = InputDevice.SOURCE_MOUSE, body: (MotionEvent) -> T): T =
+    hardwareMouse(action, buttons, actionButton, down, source, body = body)
+
+internal fun <T> hardwareMouse(action: Int, buttons: Int, actionButton: Int = 0, down: Long = 1,
+    source: Int = InputDevice.SOURCE_MOUSE, x: Float = 10f, y: Float = 10f, meta: Int = 0,
+    horizontal: Float = 0f, vertical: Float = 0f, body: (MotionEvent) -> T): T {
     val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
-    val coords = MotionEvent.PointerCoords().apply { x = 10f; y = 10f; pressure = 1f }
+    val coords = MotionEvent.PointerCoords().apply {
+        this.x = x; this.y = y; pressure = 1f
+        setAxisValue(MotionEvent.AXIS_HSCROLL, horizontal)
+        setAxisValue(MotionEvent.AXIS_VSCROLL, vertical)
+    }
     val event = MotionEvent.obtain(down, down + 1, action, 1, arrayOf(properties), arrayOf(coords),
-        0, buttons, 1f, 1f, 7, 0, source, 0)
+        meta, buttons, 1f, 1f, 7, 0, source, 0)
     // Test-only access: Android hides this setter from the public SDK used to compile tests.
     MotionEvent::class.java.getDeclaredMethod("setActionButton", Integer.TYPE).invoke(event, actionButton)
     try { return body(event) } finally { event.recycle() }

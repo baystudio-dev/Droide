@@ -10,6 +10,8 @@ import android.os.Bundle
 import android.os.Looper
 import android.text.InputType
 import android.view.DragEvent
+import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -26,11 +28,14 @@ import com.baystudio.droide.core.EditorTextAdmission
 import com.baystudio.droide.core.ProfessionalSmartTyping
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.LayoutStateChangeEvent
+import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.event.SubscriptionReceipt
 import io.github.rosemoe.sora.text.CharPosition
 import io.github.rosemoe.sora.util.IntPair
 import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.REGION_TEXT
 import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
+import io.github.rosemoe.sora.widget.resolveTouchRegion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -52,6 +57,10 @@ internal class DroideCodeEditor(
     private var touchUsedMultiplePointers = false
     private var pendingImeFromUserTap = false
     private var dispatchingEditorTouch = false
+    private var mouseFocusOnly = false
+    private var extendingMouseSelection = false
+    private var singleSelectionKey: KeyEvent? = null
+    private var selectedDeadKey = false
     private var caretRevealPosted = false
     private var pendingViewport: EditorViewportSnapshot? = null
     private var viewportGeneration = 0L
@@ -638,6 +647,22 @@ internal class DroideCodeEditor(
         } ?: false
     }
 
+    override fun showSoftInput() {
+        if (!dispatchingEditorTouch || !mouseFocusOnly) super.showSoftInput()
+    }
+
+    private fun extendSelectionToMouse(event: MotionEvent) {
+        ensureSelectionAnchorAvailable()
+        val anchor = selectionAnchor
+        val cell = getPointPositionOnScreen(event.x, event.y)
+        val target = text.indexer.getCharPosition(IntPair.getFirst(cell), IntPair.getSecond(cell))
+        if (selectingTarget.index == target.index) return
+        val start = if (target.index < anchor.index) target else anchor
+        val end = if (target.index < anchor.index) anchor else target
+        setSelectionRegion(start.line, start.column, end.line, end.column, false, SelectionChangeEvent.CAUSE_MOUSE_INPUT)
+        ensureSelectingTargetVisible()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!acceptsFeatureUpdates) return false
         when (event.actionMasked) {
@@ -648,10 +673,16 @@ internal class DroideCodeEditor(
                 touchDownY = event.y
                 touchMoved = false
                 touchUsedMultiplePointers = false
-
-
+                val mouse = event.isFromSource(InputDevice.SOURCE_MOUSE)
+                mouseFocusOnly = mouseUsesPhysicalKeyboardOnly(event)
+                extendingMouseSelection = mouse && isEnabled && !isFormatting &&
+                    event.buttonState == MotionEvent.BUTTON_PRIMARY &&
+                    KeyEvent.metaStateHasModifiers(event.metaState, KeyEvent.META_SHIFT_ON) &&
+                    IntPair.getFirst(resolveTouchRegion(event)) == REGION_TEXT
+                if (mouseFocusOnly || extendingMouseSelection) pendingImeFromUserTap = false
                 parent?.requestDisallowInterceptTouchEvent(true)
                 acquireInputFocus()
+                if (extendingMouseSelection && !isFocused) requestFocus()
             }
             MotionEvent.ACTION_POINTER_DOWN -> touchUsedMultiplePointers = true
             MotionEvent.ACTION_MOVE -> {
@@ -671,7 +702,12 @@ internal class DroideCodeEditor(
         val previouslyDispatching = dispatchingEditorTouch
         dispatchingEditorTouch = true
         val handled = try {
-            runUiCatching(onError = ::reportSurfaceFailure) { super.onTouchEvent(event) } ?: false
+            runUiCatching(onError = ::reportSurfaceFailure) {
+                if (extendingMouseSelection) {
+                    if (event.actionMasked != MotionEvent.ACTION_CANCEL) extendSelectionToMouse(event)
+                    true
+                } else super.onTouchEvent(event)
+            } ?: false
         } finally {
             dispatchingEditorTouch = previouslyDispatching
         }
@@ -681,7 +717,7 @@ internal class DroideCodeEditor(
                 parent?.requestDisallowInterceptTouchEvent(false)
 
 
-                if (EditorInputInteractionPolicy.shouldRetryImeAfterTouch(
+                if (!mouseFocusOnly && !extendingMouseSelection && EditorInputInteractionPolicy.shouldRetryImeAfterTouch(
                         handledByEditor = handled,
                         moved = touchMoved,
                         usedMultiplePointers = touchUsedMultiplePointers,
@@ -697,6 +733,10 @@ internal class DroideCodeEditor(
                 pendingImeFromUserTap = false
             }
         }
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            extendingMouseSelection = false
+            mouseFocusOnly = false
+        }
         return handled
     }
 
@@ -704,6 +744,34 @@ internal class DroideCodeEditor(
         val safe = offset.coerceIn(0, text.length)
         val position = text.indexer.getCharPosition(safe)
         setSelection(position.line, position.column)
+    }
+
+    override fun onSelectionChanged(cause: Int) {
+        selectedDeadKey = cause == SelectionChangeEvent.CAUSE_DEAD_KEYS
+        super.onSelectionChanged(cause)
+    }
+
+    override fun commitText(text: CharSequence) {
+        val key = singleSelectionKey
+        if (key != null && text.length == 1 && cursor.right - cursor.left == 1) {
+            // Sora 0.24.6 tries getDeadChar for every one-unit selection, including ordinary
+            // selected text, and can pass its zero ("no combination") result here as a NUL.
+            val raw = key.getUnicodeChar(keyMetaStates.getMetaState(key))
+            val point = raw and KeyCharacterMap.COMBINING_ACCENT_MASK
+            val base = this.text[cursor.left]
+            val combined = KeyCharacterMap.getDeadChar(base.code, point)
+            if (point != 0 && combined != base.code && text[0].code == combined && (!selectedDeadKey || combined == 0)) {
+                val glyph = String(Character.toChars(point))
+                val replacement = if (selectedDeadKey) base + glyph else glyph
+                super.commitText(replacement)
+                if (raw and KeyCharacterMap.COMBINING_ACCENT != 0) {
+                    val end = cursor.right()
+                    setSelectionRegion(end.line, end.column - glyph.length, end.line, end.column, SelectionChangeEvent.CAUSE_DEAD_KEYS)
+                }
+                return
+            }
+        }
+        super.commitText(text)
     }
 
     override fun commitText(text: CharSequence, applyAutoIndent: Boolean) {
@@ -828,7 +896,9 @@ internal class DroideCodeEditor(
         if (!acceptsMutations) return false
         applyPendingViewport()
         cancelViewportRestore()
-        return super.onKeyDown(keyCode, event)
+        val previous = singleSelectionKey
+        singleSelectionKey = event.takeIf { isEditable && cursor.right - cursor.left == 1 && it.repeatCount == 0 }
+        return try { super.onKeyDown(keyCode, event) } finally { singleSelectionKey = previous }
     }
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
         acceptsMutations && super.onKeyUp(keyCode, event)

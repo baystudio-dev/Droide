@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent
+import android.view.KeyCharacterMap
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
@@ -393,10 +394,60 @@ class DeviceTerminalLinkInteractionTest {
         }
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(2, session.input.size)
+        assertTrue(view.hasFocus())
+        val key = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_K)
+        view.rootView.dispatchKeyEvent(key)
+        view.rootView.dispatchKeyEvent(KeyEvent.changeAction(key, KeyEvent.ACTION_UP))
+        assertEquals("k", session.input.last())
         assertEquals(0, clicks.listeners)
         assertEquals(0, clicks.events)
         assertFalse(shadowOf(ime).isSoftInputVisible)
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity)
+    }
+
+    @Test @Config(qualifiers = "w800dp-h720dp-land-mdpi-keysexposed-qwerty")
+    fun mouseFocusesTheShellWithoutOpeningTheScreenKeyboard() = withTerminal { _, view, _, ime ->
+        val now = SystemClock.uptimeMillis()
+        mouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_PRIMARY, down = now, body = view::dispatchTouchEvent)
+        mouse(MotionEvent.ACTION_UP, 0, down = now, body = view::dispatchTouchEvent)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+        assertTrue(view.hasFocus())
+        assertFalse(shadowOf(ime).isSoftInputVisible)
+    }
+
+    @Test fun physicalMouseReportsItsActualButtonAndWheelAxis() = withTerminal { _, view, session, _ ->
+        session.terminalEmulator.appendFromWorker("\u001b[?1000h\u001b[?1006h")
+        mouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_SECONDARY, body = view::dispatchTouchEvent)
+        mouse(MotionEvent.ACTION_UP, 0, body = view::dispatchTouchEvent)
+        hardwareMouse(MotionEvent.ACTION_SCROLL, 0, horizontal = -1f, body = view::dispatchGenericMotionEvent)
+        hardwareMouse(MotionEvent.ACTION_SCROLL, 0, horizontal = 1f, body = view::dispatchGenericMotionEvent)
+        val cell = session.input.first().substringAfter(';').dropLast(1)
+        assertEquals(listOf("\u001b[<2;${cell}M", "\u001b[<2;${cell}m", "\u001b[<66;${cell}M", "\u001b[<67;${cell}M"), session.input)
+        mouse(MotionEvent.ACTION_UP, 0, body = view::dispatchTouchEvent)
+        assertEquals(4, session.input.size)
+    }
+
+    @Test fun physicalDeadKeyComposesAndCannotLeakIntoAnotherSession() = withTerminal { _, view, session, _ ->
+        view.requestFocus()
+        val grave = object : KeyEvent(ACTION_DOWN, KEYCODE_GRAVE) {
+            override fun getUnicodeChar(metaState: Int) = KeyCharacterMap.COMBINING_ACCENT or 0x02CB
+        }
+        fun key(code: Int) { view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)) }
+        view.dispatchKeyEvent(grave)
+        key(KeyEvent.KEYCODE_A)
+        assertEquals(listOf("à"), session.input)
+        view.dispatchKeyEvent(grave)
+        key(KeyEvent.KEYCODE_DEL)
+        key(KeyEvent.KEYCODE_A)
+        assertEquals(listOf("à", "a"), session.input)
+        view.dispatchKeyEvent(grave)
+        view.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0, KeyEvent.META_CTRL_ON))
+        assertEquals("\u0003", session.input.last())
+        view.dispatchKeyEvent(grave)
+        val next = Session()
+        view.attachSession(next)
+        key(KeyEvent.KEYCODE_A)
+        assertEquals(listOf("a"), next.input)
     }
 
 }

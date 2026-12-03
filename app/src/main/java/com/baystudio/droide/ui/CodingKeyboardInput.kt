@@ -1,7 +1,11 @@
 package com.baystudio.droide.ui
 
 import android.content.Context
+import android.content.res.Configuration
+import android.provider.Settings
 import android.text.InputType
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -66,12 +70,25 @@ internal class CodingKeyboardController(private val terminal: Boolean = false) {
 }
 
 
-/** A tap is an explicit IME request. Let Android serve the focused editor before asking it to show. */
-internal fun View.requestTerminalKeyboard(isCurrent: () -> Boolean) {
+internal fun View.mouseUsesPhysicalKeyboardOnly(event: MotionEvent): Boolean {
+    if (!event.isFromSource(InputDevice.SOURCE_MOUSE)) return false
+    val config = resources.configuration
+    if (config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_YES ||
+        (config.keyboard != Configuration.KEYBOARD_QWERTY && config.keyboard != Configuration.KEYBOARD_12KEY)) return false
+    return try {
+        Settings.Secure.getInt(context.contentResolver, "show_ime_with_hard_keyboard", 0) == 0
+    } catch (_: SecurityException) {
+        true
+    }
+}
+
+/** Focus first so the IME, when requested, is connected to this terminal. */
+internal fun View.requestTerminalKeyboard(pointer: MotionEvent? = null, isCurrent: () -> Boolean) {
     val token = windowToken ?: return
     fun ready() = isEnabled && isShown && isFocusable && windowVisibility == View.VISIBLE &&
         hasWindowFocus() && windowToken === token && isCurrent()
     if (!ready() || !requestFocus()) return
+    if (pointer != null && mouseUsesPhysicalKeyboardOnly(pointer)) return
     val manager = context.getSystemService(InputMethodManager::class.java) ?: return
     fun canShow() = isFocused && ready() && onCheckIsTextEditor()
     post {

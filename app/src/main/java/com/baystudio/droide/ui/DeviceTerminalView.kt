@@ -15,6 +15,7 @@ import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
@@ -78,6 +79,14 @@ class DeviceTerminalView @JvmOverloads constructor(
     internal var accessoryModifiers: AccessoryModifierController? = null
     private val codingKeyboard = CodingKeyboardController(terminal = true)
     private val imeOwner = TerminalImeOwner()
+    private val mousePress = TerminalMousePress()
+    private var pendingAccent = 0
+
+    private fun invalidateInput() {
+        imeOwner.invalidate()
+        pendingAccent = 0
+        mousePress.clear()
+    }
 
     fun applyKeyboardMode(mode: CodingKeyboardMode) = codingKeyboard.applyMode(this, mode)
 
@@ -119,7 +128,7 @@ class DeviceTerminalView @JvmOverloads constructor(
                     return true
                 }
             }
-            requestTerminalFocus()
+            requestTerminalFocus(e)
             notifyTouchClick()
             return true
         }
@@ -185,7 +194,7 @@ class DeviceTerminalView @JvmOverloads constructor(
             return
         }
         screenGeneration++
-        imeOwner.invalidate()
+        invalidateInput()
         actionMode?.finish()
         actionMode = null
         model?.clearUiListener(this)
@@ -210,7 +219,7 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         screenGeneration++
-        imeOwner.invalidate()
+        invalidateInput()
         screenUpdates.detach()
         removeCallbacks(cursorBlink)
         model?.clearUiListener(this)
@@ -221,24 +230,24 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) imeOwner.invalidate()
+        if (visibility != VISIBLE) invalidateInput()
         removeCallbacks(cursorBlink)
         if (isAttachedToWindow && visibility == VISIBLE) post(cursorBlink)
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
-        if (!gainFocus) imeOwner.invalidate()
+        if (!gainFocus) invalidateInput()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus) restartActiveInput() else imeOwner.invalidate()
+        if (hasWindowFocus) restartActiveInput() else invalidateInput()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (isShown) restartActiveInput() else imeOwner.invalidate()
+        if (isShown) restartActiveInput() else invalidateInput()
     }
 
     private fun restartActiveInput() {
@@ -249,7 +258,7 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     fun release() {
         screenGeneration++
-        imeOwner.invalidate()
+        invalidateInput()
         screenUpdates.detach()
         removeCallbacks(cursorBlink)
         model?.clearUiListener(this)
@@ -380,7 +389,12 @@ class DeviceTerminalView @JvmOverloads constructor(
         if (shift) modifiers = modifiers or KeyHandler.KEYMOD_SHIFT
         if (event.isNumLockOn) modifiers = modifiers or KeyHandler.KEYMOD_NUM_LOCK
 
+        if (pendingAccent != 0 && keyCode == KeyEvent.KEYCODE_DEL && (modifiers and KeyHandler.KEYMOD_NUM_LOCK.inv()) == 0) {
+            pendingAccent = 0
+            return true
+        }
         terminal.keySequence(keyCode, modifiers)?.let {
+            pendingAccent = 0
             writeText(it)
             accessory?.consumeArmed()
             return true
@@ -393,12 +407,28 @@ class DeviceTerminalView @JvmOverloads constructor(
         if (shift) effectiveMetaState = effectiveMetaState or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
         val unicode = event.getUnicodeChar(effectiveMetaState)
         if (unicode == 0) return super.onKeyDown(keyCode, event)
-        writeCodePoint(unicode, control, leftAlt)
+        val accent = if (control || leftAlt) 0 else pendingAccent
+        if (unicode and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            if (accent != 0) writeCodePoint(accent, control, leftAlt)
+            pendingAccent = unicode and KeyCharacterMap.COMBINING_ACCENT_MASK
+        } else {
+            pendingAccent = 0
+            val combined = if (accent == 0) 0 else KeyCharacterMap.getDeadChar(accent, unicode)
+            if (accent != 0 && combined == 0) writeCodePoint(accent, control, leftAlt)
+            writeCodePoint(if (combined == 0) unicode else combined, control, leftAlt)
+        }
         accessory?.consumeArmed()
         return true
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.consumeHorizontalTerminalWheel { button ->
+                val terminal = model
+                if (terminal != null && terminal.isMouseTrackingActive()) {
+                    val (column, row) = visibleCoordinates(event.x, event.y)
+                    terminal.sendMouseEvent(button, column + 1, row + 1, true)
+                }
+            }) return true
         if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.action == MotionEvent.ACTION_SCROLL) {
             val up = event.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0f
             scrollRows(if (up) -3 else 3, event)
@@ -410,21 +440,26 @@ class DeviceTerminalView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         val terminal = model
-        if (terminal != null && event.isFromSource(InputDevice.SOURCE_MOUSE) && terminal.isMouseTrackingActive()) {
-            val (column, visibleRow) = visibleCoordinates(event.x, event.y)
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> if (event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) {
-                    terminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, column + 1, visibleRow + 1, true)
-                    return true
+        if (terminal != null && event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            val tracking = terminal.isMouseTrackingActive()
+            val button = mousePress.buttonFor(event, tracking)
+            if (tracking) {
+                if (button != null) {
+                    val (column, row) = visibleCoordinates(event.x, event.y)
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            requestFocus()
+                            terminal.sendMouseEvent(button, column + 1, row + 1, true)
+                        }
+                        MotionEvent.ACTION_MOVE -> if (button == TerminalEmulator.MOUSE_LEFT_BUTTON &&
+                            event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) {
+                            terminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, column + 1, row + 1, true)
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                            terminal.sendMouseEvent(button, column + 1, row + 1, false)
+                    }
                 }
-                MotionEvent.ACTION_MOVE -> if (event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) {
-                    terminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, column + 1, visibleRow + 1, true)
-                    return true
-                }
-                MotionEvent.ACTION_UP -> {
-                    terminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, column + 1, visibleRow + 1, false)
-                    return true
-                }
+                return true
             }
         }
         gestureDetector.onTouchEvent(event)
@@ -484,6 +519,7 @@ class DeviceTerminalView @JvmOverloads constructor(
     }
 
     private fun writeImeText(text: String) {
+        if (text.isNotEmpty()) pendingAccent = 0
         val accessory = accessoryModifiers
         if (accessory != null && (accessory.hasCtrlOrAlt() || accessory.isActive(AccessoryModifier.SHIFT))) {
             text.codePoints().forEach { codePoint ->
@@ -548,9 +584,9 @@ class DeviceTerminalView @JvmOverloads constructor(
         writeText((if (alt) "\u001b" else "") + value)
     }
 
-    private fun requestTerminalFocus() {
+    private fun requestTerminalFocus(pointer: MotionEvent? = null) {
         val generation = screenGeneration
-        requestTerminalKeyboard { generation == screenGeneration && canActivateTerminal() }
+        requestTerminalKeyboard(pointer) { generation == screenGeneration && canActivateTerminal() }
     }
 
     private fun pasteFromClipboard() {

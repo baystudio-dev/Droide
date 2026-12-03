@@ -2,6 +2,7 @@ package com.baystudio.droide.ui
 
 import android.content.Context
 import android.view.ActionMode
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -16,6 +17,7 @@ import com.baystudio.droide.core.TerminalGeometrySnapshot
 import com.baystudio.droide.core.TerminalResizeReceipt
 import com.baystudio.droide.core.TerminalViewportGeometry
 import com.baystudio.droide.core.TerminalUiUpdateDispatcher
+import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
@@ -30,6 +32,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
     private var released = false
     private var clipboardGeneration = 0L
     private val middleMousePaste = NativeTerminalMiddleMousePaste()
+    private val mousePress = TerminalMousePress()
     private var geometryReady = false
     private var geometryPresented = false
     var viewportChanged: ((TerminalSession, TerminalViewportGeometry) -> Unit)? = null
@@ -87,6 +90,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
 
     override fun onDetachedFromWindow() {
         clipboardGeneration++
+        mousePress.clear()
         imeOwner.invalidate()
         resizeRetry.lifecycle(null)
         geometryPresented = false
@@ -123,6 +127,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
 
     fun release() {
         released = true
+        mousePress.clear()
         clipboardGeneration++
         resizeRetry.lifecycle(null)
         viewportChanged = null
@@ -137,6 +142,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
 
     fun attachSession(session: TerminalSession): Boolean {
         if (currentSession === session) return false
+        mousePress.clear()
         clipboardGeneration++
         imeOwner.invalidate()
         geometryReceipt = null
@@ -301,12 +307,28 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
             }
         }
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        routeMiddleMousePaste(event) || super.dispatchTouchEvent(event)
+    private fun routeHorizontalWheel(event: MotionEvent): Boolean = event.consumeHorizontalTerminalWheel { button ->
+        val emulator = terminalView.mEmulator
+        if (!released && emulator != null && emulator.isMouseTrackingActive) {
+            val cell = terminalView.getColumnAndRow(event, false)
+            emulator.sendMouseEvent(button, cell[0] + 1, cell[1] + 1, true)
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            val tracking = terminalView.mEmulator?.isMouseTrackingActive == true && !terminalView.isSelectingText
+            val button = mousePress.buttonFor(event, tracking)
+            if (routeMiddleMousePaste(event)) return true
+            // Termux handles right DOWN as a context menu, but interprets a buttonless UP as left.
+            if (tracking && event.actionMasked == MotionEvent.ACTION_UP && button != TerminalEmulator.MOUSE_LEFT_BUTTON) return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        routeMiddleMousePaste(event) || super.dispatchGenericMotionEvent(event)
+        routeHorizontalWheel(event) || routeMiddleMousePaste(event) || super.dispatchGenericMotionEvent(event)
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean =
-        terminalView.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
+        routeHorizontalWheel(event) || terminalView.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
 }

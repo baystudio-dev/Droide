@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.EditorStatusBarRequest
 import com.baystudio.droide.core.*
@@ -229,6 +230,7 @@ internal fun IdeScreen(
     }
     val markdownModes = remember(workspaceKey) { mutableStateMapOf<String, MarkdownPreviewMode>() }
     val focusManager = LocalFocusManager.current
+    val workbenchView = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val browserImeVisible = WindowInsets.isImeVisible
     fun changeBrowserExpanded(value: Boolean) {
@@ -806,17 +808,25 @@ internal fun IdeScreen(
                 browserPlacement.updateRoot(Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())))
             }.onPreviewKeyEvent { composeEvent ->
                 val event = composeEvent.nativeKeyEvent
-                if (browserExpanded || !hardwareShortcuts || event.action != AndroidKeyEvent.ACTION_DOWN || event.repeatCount > 0) return@onPreviewKeyEvent false
-                val ctrl = event.isCtrlPressed
-                val shift = event.isShiftPressed
+                if (browserExpanded || !hardwareShortcuts || event.action != AndroidKeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                val ctrl = event.hasModifiers(AndroidKeyEvent.META_CTRL_ON)
+                // BasicTextField can otherwise insert the 'f' (including repeats) into the draft.
+                if (agentComposerFocused && ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_F) return@onPreviewKeyEvent true
+                if (event.repeatCount > 0) return@onPreviewKeyEvent false
+                val shift = event.hasModifiers(AndroidKeyEvent.META_SHIFT_ON)
+                val ctrlShift = event.hasModifiers(AndroidKeyEvent.META_CTRL_ON or AndroidKeyEvent.META_SHIFT_ON)
+                val alt = event.hasModifiers(AndroidKeyEvent.META_ALT_ON)
+                val altShift = event.hasModifiers(AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON)
+                val plain = event.hasNoModifiers()
+                fun editorHasFocus() = !agentComposerFocused && workbenchView.findFocus() is DroideCodeEditor
                 when {
-                    ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_SPACE -> { val ok = if (shift) editorBridge.requestSignatureHelp() else editorBridge.requestCompletion(); if (!ok) launchUserAction { snackbarHostState.showSnackbar(if (shift) "Open a text editor for parameter info" else "Open a text editor for completion") }; true }
-                    ctrl && shift && event.keyCode == AndroidKeyEvent.KEYCODE_P -> { showPalette = true; true }
+                    (ctrl || ctrlShift) && event.keyCode == AndroidKeyEvent.KEYCODE_SPACE && editorHasFocus() -> { val ok = if (ctrlShift) editorBridge.requestSignatureHelp() else editorBridge.requestCompletion(); if (!ok) launchUserAction { snackbarHostState.showSnackbar(if (ctrlShift) "Open a text editor for parameter info" else "Open a text editor for completion") }; true }
+                    ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_P -> { showPalette = true; true }
                     ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_P -> { showQuickOpen = true; true }
                     ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_T -> { showWorkspaceSymbols = true; true }
-                    ctrl && !shift && event.keyCode == AndroidKeyEvent.KEYCODE_F -> { if (!editorBridge.requestFind()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor to find") }; true }
+                    ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_F && editorHasFocus() -> { if (!editorBridge.requestFind()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor to find") }; true }
                     ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_W -> { if (activeFile.isNotBlank()) requestClose(activeFile); true }
-                    ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_PERIOD -> {
+                    ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_PERIOD && editorHasFocus() -> {
                         if (!editorBridge.requestQuickFix()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor for Quick Fix") }
                         true
                     }
@@ -825,37 +835,37 @@ internal fun IdeScreen(
                         else launchUserAction { snackbarHostState.showSnackbar("Open a file first") }
                         true
                     }
-                    ctrl && shift && event.keyCode == AndroidKeyEvent.KEYCODE_O -> {
+                    ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_O && editorHasFocus() -> {
                         if (!editorBridge.requestDocumentSymbols()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor for symbols") }
                         true
                     }
-                    ctrl && shift && event.keyCode == AndroidKeyEvent.KEYCODE_M -> { showProblems = true; true }
-                    shift && event.keyCode == AndroidKeyEvent.KEYCODE_F12 -> {
+                    ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_M -> { showProblems = true; true }
+                    shift && event.keyCode == AndroidKeyEvent.KEYCODE_F12 && editorHasFocus() -> {
                         if (!editorBridge.requestFindReferences()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor for references") }
                         true
                     }
-                    event.keyCode == AndroidKeyEvent.KEYCODE_F12 -> {
+                    plain && event.keyCode == AndroidKeyEvent.KEYCODE_F12 && editorHasFocus() -> {
                         if (!editorBridge.requestGoToDefinition()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor for definition") }
                         true
                     }
-                    event.keyCode == AndroidKeyEvent.KEYCODE_F2 -> {
+                    plain && event.keyCode == AndroidKeyEvent.KEYCODE_F2 && editorHasFocus() -> {
                         if (!editorBridge.requestRenameSymbol()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor to rename a symbol") }
                         true
                     }
-                    event.keyCode == AndroidKeyEvent.KEYCODE_F8 -> { navigateProblem(forward = !shift); true }
-                    shift && event.isAltPressed && event.keyCode == AndroidKeyEvent.KEYCODE_F -> {
+                    (plain || shift) && event.keyCode == AndroidKeyEvent.KEYCODE_F8 -> { navigateProblem(forward = !shift); true }
+                    altShift && event.keyCode == AndroidKeyEvent.KEYCODE_F && editorHasFocus() -> {
                         if (!editorBridge.requestFormatDocument()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor to format") }
                         true
                     }
-                    event.isAltPressed && event.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { navigateBack(); true }
-                    event.isAltPressed && event.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { navigateForward(); true }
-                    ctrl && shift && event.keyCode == AndroidKeyEvent.KEYCODE_F -> {
+                    alt && event.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { navigateBack(); true }
+                    alt && event.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { navigateForward(); true }
+                    ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_F -> {
                         if (expandedWorkbench || isChatVisible) {
                             openSidebarTool(DroideRailTool.Search)
                         } else { showSearch = true; workspaceTab = 0 }
                         true
                     }
-                    ctrl && shift && event.keyCode == AndroidKeyEvent.KEYCODE_S -> {
+                    ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_S -> {
                         launchUserAction {
                             val failure = saveAllDirty()
                             if (failure == null) { snackbarHostState.showSnackbar("All files saved") }
@@ -876,7 +886,7 @@ internal fun IdeScreen(
                         launchUserAction { runSuspendCatching { execution.stopDebug() }.onFailure { snackbarHostState.showSnackbar("Stop failed: ${it.message}") } }
                         true
                     }
-                    event.keyCode == AndroidKeyEvent.KEYCODE_F5 -> {
+                    plain && event.keyCode == AndroidKeyEvent.KEYCODE_F5 -> {
                         launchUserAction {
                             runSuspendCatching {
                                 when (debugger.state.value) {
@@ -893,7 +903,7 @@ internal fun IdeScreen(
                         }
                         true
                     }
-                    event.keyCode == AndroidKeyEvent.KEYCODE_F10 -> {
+                    plain && event.keyCode == AndroidKeyEvent.KEYCODE_F10 -> {
                         if (debugger.state.value == DebugState.STOPPED) launchUserAction { runSuspendCatching { debugger.next() }.onFailure { snackbarHostState.showSnackbar("Step over failed: ${it.message}") } }
                         true
                     }
@@ -901,7 +911,7 @@ internal fun IdeScreen(
                         if (debugger.state.value == DebugState.STOPPED) launchUserAction { runSuspendCatching { debugger.stepOut() }.onFailure { snackbarHostState.showSnackbar("Step out failed: ${it.message}") } }
                         true
                     }
-                    event.keyCode == AndroidKeyEvent.KEYCODE_F11 -> {
+                    plain && event.keyCode == AndroidKeyEvent.KEYCODE_F11 -> {
                         if (debugger.state.value == DebugState.STOPPED) launchUserAction { runSuspendCatching { debugger.stepIn() }.onFailure { snackbarHostState.showSnackbar("Step into failed: ${it.message}") } }
                         true
                     }
