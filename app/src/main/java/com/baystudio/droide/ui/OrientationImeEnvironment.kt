@@ -23,6 +23,9 @@ import kotlinx.coroutines.delay
 internal fun droidePhysicalLandscape(): Boolean =
     LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+@Composable
+internal fun droidePhysicalPortrait(): Boolean =
+    LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
 
 

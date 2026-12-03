@@ -82,7 +82,8 @@ internal fun TerminalSessionHeader(
         } },
     )
     val header: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().testTag("terminal-session-header").padding(horizontal = 8.dp, vertical = 2.dp)) {
+        val verticalPadding = if (droidePhysicalPortrait()) 0.dp else 2.dp
+        Column(Modifier.fillMaxWidth().testTag("terminal-session-header").padding(horizontal = 8.dp, vertical = verticalPadding)) {
             // Actions and session context share one row. Details remain available in Commands,
             // rather than permanently taking several lines from the terminal's screen.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

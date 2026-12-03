@@ -448,8 +448,9 @@ private fun PipeTerminalPane(
         actionError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = session) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
           val bottomClearance = bottomTouchClearance(maxHeight)
+          val topPadding = if (droidePhysicalPortrait()) 4.dp else 10.dp
           Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(scrollState)
-              .padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = bottomClearance)) {
+              .padding(start = 10.dp, top = topPadding, end = 10.dp, bottom = bottomClearance)) {
             TerminalLinkText(
                 output.ifBlank { "$ Droide fallback terminal\n" },
             )

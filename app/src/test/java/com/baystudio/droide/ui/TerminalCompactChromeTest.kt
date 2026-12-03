@@ -60,13 +60,16 @@ class TerminalCompactChromeTest {
     private fun terminalTab(title: String) = compose.onNode(
         SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText(title))
 
-    @Test fun creationSelectionAndCloseShareOneCompactRowWithoutShrinkingTouchTargets() {
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-port")
+    fun portraitTabRowFitsSelectionCreationAndCloseAt32DpAndGrowsForLargeText() {
         var snapshot by mutableStateOf(TerminalManager.Snapshot(listOf(tab("one", "Ubuntu"), tab("two", "Build")), "one"))
+        var fontScale by mutableStateOf(1f)
         var selected: String? = null
         var closed: String? = null
         var created = 0
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 DroideTheme {
                     Box(Modifier.width(360.dp)) {
                         TerminalTabs(snapshot, onSelect = { selected = it; snapshot = snapshot.copy(activeId = it) },
@@ -76,17 +79,20 @@ class TerminalCompactChromeTest {
                 }
             }
         }
-        compose.onNodeWithTag("terminal-tab-strip").assertHeightIsEqualTo(DroideDimensions.EditorTabBar)
-        terminalTab("Ubuntu").assertWidthIsEqualTo(128.dp).assertHeightIsEqualTo(DroideDimensions.EditorTabBar).assertIsSelected()
-        terminalTab("Build").assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithTag("terminal-tab-strip").assertHeightIsEqualTo(32.dp)
+        terminalTab("Ubuntu").assertWidthIsEqualTo(128.dp).assertHeightIsEqualTo(32.dp).assertIsSelected()
+        terminalTab("Build").assertIsDisplayed().performTouchInput { click(center) }
+        terminalTab("Build").assertIsSelected()
         compose.runOnIdle { assertEquals("two", selected) }
-        compose.onNodeWithText("+ Ubuntu").assertHeightIsEqualTo(DroideDimensions.EditorTabBar).performClick()
+        compose.onNodeWithText("+ Ubuntu").assertHeightIsEqualTo(32.dp).performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(1, created); selected = null }
         compose.onNodeWithContentDescription("Close terminal Ubuntu").assertWidthIsEqualTo(DroideDimensions.EditorTabBar)
-            .assertHeightIsEqualTo(DroideDimensions.EditorTabBar).performTouchInput { click(center) }
+            .assertHeightIsEqualTo(32.dp).performTouchInput { click(center) }
         compose.runOnIdle { assertEquals("one", closed); assertNull("Closing a tab must not select it", selected) }
         terminalTab("Ubuntu").assertDoesNotExist()
         terminalTab("Build").assertIsSelected()
+        compose.runOnIdle { fontScale = 2f }
+        compose.onNodeWithTag("terminal-tab-strip").assertHeightIsAtLeast(33.dp)
     }
 
     @Test fun emptyTerminalStillExposesCreationAndBusyStateDoesNotLaunchAnotherSession() {
@@ -101,7 +107,9 @@ class TerminalCompactChromeTest {
         compose.runOnIdle { assertEquals(1, created) }
     }
 
-    @Test fun terminalAndEditorStripMatchAndAdjacentControlRemainsReachable() {
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun landscapeTerminalAndEditorStripMatchAndAdjacentControlRemainsReachable() {
         var adjacentClicks = 0
         compose.setContent { DroideTheme { Column {
             Box(Modifier.testTag("editor-strip")) { DroideEditorTabs(listOf("file.kt"), "file.kt", { false }, {}, {}) }
@@ -114,7 +122,9 @@ class TerminalCompactChromeTest {
         compose.runOnIdle { assertEquals(1, adjacentClicks) }
     }
 
-    @Test fun headerKeepsStopAndKeysAccessibleWhileFullDirectoryAndClearRemainInCommands() {
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-port")
+    fun portraitHeaderKeepsStopAndKeysAccessibleWhileFullDirectoryAndClearRemainInCommands() {
         val session = Session()
         val path = "/workspace/" + "long-project-directory/".repeat(3) + "src"
         session.workingDirectory.value = path
@@ -129,7 +139,7 @@ class TerminalCompactChromeTest {
                 }
             }
         }
-        compose.onNodeWithTag("terminal-session-header").assertHeightIsEqualTo(52.dp)
+        compose.onNodeWithTag("terminal-session-header").assertHeightIsEqualTo(48.dp)
         compose.onNodeWithText("Shell ready").assertIsDisplayed()
         compose.onNodeWithContentDescription("Send Ctrl+C").assertHeightIsEqualTo(48.dp).performClick()
         compose.onNodeWithTag("header-keys").assertHeightIsEqualTo(48.dp).performClick()
@@ -147,7 +157,9 @@ class TerminalCompactChromeTest {
         compose.onNodeWithText("Copy directory").assertDoesNotExist()
     }
 
-    @Test fun keyboardSizedLandscapeAndLargeTextKeepUsableViewportAndConcurrentFeedback() {
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun keyboardSizedLandscapeAndLargeTextKeepUsableViewportAndConcurrentFeedback() {
         val session = Session()
         session.commandActivity.value = TerminalCommandActivity(TerminalCommandPhase.READY, lastExitCode = 7)
         session.agentActivity.value = TerminalAgentActivity(running = 1)
@@ -171,6 +183,7 @@ class TerminalCompactChromeTest {
         compose.onNodeWithText("Ready · last command failed (exit 7)").assertIsDisplayed()
         compose.onNodeWithText("Agent command running (1)").assertIsDisplayed()
         compose.onNodeWithText("Connection active").assertIsDisplayed()
+        compose.onNodeWithTag("terminal-session-header").assertHeightIsEqualTo(52.dp)
         compose.onNodeWithTag("terminal-viewport").assertHeightIsAtLeast(216.dp)
         compose.runOnIdle { width = 640; height = 240; fontScale = 2f }
         compose.onNodeWithContentDescription("Send Ctrl+C").assertHeightIsEqualTo(48.dp).assertIsDisplayed()

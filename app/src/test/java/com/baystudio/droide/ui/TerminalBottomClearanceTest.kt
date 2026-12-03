@@ -270,6 +270,14 @@ class TerminalBottomClearanceTest {
         openLastRowUrl(720, 340, 110)
     }
 
+    @Test fun portraitFallbackOutputStartsFourDpBelowTheSessionHeader() {
+        val session = PipeSession().apply { output.value = "First line" }
+        mount(session)
+        val header = compose.onNodeWithTag("terminal-session-header").fetchSemanticsNode().boundsInRoot
+        val firstLine = compose.onNodeWithText("First line").fetchSemanticsNode().boundsInRoot
+        assertEquals(4f * density, firstLine.top - header.bottom, 1f)
+    }
+
     @Test fun fallbackFollowingTranscriptCanScrollPastItsFinalLineToTheTouchGutter() {
         val session = PipeSession().apply {
             output.value = (0 until 100).joinToString("\n") { "output line $it" }
