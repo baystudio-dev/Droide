@@ -174,6 +174,22 @@ class SavedCatalogStartupTest {
             assertEquals(1, manager.inspectCatalogRecovery().completed.size)
         } finally { PathSecurity.deleteTreeNoFollow(app) }
     }
+
+    @Test fun deletingAProjectUsesTheSelectedJournaledCatalog() = runBlocking {
+        val app = Files.createTempDirectory("saved-delete-project-").toFile()
+        try {
+            val fixture = Fixture(app, 3)
+            fixture.start()
+            val manager = ProjectManager.forApplication(app).apply { init() }
+            val folder = File(fixture.target.rootPath)
+            folder.resolve("work").writeText("local")
+            manager.deleteProject(manager.reviewProjectDeletion(fixture.target.id))
+            assertFalse(folder.exists())
+            assertEquals(1, manager.inspectCatalogRecovery().completed.size)
+            val reopened = ProjectManager.forApplication(app).apply { init() }
+            assertTrue(reopened.projects.value.none { it.id == fixture.target.id })
+        } finally { PathSecurity.deleteTreeNoFollow(app) }
+    }
     @Test fun actualCancellationBeforeRouteAssignmentLeavesResolutionUnpublished() = fixture { f ->
         var reached = false; var child: Job? = null
         val manager = ProjectManager.forApplication(f.app) { if (it == "application-catalog-before-resolution") {

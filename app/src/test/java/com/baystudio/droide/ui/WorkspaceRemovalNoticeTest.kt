@@ -18,6 +18,7 @@ import com.baystudio.droide.core.ProjectManager
 import com.baystudio.droide.core.PathSecurity
 import com.baystudio.droide.core.ProjectStore
 import com.baystudio.droide.core.FileProjectStore
+import com.baystudio.droide.core.ProjectWorkspaceRelocation
 import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -93,11 +94,122 @@ class WorkspaceRemovalNoticeTest {
         } finally { PathSecurity.deleteTreeNoFollow(app) }
     }
 
-    private fun mountDrawer(manager: ProjectManager) {
+    @Test @Config(sdk = [29, 35])
+    fun drawerDeleteRequiresConfirmationAndErasesOnlyTheLocalCopy() {
+        val app = Files.createTempDirectory("droide-drawer-delete-").toFile()
+        try {
+            val manager = ProjectManager(app)
+            val project = runBlocking {
+                manager.init()
+                manager.add("Phone folder", treeUri = "content://device/tree/sample").also { manager.restoreToRecent(it.id) }
+            }
+            val root = java.io.File(project.rootPath)
+            val file = root.resolve("work.txt").apply { writeText("local changes") }
+            mountDrawer(manager)
+            fun openConfirmation() {
+                compose.onNodeWithContentDescription("Project actions").performClick()
+                compose.onNodeWithText("Delete Project…").performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodes(hasText("Delete permanently") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            openConfirmation()
+            compose.onNodeWithText("Delete “Phone folder”?").assertIsDisplayed()
+            compose.onNodeWithText("Droide’s local copy", substring = true).assertIsDisplayed()
+            compose.onNodeWithText(project.rootPath).assertExists()
+            compose.onNodeWithText("Cancel").performClick()
+            assertEquals("local changes", file.readText())
+            openConfirmation()
+            compose.onNodeWithText("Delete permanently").performClick()
+            compose.waitUntil(10_000) {
+                !root.exists() && manager.projects.value.none { it.id == project.id } &&
+                    compose.onAllNodesWithText("Delete permanently").fetchSemanticsNodes().isEmpty()
+            }
+            assertFalse(java.io.File(root.parentFile, ".delete-${project.id}").exists())
+            compose.onNodeWithText("Phone folder").assertDoesNotExist()
+            compose.onNodeWithText("Default").assertExists()
+        } finally { PathSecurity.deleteTreeNoFollow(app) }
+    }
+
+    @Test @Config(qualifiers = "in-rID-w360dp-h640dp")
+    fun activeProjectUsesTheNormalSwitchActionAndKeepsItsFiles() {
+        val app = Files.createTempDirectory("droide-active-delete-").toFile()
+        try {
+            val manager = ProjectManager(app)
+            val project = runBlocking { manager.init(); manager.add("Kerja").also { manager.switch(it.id) } }
+            val local = java.io.File(project.rootPath, "draft.txt").apply { writeText("work") }
+            var requested: String? = null
+            mountDrawer(manager) { requested = it }
+            compose.onAllNodesWithContentDescription("Project actions").assertCountEquals(1)
+            compose.onNodeWithContentDescription("Project actions").performClick()
+            compose.onNodeWithText("Hapus Proyek…").performClick()
+            compose.onNodeWithText("Hapus permanen").assertDoesNotExist()
+            compose.onNodeWithText("Pindah ke Default").performClick()
+            assertEquals("default", requested)
+            assertEquals(project.id, manager.activeId.value)
+            assertEquals("work", local.readText())
+        } finally { PathSecurity.deleteTreeNoFollow(app) }
+    }
+
+    @Test fun otherAndStoredProjectsOfferDeletionWithoutRestoringThem() {
+        val app = Files.createTempDirectory("droide-delete-lists-").toFile()
+        try {
+            val manager = ProjectManager(app)
+            val (other, stored) = runBlocking {
+                manager.init()
+                manager.add("Other") to manager.add("Stored").also { manager.removeWorkspace(it.id) }
+            }
+            mountDrawer(manager)
+            compose.onNodeWithText("Other projects (1)").performClick()
+            compose.onNodeWithContentDescription("Project actions").performClick()
+            compose.onNodeWithText("Delete Project…").performClick()
+            compose.onNodeWithText("Delete “Other”?").assertIsDisplayed()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Stored projects (1)").performClick()
+            compose.onNodeWithContentDescription("Delete Project…").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText("Delete permanently") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Delete permanently").performClick()
+            compose.waitUntil(10_000) { !java.io.File(stored.rootPath).exists() && manager.storedProjects.value.isEmpty() }
+            assertTrue(java.io.File(other.rootPath).isDirectory)
+        } finally { PathSecurity.deleteTreeNoFollow(app) }
+    }
+
+    @Test fun projectsCanFinishAPreviouslyConfirmedDeletionAfterRestart() {
+        val app = Files.createTempDirectory("droide-delete-retry-").toFile()
+        try {
+            val store = FileProjectStore(app)
+            val manager = ProjectManager(app)
+            val retained = runBlocking {
+                manager.init()
+                val project = manager.add("Interrupted")
+                java.io.File(project.rootPath, "work").writeText("previously confirmed")
+                val review = manager.reviewProjectDeletion(project.id)
+                val relocation = ProjectWorkspaceRelocation(app)
+                relocation.withLock {
+                    val before = store.load()
+                    relocation.move(relocation.prepare(project, before, before - project, store, review))
+                    store.save(before - project)
+                }
+                java.io.File(java.io.File(project.rootPath).parentFile, ".delete-${project.id}")
+            }
+            val reopened = ProjectManager(app).apply { runBlocking { init() } }
+            mountDrawer(reopened)
+            compose.onNodeWithText("Project file deletion pending").assertExists()
+            assertTrue(retained.resolve("work").isFile)
+            compose.onNodeWithText("Retry").performClick()
+            compose.waitUntil(10_000) { reopened.pendingProjectDeletions.value.isEmpty() }
+            assertFalse(retained.exists())
+            compose.onNodeWithText("Project file deletion pending").assertDoesNotExist()
+        } finally { PathSecurity.deleteTreeNoFollow(app) }
+    }
+
+    private fun mountDrawer(manager: ProjectManager, onSwitch: (String) -> Unit = {}) {
         compose.setContent {
             mainWindowRoot = LocalView.current.rootView
             DroideTheme { Box(Modifier.size(360.dp, 640.dp)) {
-                ProjectDrawer(manager, onPickSaf = {}, onSwitch = {})
+                ProjectDrawer(manager, onPickSaf = {}, onSwitch = onSwitch)
             } }
         }
     }

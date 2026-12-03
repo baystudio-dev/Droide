@@ -6,11 +6,14 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
-/** Cooperative project registry authority. It neither excludes arbitrary writers nor releases payloads. */
+/** Cooperative registry authority for workspace relocation and confirmed project deletion. */
 internal class ProjectWorkspaceRelocation(
     appFilesDir: File,
     private val checkpoint: (String) -> Unit = {},
@@ -34,6 +37,8 @@ internal class ProjectWorkspaceRelocation(
     )
     private val observedRecords = mutableMapOf<Intent, RecordVersion>()
     private var ownedOperation: String? = null // Access only under the shared authority.
+    private val pendingDeletions = MutableStateFlow<Map<String, String>>(emptyMap())
+    val pendingProjects: StateFlow<Map<String, String>> = pendingDeletions
 
     // Owned by this authority frame, never a global readiness assertion. Both names
     // stay reserved through publication and exact-intent recovery, including cancellation.
@@ -68,7 +73,7 @@ internal class ProjectWorkspaceRelocation(
         if (!required) return action()
         val held = namespaceLease
         if (held != null) {
-            check(held.intent == intent) { "Relocation admission belongs to a different intent" }
+            check(held.intent.copy(state = intent.state) == intent) { "Relocation admission belongs to a different intent" }
             return action()
         }
         return acquireNamespace(intent).use { action() }
@@ -173,7 +178,7 @@ internal class ProjectWorkspaceRelocation(
         } catch (failure: Throwable) { anchor.close(); throw failure }
     }
 
-    enum class State { PREPARED, RESTORED, COMMITTED }
+    enum class State { PREPARED, RESTORED, COMMITTED, DELETE_PREPARED, DELETE_PENDING, DELETE_EMPTY }
 
     data class Intent(
         val id: String,
@@ -187,6 +192,7 @@ internal class ProjectWorkspaceRelocation(
         val before: DiskFileVersion,
         val after: DiskFileVersion,
         val state: State,
+        val projectName: String? = null,
     )
 
     suspend fun prepare(
@@ -194,6 +200,14 @@ internal class ProjectWorkspaceRelocation(
         before: List<DroideProject>,
         after: List<DroideProject>,
         store: ProjectStore,
+    ): Intent = prepare(project, before, after, store, null)
+
+    suspend fun prepare(
+        project: DroideProject,
+        before: List<DroideProject>,
+        after: List<DroideProject>,
+        store: ProjectStore,
+        deletion: ProjectDeletionSelection?,
     ): Intent {
         activate()
         recover(store)
@@ -209,8 +223,12 @@ internal class ProjectWorkspaceRelocation(
             Intent(UUID.randomUUID().toString(), project.id, source.name, files.directoryKey(source.name),
                 AnchoredWorkspaceFiles(app).use { it.directoryKey() }, files.directoryKey(),
                 AnchoredWorkspaceFiles(metadata).use { it.directoryKey() }, checkNotNull(heldLease).identity, disk.revision,
-                DiskFileVersion.fromText(FileProjectStore(app).encodeCatalog(after)), State.PREPARED)
+                DiskFileVersion.fromText(FileProjectStore(app).encodeCatalog(after)),
+                if (deletion == null) State.PREPARED else State.DELETE_PREPARED,
+                deletion?.project?.name?.take(120)?.takeIf { it.isNotBlank() })
         }
+        if (deletion != null) check(deletion.project == project && deletion.containerKey == intent.containerKey &&
+            deletion.directoryKey == intent.sourceKey) { "The project folder changed. Open Delete Project again." }
         val stage = File(metadata, prior.name + ".stage")
         val prepared = if (Files.exists(stage.toPath(), NOFOLLOW_LINKS)) {
             val staged = read(stage)
@@ -247,18 +265,88 @@ internal class ProjectWorkspaceRelocation(
 
     fun abandon() { ownedOperation = null }
 
+    suspend fun finishDeletion(id: String, store: ProjectStore) {
+        val record = recordFile(id)
+        val intent = read(record)
+        check(intent.state == State.DELETE_PENDING || intent.state == State.DELETE_EMPTY) {
+            "Permanent deletion has not been confirmed for this project"
+        }
+        val disk = diskCatalog(store)
+        val retained = quarantine(id)
+        val directory = File(root, retained)
+        check(disk.projects.none { it.id == id || File(it.rootPath).canonicalFile == directory }) {
+            "Project storage is registered again. Review the project list before retrying."
+        }
+        val context = currentCoroutineContext()
+        withRecoveryNamespace(intent, required = true) {
+            // Retry can observe a receipt whose rename was visible just before a crash.
+            // Reestablish its durability before removing any project data.
+            confirmRecord(intent)
+            val empty = intent.copy(state = State.DELETE_EMPTY)
+            AnchoredWorkspaceFiles(root).use { files ->
+                if (intent.state == State.DELETE_PENDING) {
+                    if (files.kind(retained) != AnchoredWorkspaceFiles.Kind.ABSENT) {
+                        WorkspaceProcessPathGuard.requireUnused(directory)
+                        try {
+                            ConfirmedProjectDeletion.empty(files, retained, intent.sourceKey, context)
+                        } catch (failure: Exception) {
+                            if (failure is java.util.concurrent.CancellationException) throw failure
+                            throw java.io.IOException("Could not finish deleting ${directory.path}. ${failure.message.orEmpty()}", failure)
+                        }
+                    }
+                    // After this receipt, even a crash and inode reuse cannot authorize another recursive erase.
+                    save(empty, intent)
+                }
+                checkpoint("before-empty-project-unlink")
+                requireRecord(empty)
+                files.withPinnedRoot { fd ->
+                    val path = File("/proc/self/fd/$fd", retained).toPath()
+                    if (!Files.notExists(path, NOFOLLOW_LINKS)) {
+                        val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                        check(attributes.isDirectory && attributes.fileKey().toString() == empty.sourceKey) {
+                            "The folder awaiting deletion changed"
+                        }
+                        try { Files.delete(path) } catch (failure: java.nio.file.DirectoryNotEmptyException) {
+                            throw java.io.IOException("New files appeared in ${directory.path}. Move them to another folder, then retry deletion.", failure)
+                        }
+                    }
+                }
+                files.forceDirectory()
+            }
+            validateIdentity(empty)
+            requireRecord(empty)
+            val version = checkNotNull(observedRecords[empty])
+            AnchoredWorkspaceFiles(metadata).use { files ->
+                files.withPinnedRoot { fd ->
+                    val path = File("/proc/self/fd/$fd", record.name).toPath()
+                    check(Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey().toString() == version.key)
+                    Files.delete(path)
+                }
+                files.forceDirectory()
+            }
+            pendingDeletions.value -= id
+        }
+    }
+
     /** Pending operations resolve only against their exact catalog before/after revisions. Terminal receipts
      * admit unrelated edits, but never a different source or retained tree. */
     suspend fun recover(store: ProjectStore, readOnly: Boolean = false) {
         val entries = records()
-        if (entries.isEmpty()) return
+        if (entries.isEmpty()) { pendingDeletions.value = emptyMap(); return }
         val intents = entries.map(::read)
         val disk = diskCatalog(store)
+        val pending = mutableMapOf<String, String>()
         for (intent in intents) {
             validateIdentity(intent)
             requireRecord(intent)
             if (intent.id == ownedOperation) continue
-            withRecoveryNamespace(intent, !readOnly && intent.state == State.PREPARED) {
+            val prepared = intent.state == State.PREPARED || intent.state == State.DELETE_PREPARED
+            // Cleanup can be retried independently. Ordinary startup and project selection never erase files.
+            if (intent.state == State.DELETE_PENDING || intent.state == State.DELETE_EMPTY) {
+                pending[intent.projectId] = intent.projectName ?: intent.projectId
+                continue
+            }
+            withRecoveryNamespace(intent, !readOnly && prepared) {
             AnchoredWorkspaceFiles(root).use { files ->
                 val sourceKind = files.kind(intent.source)
                 val retained = quarantine(intent.projectId)
@@ -282,7 +370,8 @@ internal class ProjectWorkspaceRelocation(
                         }
                     }
                     State.COMMITTED -> committed()
-                    State.PREPARED -> when (disk.revision) {
+                    State.DELETE_PENDING, State.DELETE_EMPTY -> error("Pending deletion handled above")
+                    State.PREPARED, State.DELETE_PREPARED -> when (disk.revision) {
                         intent.before -> {
                             if (!original || retainedKind != AnchoredWorkspaceFiles.Kind.ABSENT) {
                                 check(!readOnly && sourceKind == AnchoredWorkspaceFiles.Kind.ABSENT && quarantined) {
@@ -302,9 +391,11 @@ internal class ProjectWorkspaceRelocation(
                         }
                         intent.after -> {
                             committed()
+                            val permanent = intent.state == State.DELETE_PREPARED
+                            if (permanent) pending[intent.projectId] = intent.projectName ?: intent.projectId
                             if (!readOnly) {
                                 files.forceDirectory()
-                                save(intent.copy(state = State.COMMITTED), intent)
+                                save(intent.copy(state = if (permanent) State.DELETE_PENDING else State.COMMITTED), intent)
                             }
                         }
                         else -> error("Catalog changed during workspace relocation; retained evidence needs review")
@@ -312,13 +403,14 @@ internal class ProjectWorkspaceRelocation(
                 }
                 // A prior rename may have become visible before its durability confirmation.
                 // Writable recovery re-confirms terminal namespace and receipt persistence.
-                if (!readOnly && intent.state != State.PREPARED) {
+                if (!readOnly && !prepared) {
                     files.forceDirectory()
                     confirmRecord(intent)
                 }
             }
             }
         }
+        pendingDeletions.value = pending
     }
 
     private fun confirmRecord(intent: Intent) {
@@ -412,7 +504,7 @@ internal class ProjectWorkspaceRelocation(
             Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
         }
         val value = Json.parseToJsonElement(text).jsonObject
-        check(value.keys == FIELDS && value.getValue("version").jsonPrimitive.int == 1)
+        check((value.keys == FIELDS || value.keys == FIELDS + "projectName") && value.getValue("version").jsonPrimitive.int == 1)
         fun s(key: String) = value.getValue(key).jsonPrimitive.also { check(it.isString) }.content
         fun version(key: String): DiskFileVersion = DiskFileVersion(true, value.getValue(key + "Bytes").jsonPrimitive.long,
             s(key + "Hash")).also { check(it.bytes in 1..2_000_000 && it.sha256.matches(Regex("[0-9a-f]{64}"))) }
@@ -420,7 +512,8 @@ internal class ProjectWorkspaceRelocation(
         check(file.name == recordFile(projectId).name || file.name == recordFile(projectId).name + ".stage")
         val source = s("source").also { PathSecurity.safeLeafName(it); check(!it.startsWith(".delete-")) }
         Intent(s("id").also { UUID.fromString(it) }, projectId, source, s("sourceKey"), s("appKey"),
-            s("containerKey"), s("metadataKey"), s("lockKey"), version("before"), version("after"), State.valueOf(s("state"))).also {
+            s("containerKey"), s("metadataKey"), s("lockKey"), version("before"), version("after"), State.valueOf(s("state")),
+            if ("projectName" in value) s("projectName").also { check(it.length <= 120) } else null).also {
             observedRecords[it] = checkNotNull(identity)
         }
     }
@@ -442,6 +535,7 @@ internal class ProjectWorkspaceRelocation(
             put("afterBytes", intent.after.bytes)
             put("afterHash", intent.after.sha256)
             put("state", intent.state.name)
+            intent.projectName?.let { put("projectName", it) }
         }.toString()
         check(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES)
         val target = recordFile(intent.projectId)

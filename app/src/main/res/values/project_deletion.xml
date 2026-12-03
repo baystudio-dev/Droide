@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="project_delete_action">Delete Project…</string>
+    <string name="project_delete_title">Delete “%1$s”?</string>
+    <string name="project_delete_local">This permanently deletes the project folder and everything in it, including local Git history.</string>
+    <string name="project_delete_mirror">This permanently deletes Droide’s local copy, including changes that have not been synced. The original device folder stays on the device.</string>
+    <string name="project_delete_missing">The local folder is already missing. Deleting will remove the remaining project entry.</string>
+    <string name="project_delete_active">This project is open. Switch to Default first, then choose Delete Project again. You can review any unsaved edits when switching.</string>
+    <string name="project_delete_switch">Switch to Default</string>
+    <string name="project_delete_confirm">Delete permanently</string>
+    <string name="project_delete_cancel">Cancel</string>
+    <string name="project_delete_pending">Project file deletion pending</string>
+    <string name="project_delete_retry">Retry</string>
+    <string name="project_delete_failed">Could not delete the project.</string>
+    <string name="project_delete_changed">The project changed. Open Delete Project again to review it.</string>
+</resources>

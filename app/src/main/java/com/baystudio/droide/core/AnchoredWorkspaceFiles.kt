@@ -232,6 +232,12 @@ internal class AnchoredWorkspaceFiles(private val root: File) : Closeable {
         return native("duplicate root") { NativeFilePublication.duplicateDescriptor(descriptor) }.also(::requireDescriptor)
     }
 
+    /** The descriptor remains open for the duration of the callback, including during a rename. */
+    fun <T> withPinnedRoot(block: (Int) -> T): T {
+        val copy = borrow()
+        return try { block(copy) } finally { NativeFilePublication.closeDescriptor(copy) }
+    }
+
     fun openRead(relative: String): OpenedFile {
         val path = relativeBytes(relative)
         val rootCopy = borrow()

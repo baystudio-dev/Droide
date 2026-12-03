@@ -130,6 +130,7 @@ class ProjectManager private constructor(
     // template work happens outside it; only read-modify-save-publish is serialized.
     private val relocation = ProjectWorkspaceRelocation(appFilesDir)
     private val registryMutex = relocation
+    internal val pendingProjectDeletions get() = relocation.pendingProjects
     private val versionedStore: VersionedProjectStore? get() = store as? VersionedProjectStore
     // Owned by this manager under registryMutex, never a store-wide mutable "last read" token.
     private var catalogRevision: DiskFileVersion? = null
@@ -884,10 +885,34 @@ class ProjectManager private constructor(
                 .acknowledgeMembership(token, exactOutcomeIdentity)
         }
 
-    // Removal retains the app-private tree; the external SAF folder is not modified.
+    internal suspend fun reviewProjectDeletion(id: String): ProjectDeletionSelection = withContext(Dispatchers.IO) {
+        registryMutex.withLock(readOnly = true) {
+            val project = _projects.value.single { it.id == id }
+            require(id != "default" && id != _activeId.value) { "Switch to another project before deleting this one" }
+            val container = ProjectWorkspacePolicy.projectsRoot(appFilesDir)
+            val target = ProjectWorkspacePolicy.requireDirectChild(container, File(project.rootPath))
+            AnchoredWorkspaceFiles(container).use { files ->
+                ProjectDeletionSelection(project, files.directoryKey(),
+                    if (files.kind(target.name) == AnchoredWorkspaceFiles.Kind.ABSENT) null else files.directoryKey(target.name))
+            }
+        }
+    }
 
+    internal suspend fun deleteProject(selection: ProjectDeletionSelection) {
+        relocateProject(selection.project.id, selection)
+    }
 
-    suspend fun deleteWorkspace(id: String): WorkspaceRemoval? = withContext(Dispatchers.IO) {
+    internal suspend fun retryProjectDeletion(id: String) = withContext(Dispatchers.IO) {
+        registryMutex.withLock {
+            requireCatalogSessionReady()
+            if (id in pendingProjectDeletions.value) relocation.finishDeletion(id, store)
+        }
+    }
+
+    // Existing callers retain the app-private tree. Only a reviewed Delete Project requests cleanup.
+    suspend fun deleteWorkspace(id: String): WorkspaceRemoval? = relocateProject(id, null)
+
+    private suspend fun relocateProject(id: String, deletion: ProjectDeletionSelection?): WorkspaceRemoval? = withContext(Dispatchers.IO) {
         registryMutex.withLock { recentMutex.withLock recent@ {
         requireCatalogSessionReady()
         require(id != "default") { "Default project cannot be deleted" }
@@ -895,19 +920,33 @@ class ProjectManager private constructor(
         check(store.loadActiveId() == _activeId.value) {
             "The active project changed in another session; reopen before deleting a workspace"
         }
-        val target = _projects.value.firstOrNull { it.id == id } ?: return@recent null
+        val target = _projects.value.firstOrNull { it.id == id }
+        if (target == null) {
+            if (deletion != null && id in pendingProjectDeletions.value) relocation.finishDeletion(id, store)
+            return@recent null
+        }
         val projectsRoot = ProjectWorkspacePolicy.projectsRoot(appFilesDir).apply { mkdirs() }
         // Check live ownership again: an on-disk path may have been replaced since startup.
         // In particular an inactive ID must never delete the active/default project's root.
         ProjectWorkspacePolicy.requireDistinctRoots(projectsRoot, _projects.value)
         val root = ProjectWorkspacePolicy.requireDirectChild(projectsRoot, File(target.rootPath))
+        if (deletion != null) {
+            check(target == deletion.project) { "The project changed. Open Delete Project again." }
+            AnchoredWorkspaceFiles(projectsRoot).use { files ->
+                val key = if (files.kind(root.name) == AnchoredWorkspaceFiles.Kind.ABSENT) null else files.directoryKey(root.name)
+                check(files.directoryKey() == deletion.containerKey && key == deletion.directoryKey) {
+                    "The project folder changed. Open Delete Project again."
+                }
+            }
+        }
         val quarantine = File(projectsRoot, ".delete-${PathSecurity.safeLeafName(id)}")
         require(!Files.exists(quarantine.toPath(), NOFOLLOW_LINKS)) { "A previous delete transaction still needs recovery" }
         val updatedProjects = _projects.value.filterNot { it.id == id }
         val updatedRecent = ProjectHistoryPolicy.remove(_recentIds.value, id)
         // Every new relocation starts from the exact durable catalog and tree identity.
         val intent = if (Files.exists(root.toPath(), NOFOLLOW_LINKS))
-            relocation.prepare(target, _projects.value, updatedProjects, store) else null
+            relocation.prepare(target, _projects.value, updatedProjects, store, deletion) else null
+        if (deletion?.directoryKey != null) check(intent != null) { "The project folder disappeared. Open Delete Project again." }
         var interrupted: Throwable? = null
         try {
             if (intent != null) relocation.move(intent)
@@ -940,7 +979,8 @@ class ProjectManager private constructor(
         } finally { relocation.abandon() }
 
         rethrowCommittedInterruption(interrupted)
-        WorkspaceRemoval(id, quarantine.path.takeIf { intent != null })
+        if (deletion != null && intent != null) relocation.finishDeletion(id, store)
+        WorkspaceRemoval(id, quarantine.path.takeIf { intent != null && deletion == null })
         } }
     }
 

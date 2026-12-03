@@ -116,6 +116,8 @@ The workstation uses Ubuntu Base 24.04.5 ARM64 through PRoot. **Install environm
 
 **Remove Workspace…** removes a project from Droide's list, not its files, and does not free storage. The project can be restored from **Stored projects**. **Clear Recent** and **Remove from Recent** affect navigation history, not project contents.
 
+**Delete Project…** permanently deletes the selected local project folder, including its Git history. For a folder opened from the Android picker, this deletes Droide’s local copy. The original device folder stays in place. Switch away from an active project through the usual editor prompt before confirming deletion. Default is pinned. If cleanup was interrupted, open **Projects** and tap **Retry** beside the pending deletion.
+
 **Find the workbench area**
 Main destinations are **Files**, **Search**, **Source Control**, **Run & Debug**, **Web**, and **Extensions**. Tool panels include **Terminal**, **Output**, **Problems**, and **Build**. Header overflow offers **Open AI / Close AI**, **Command Palette**, and **Settings**. BUILD, DEBUG, and TOOLS appear in overflow on compact screens and in the header on wider screens. The layout adapts to orientation, screen size, and keyboard visibility. Name controls rather than prescribing fixed screen coordinates.
 

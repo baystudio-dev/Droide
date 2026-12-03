@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="project_delete_action">Hapus Proyek…</string>
+    <string name="project_delete_title">Hapus “%1$s”?</string>
+    <string name="project_delete_local">Folder proyek beserta seluruh isinya akan dihapus permanen, termasuk riwayat Git lokal.</string>
+    <string name="project_delete_mirror">Salinan lokal Droide akan dihapus permanen, termasuk perubahan yang belum disinkronkan. Folder asli di perangkat tetap tersimpan.</string>
+    <string name="project_delete_missing">Folder lokal sudah tidak ditemukan. Penghapusan akan membersihkan entri proyek yang tersisa.</string>
+    <string name="project_delete_active">Proyek ini sedang terbuka. Pindah ke Default, lalu pilih Hapus Proyek lagi. Saat berpindah, kamu bisa meninjau perubahan yang belum disimpan.</string>
+    <string name="project_delete_switch">Pindah ke Default</string>
+    <string name="project_delete_confirm">Hapus permanen</string>
+    <string name="project_delete_cancel">Batal</string>
+    <string name="project_delete_pending">Penghapusan berkas proyek belum selesai</string>
+    <string name="project_delete_retry">Coba lagi</string>
+    <string name="project_delete_failed">Proyek gagal dihapus.</string>
+    <string name="project_delete_changed">Proyek telah berubah. Buka Hapus Proyek lagi untuk memeriksanya.</string>
+</resources>

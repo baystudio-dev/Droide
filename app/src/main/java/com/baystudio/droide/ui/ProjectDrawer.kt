@@ -12,9 +12,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.baystudio.droide.R
 import com.baystudio.droide.core.DroideProject
 import com.baystudio.droide.core.GitClonePolicy
 import com.baystudio.droide.core.ProjectManager
@@ -33,6 +36,7 @@ fun ProjectDrawer(
     val recentProjects by manager.recentProjects.collectAsState()
     val otherProjects by manager.otherProjects.collectAsState()
     val storedProjects by manager.storedProjects.collectAsState()
+    val pendingFileDeletions by manager.pendingProjectDeletions.collectAsState()
     val active by manager.activeId.collectAsState()
     val scope = rememberWorkspaceCoroutineScope()
     var showNewProject by remember { mutableStateOf(false) }
@@ -53,6 +57,11 @@ fun ProjectDrawer(
     var restoreError by remember { mutableStateOf<Pair<String, String>?>(null) }
     var projectMenuId by remember { mutableStateOf<String?>(null) }
     var pendingRemoval by remember { mutableStateOf<DroideProject?>(null) }
+    var pendingDeletion by remember(manager) { mutableStateOf<DroideProject?>(null) }
+    fun requestDeletion(project: DroideProject) {
+        projectMenuId = null
+        pendingDeletion = project
+    }
     var removing by remember { mutableStateOf(false) }
     var removalError by remember { mutableStateOf<String?>(null) }
     var removalNotice by remember { mutableStateOf<Pair<String, DroideProject?>?>(null) }
@@ -108,6 +117,7 @@ fun ProjectDrawer(
                         }
                     }} else null,
                     onRestoreRecent = null,
+                    onDeleteProject = if (project.id != "default") ({ requestDeletion(project) }) else null,
                     onRemoveWorkspace = if (project.id != "default" && project.id != active) {{
                         projectMenuId = null
                         removalError = null
@@ -133,6 +143,7 @@ fun ProjectDrawer(
                         onMenuExpandedChange = { projectMenuId = if (it) project.id else null },
                         onOpen = { onSwitch(project.id) },
                         onRemoveRecent = null,
+                        onDeleteProject = { requestDeletion(project) },
                         onRestoreRecent = {
                             projectMenuId = null
                             error = null
@@ -170,20 +181,28 @@ fun ProjectDrawer(
                                 }
                             },
                             trailingContent = {
-                                TextButton(enabled = restoringId == null, onClick = {
-                                    restoringId = project.id
-                                    restoreError = null
-                                    scope.launch {
-                                        runCatching { manager.restoreWorkspace(project.id) }
-                                            .onSuccess { showOtherProjects = true }
-                                            .onFailure { restoreError = project.id to (it.message ?: "Could not restore project") }
-                                        restoringId = null
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(enabled = restoringId == null, onClick = {
+                                        restoringId = project.id
+                                        restoreError = null
+                                        scope.launch {
+                                            runCatching { manager.restoreWorkspace(project.id) }
+                                                .onSuccess { showOtherProjects = true }
+                                                .onFailure { restoreError = project.id to (it.message ?: "Could not restore project") }
+                                            restoringId = null
+                                        }
+                                    }) { Text(if (restoringId == project.id) "Restoring…" else "Restore") }
+                                    IconButton(onClick = { requestDeletion(project) }, enabled = restoringId != project.id) {
+                                        Icon(Icons.Default.DeleteOutline, stringResource(R.string.project_delete_action))
                                     }
-                                }) { Text(if (restoringId == project.id) "Restoring…" else "Restore") }
+                                }
                             },
                         )
                     }
                 }
+            }
+            items(pendingFileDeletions.toList(), key = { "delete-pending:${it.first}" }) { (id, name) ->
+                ProjectDeletionRetry(manager, id, name)
             }
         }
         OutlinedButton(onClick = onPickSaf, modifier = Modifier.fillMaxWidth()) {
@@ -349,6 +368,13 @@ fun ProjectDrawer(
         )
     }
 
+    pendingDeletion?.let { project ->
+        key(manager, project) {
+            ProjectDeletionDialog(manager, project, project.id == active,
+                onSwitch = { pendingDeletion = null; onSwitch("default") }, onClose = { pendingDeletion = null })
+        }
+    }
+
     pendingRemoval?.let { project ->
         AlertDialog(
             onDismissRequest = { if (!removing) pendingRemoval = null },
@@ -430,6 +456,7 @@ private fun ProjectHistoryRow(
     onRemoveRecent: (() -> Unit)?,
     onRestoreRecent: (() -> Unit)?,
     onRemoveWorkspace: (() -> Unit)?,
+    onDeleteProject: (() -> Unit)?,
 ) {
     ListItem(
         headlineContent = { Text(project.name) },
@@ -442,7 +469,7 @@ private fun ProjectHistoryRow(
         trailingContent = {
             Row {
                 if (active) Icon(Icons.Default.Check, contentDescription = "Active project")
-                if (onRemoveRecent != null || onRestoreRecent != null || onRemoveWorkspace != null) {
+                if (onRemoveRecent != null || onRestoreRecent != null || onRemoveWorkspace != null || onDeleteProject != null) {
                     Box {
                         IconButton(onClick = { onMenuExpandedChange(true) }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Project actions")
@@ -466,6 +493,13 @@ private fun ProjectHistoryRow(
                                 DropdownMenuItem(
                                     text = { Text("Remove Workspace…") },
                                     leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, null) },
+                                    onClick = action,
+                                )
+                            }
+                            onDeleteProject?.let { action ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.project_delete_action), color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = action,
                                 )
                             }
