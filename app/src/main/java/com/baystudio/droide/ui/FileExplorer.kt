@@ -620,13 +620,18 @@ private fun WorkspaceFileExplorer(
                 }
                 HorizontalDivider(color = DroideColors.Border)
             }
-            (err ?: state.importNotice ?: mutationNotice)?.let { DismissibleNotice(it, color = DroideColors.Error, ownerKey = state) }
-            state.moveNotice?.let { DismissibleNotice(it, color = DroideColors.Warning, ownerKey = state) }
-            state.refreshNotice?.let { DismissibleNotice(it, ownerKey = state) }
+            if (err != null) DismissibleNotice(err.orEmpty(), color = DroideColors.Error, ownerKey = state)
+            else {
+                WorkspaceNotice("explorer.import", state.importNotice, color = DroideColors.Error)
+                if (state.importNotice == null) mutationNotice?.let { DismissibleNotice(it, color = DroideColors.Error, ownerKey = state) }
+            }
+            WorkspaceNotice("explorer.move", state.moveNotice, color = DroideColors.Warning)
+            WorkspaceNotice("explorer.refresh", state.refreshNotice)
 
             if (!treeMode) {
                 LazyColumn(Modifier.fillMaxSize(), state = searchListState) {
-                    state.searchNotice?.let { notice -> item { DismissibleNotice(notice, ownerKey = state, color = if (notice.startsWith("File search failed")) DroideColors.Error else DroideColors.Muted) } }
+                    state.searchNotice?.let { notice -> item { WorkspaceNotice("explorer.search", notice, owner = state.query,
+                        color = if (notice.startsWith("File search failed")) DroideColors.Error else DroideColors.Muted) } }
                     items(state.searchResults.filterNot(ExplorerFilePolicy::isDroideInternalPath), key = { it }) { path ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = searchResultMinHeight).clickable { openPath(path) }.padding(horizontal = 9.dp, vertical = 5.dp),

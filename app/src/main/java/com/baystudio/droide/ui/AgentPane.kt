@@ -117,6 +117,7 @@ fun AgentPane(
     val displayedQuestion = pendingQuestion.takeUnless { usingExternalAgent }
     val workspaceSync = agentPlugins?.workspaceSyncState?.collectAsState()?.value
     val conversationKey = AgentChatConversationKey(agentBackendId, if (usingExternalAgent) externalState.historyId ?: externalState.sessionId else agent.currentSessionId)
+    val noticeOwner = conversationKey.noticeOwner
     val savedChatPosition = remember(uiState, conversationKey) { uiState.chatPosition(conversationKey) }
     val externalBusy = externalController.busy
     val effectiveBusy = if (usingExternalAgent) externalBusy else busy
@@ -134,7 +135,13 @@ fun AgentPane(
     var model by rememberSaveable { mutableStateOf(ProviderRegistry.byId("pollinations").model) }
     var reasoningEffort by remember { mutableStateOf<ReasoningEffort?>(null) }
     var taskCollapsed by rememberSaveable(conversationKey) { mutableStateOf(false) }
-    var taskHidden by rememberSaveable(conversationKey) { mutableStateOf(false) }
+    val taskDismissals = LocalWorkspaceNoticeDismissals.current ?:
+        rememberSaveable(saver = WorkspaceNoticeDismissals.Saver) { WorkspaceNoticeDismissals() }
+    val taskSlot = remember(noticeOwner) { noticeSlot("agent.tasks", noticeOwner) }
+    val taskHidden = taskDismissals.lastDismissed(taskSlot) != null
+    fun setTaskHidden(hidden: Boolean) {
+        if (hidden) taskDismissals.dismiss(taskSlot, "hidden") else taskDismissals.clear(taskSlot)
+    }
     var customAnswer by rememberSaveable(pendingQuestion?.id) { mutableStateOf("") }
     var sessionTitle by remember(agent.currentSessionId) { mutableStateOf("Agent session") }
     var showModelPicker by remember { mutableStateOf(false) }
@@ -145,10 +152,8 @@ fun AgentPane(
     var showUsageMenu by remember(uiState, conversationKey) { mutableStateOf(false) }
     var showBillingSheet by remember(uiState, conversationKey) { mutableStateOf(false) }
     var agentPreflightJob by uiState.preflightJob
-    val submissionError by uiState.submissionError
     val recoveredExitDrafts by uiState.recoveredExitDrafts
     val exitDraftError by uiState.exitDraftError
-    val exitDraftNotice by uiState.exitDraftNotice
     var showSavedExitDrafts by remember(uiState) { mutableStateOf(false) }
     var sessionTool by remember(uiState, conversationKey) { mutableStateOf<AgentSessionTool?>(null) }
     var showStreamDetails by remember(uiState, conversationKey) { mutableStateOf(savedChatPosition?.showDetails ?: false) }
@@ -183,7 +188,6 @@ fun AgentPane(
     var attachedContexts by uiState.attachments
     val mediaImporting by uiState.mediaImporting
     val mediaPickerPending by uiState.mediaPickerPending
-    val mediaImportError by uiState.mediaImportError
     SideEffect { uiState.bindMediaConversation(agent.workDir, conversationKey) }
 
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -583,7 +587,7 @@ fun AgentPane(
                             }
                             customAnswer = ""
                             taskCollapsed = false
-                            taskHidden = false
+                            if (conversationKey.sessionId == null) setTaskHidden(false)
                         },
                         enabled = !busy && !externalBusy && !preflightBusy && (!usingExternalAgent || selectedPlugin?.available == true),
                     ) { Icon(Icons.Default.Add, "New agent session") }
@@ -591,26 +595,17 @@ fun AgentPane(
                 },
             )
 
-            persistenceError?.takeUnless { usingExternalAgent }?.let {
-                DismissibleNotice(it, color = DroideColors.Error, ownerKey = conversationKey)
-            }
-            submissionError?.let {
-                DismissibleNotice(it, color = DroideColors.Error, ownerKey = conversationKey)
-            }
-            exitDraftError?.let {
-                DismissibleNotice(it, color = DroideColors.Error, ownerKey = conversationKey)
-            }
-            exitDraftNotice?.let {
-                DismissibleNotice(it, ownerKey = conversationKey)
-            }
+            if (!usingExternalAgent) WorkspaceNotice("agent.persistence", persistenceError,
+                color = DroideColors.Error, owner = noticeOwner)
+            PendingNotice(uiState.submissionError, color = DroideColors.Error)
+            WorkspaceNotice("agent.draft-error", exitDraftError, color = DroideColors.Error, owner = noticeOwner)
+            PendingNotice(uiState.exitDraftNotice)
             if (usingExternalAgent && workspaceSync != null && agentPlugins != null && selectedExternalSpec != null) {
                 retainedRecovery?.let { AgentRetainedRecoveryDialog(it) }
             }
-            if (usingExternalAgent) externalState.connectionError?.let {
-                DismissibleNotice(it.take(2_000), color = DroideColors.Error, ownerKey = conversationKey)
-            }
-            if (usingExternalAgent) externalState.persistenceError?.let {
-                DismissibleNotice(it, color = DroideColors.Error, ownerKey = conversationKey)
+            if (usingExternalAgent) {
+                ExternalAgentConnectionNotice(externalState.connectionError)
+                WorkspaceNotice("agent.cli-persistence", externalState.persistenceError, color = DroideColors.Error, owner = noticeOwner)
             }
             if (usingExternalAgent && hasUnsavedEditorText()) {
                 Text("CLI uses its saved working copy. Save editor changes to include them.",
@@ -753,7 +748,7 @@ fun AgentPane(
 
             AgentTaskDock(displayedTodos, taskDockMaxHeight, denseComposer,
                 taskCollapsed, taskHidden, displayedQuestion != null || pendingApproval != null || landscapeImeTyping,
-                onCollapsedChange = { taskCollapsed = it }, onHiddenChange = { taskHidden = it })
+                onCollapsedChange = { taskCollapsed = it }, onHiddenChange = ::setTaskHidden)
 
             displayedQuestion?.let { question ->
                 InteractionDock(title = question.header.ifBlank { "Question" }, maxHeight = interactionDockMaxHeight) {
@@ -791,7 +786,7 @@ fun AgentPane(
                     shape = MaterialTheme.shapes.small,
                 ) {
                     Column(Modifier.padding(composerInnerPadding)) {
-                        AgentDraftMediaRow(attachedContexts, mediaImporting, mediaImportError, agent.workDir, uiState::removeMediaAttachment, uiState::cancelMediaImport)
+                        AgentDraftMediaRow(attachedContexts, mediaImporting, uiState.mediaImportError, agent.workDir, uiState::removeMediaAttachment, uiState::cancelMediaImport)
                         val attachControl: @Composable () -> Unit = {
                             AgentAttachmentMenu(
                                 enabled = !mediaImporting && !mediaPickerPending && !preflightBusy && attachedContexts.size < 4,

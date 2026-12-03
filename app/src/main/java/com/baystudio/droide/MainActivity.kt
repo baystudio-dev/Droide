@@ -42,6 +42,7 @@ import com.baystudio.droide.core.EditorRecoveryBridge
 import com.baystudio.droide.core.SafMirrorPhase
 import com.baystudio.droide.core.SafMirrorProgress
 import com.baystudio.droide.core.runSuspendCatching
+import com.baystudio.droide.ui.WorkspaceNoticeHost
 import com.baystudio.droide.ui.IdeScreen
 import com.baystudio.droide.ui.DroideTheme
 import com.baystudio.droide.ui.DroideWindowInsetsHost
@@ -317,6 +318,7 @@ class MainActivity : ComponentActivity() {
                         // Rotation retains the process decision.
                         key(rt.project.id, rt.files.root.canonicalPath, workspaceModel.startupRecovery.deferEditorReopen,
                             workspaceModel.startupRecovery.recoveryGeneration) {
+                            WorkspaceNoticeHost(rt.project.id) {
                             CompositionLocalProvider(com.baystudio.droide.ui.LocalExitUiWorkOwner provides appOwner.uiWorkOwner) {
                             IdeScreen(
                                 files = rt.files,
@@ -367,6 +369,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onPermissionRuleChange = { action, effect -> workspaceModel.coordinator.updateActivePermissionSetting(rt.project.id, action, effect) },
                             )
+                            }
                             }
                         }
                             }

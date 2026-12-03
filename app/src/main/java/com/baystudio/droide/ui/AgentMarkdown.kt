@@ -136,7 +136,7 @@ internal fun AgentStreamingMarkdownContent(
                 }
             }
         }
-        if (preview.shortened || bodyLimited || textLimited) AgentMarkdownPreviewNotice(bodyStyle?.color ?: DroideColors.Muted)
+        if (preview.shortened || bodyLimited || textLimited) AgentMarkdownPreviewNotice(bodyStyle?.color ?: DroideColors.Muted, streamId)
         if (showActions && markdown.isNotBlank()) AgentMessageActions(markdown, linkError)
         else linkError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = markdown) }
     }
@@ -153,8 +153,12 @@ internal fun AgentMarkdownBodyBounds(onClipped: (Boolean) -> Unit, content: @Com
 }
 
 @Composable
-internal fun AgentMarkdownPreviewNotice(color: Color = DroideColors.Muted) {
-    DismissibleNotice("Response preview shortened. Select response text to inspect the available text; Copy response is available within clipboard limits.", color = color)
+internal fun AgentMarkdownPreviewNotice(color: Color = DroideColors.Muted, messageId: String = "") {
+    // Older messages have no persisted presentation ID. Their keyed transcript item
+    // still distinguishes two identical preview hints without hashing the Markdown.
+    val item = messageId.ifEmpty { currentCompositeKeyHash.toString() }
+    WorkspaceNotice("agent.response-preview", "Response preview shortened. Select response text to inspect the available text; Copy response is available within clipboard limits.",
+        owner = "${LocalAgentNoticeOwner.current}/$item", color = color)
 }
 
 @Composable

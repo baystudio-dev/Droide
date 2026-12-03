@@ -11,6 +11,7 @@ import com.baystudio.droide.core.DeclarativeExtensionRuntime
 import com.baystudio.droide.core.ExecutionScope
 import com.baystudio.droide.core.ExtensionMarketplaceManager
 import com.baystudio.droide.core.MarketplaceExtensionSummary
+import com.baystudio.droide.core.MarketplaceSnapshot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
 import androidx.compose.foundation.background
@@ -126,6 +127,16 @@ internal fun ExtensionCatalogRefreshEffects(
 
 }
 
+@Composable
+internal fun ExtensionMarketplaceNotice(snapshot: MarketplaceSnapshot, query: String) {
+    val owner = query.lowercase()
+    WorkspaceNotice("extensions.searching", snapshot.message.takeIf { snapshot.loading },
+        owner = owner, color = if (snapshot.offlineCache) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
+    // A new loading frame alone does not resolve a previously reported offline result.
+    if (!snapshot.loading) WorkspaceNotice("extensions.search", snapshot.message.takeIf { snapshot.offlineCache },
+        owner = owner, color = MaterialTheme.colorScheme.tertiary)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExtensionsPane(
@@ -156,6 +167,8 @@ fun ExtensionsPane(
     val marketplaceSnapshot by manager.marketplace.snapshot.collectAsState()
     val bridgeState by deviceBridge.state.collectAsState()
     val scope = rememberWorkspaceCoroutineScope()
+    val dismissals = LocalWorkspaceNoticeDismissals.current
+    val refreshSlot = remember(activeFile) { noticeSlot("extensions.refresh", activeFile) }
     var query by rememberSaveable(manager.workspaceId) { mutableStateOf("") }
     var category by rememberSaveable(manager.workspaceId) { mutableStateOf<ExtensionCategory?>(null) }
     var group by rememberSaveable(manager.workspaceId) { mutableStateOf<ExtensionBrowseGroup?>(null) }
@@ -167,7 +180,8 @@ fun ExtensionsPane(
     var openedFromInstalled by rememberSaveable(manager.workspaceId) { mutableStateOf(false) }
     var marketplaceSelection by rememberSaveable(manager.workspaceId) { mutableStateOf<String?>(null) }
     val selectedMarketplace = remember(marketplaceSelection) { marketplaceSelection?.let { Json.decodeFromString<MarketplaceExtensionSummary>(it) } }
-    var refreshMessage by remember(manager) { mutableStateOf<String?>(null) }
+    var refreshMessage by remember(manager, activeFile) { mutableStateOf<String?>(null) }
+    val manualRefreshError = remember(manager) { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     val home = group == null && !allCatalog && !installedOnly && query.isBlank()
     val listState = key(group, allCatalog, installedOnly, category, query.trim()) { rememberLazyListState() }
@@ -199,7 +213,12 @@ fun ExtensionsPane(
     val selected = selectedIdentity?.let { id -> snapshot.items.firstOrNull(id::matches) }
     ExtensionCatalogRefreshEffects(
         manager, activeFile, bridgeState.connected, installerState,
-        refresh = { manager.refresh(it); Unit }, environmentRevision = environmentRevision,
+        refresh = {
+            manager.refresh(it)
+            currentCoroutineContext().ensureActive()
+            refreshMessage = null
+            dismissals?.clear(refreshSlot)
+        }, environmentRevision = environmentRevision,
         onFailure = { refreshMessage = it },
     )
     val remoteQuery = query.trim()
@@ -209,10 +228,14 @@ fun ExtensionsPane(
         if (searchRemote) { delay(350); manager.marketplace.search(remoteQuery) }
     }
     val refresh: () -> Unit = {
+        manualRefreshError.value = null
+        dismissals?.clear(refreshSlot)
+        dismissals?.clear(noticeSlot("extensions.searching", remoteQuery.lowercase()))
+        dismissals?.clear(noticeSlot("extensions.search", remoteQuery.lowercase()))
         scope.launch {
             runSuspendCatching { manager.refreshUserEnvironment(activeFile) }
                 .onSuccess { refreshMessage = null; if (searchRemote) manager.marketplace.search(remoteQuery) }
-                .onFailure { refreshMessage = it.message ?: "Extensions refresh failed" }
+                .onFailure { manualRefreshError.value = it.message ?: "Extensions refresh failed" }
         }
     }
     val detail = selected != null || selectedMarketplace != null
@@ -229,12 +252,14 @@ fun ExtensionsPane(
             if (installerState.log.isNotBlank()) Text(installerState.log.takeLast(800),
                 Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 2)
         }
-        val notice = refreshMessage ?: marketplaceSnapshot.message.takeIf {
-            !detail && searchRemote && marketplaceSnapshot.query.equals(remoteQuery, ignoreCase = true) &&
-                (marketplaceSnapshot.loading || marketplaceSnapshot.offlineCache)
+        if (manualRefreshError.value != null) {
+            PendingNotice(manualRefreshError, color = MaterialTheme.colorScheme.primary)
+        } else if (refreshMessage != null) {
+            WorkspaceNotice("extensions.refresh", refreshMessage, owner = activeFile,
+                color = MaterialTheme.colorScheme.primary)
+        } else if (!detail && searchRemote && marketplaceSnapshot.query.equals(remoteQuery, ignoreCase = true)) {
+            ExtensionMarketplaceNotice(marketplaceSnapshot, remoteQuery)
         }
-        if (!notice.isNullOrBlank()) DismissibleNotice(notice, ownerKey = manager,
-            color = if (marketplaceSnapshot.offlineCache) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
         when {
             selectedMarketplace != null -> MarketplaceExtensionDetail(selectedMarketplace, manager, openedFromInstalled)
             selected != null -> ExtensionDetail(
@@ -407,6 +432,7 @@ private fun MarketplaceExtensionDetail(
     var inspection by remember(summary.id) { mutableStateOf<com.baystudio.droide.core.MarketplaceInspection?>(null) }
     var loading by remember(summary.id) { mutableStateOf(true) }
     var message by remember(summary.id) { mutableStateOf<String?>(null) }
+    var inspectionError by remember(summary.id) { mutableStateOf<String?>(null) }
     var confirmInstall by remember(summary.id) { mutableStateOf(false) }
     var confirmUninstall by remember(summary.id) { mutableStateOf(false) }
 
@@ -427,8 +453,8 @@ private fun MarketplaceExtensionDetail(
         }
         loading = true
         runSuspendCatching { manager.marketplace.inspect(summary.id) }
-            .onSuccess { inspection = it }
-            .onFailure { message = it.message ?: "Could not inspect marketplace extension" }
+            .onSuccess { inspection = it; inspectionError = null }
+            .onFailure { inspectionError = it.message ?: "Could not inspect marketplace extension" }
         loading = false
     }
     val current = inspection
@@ -460,7 +486,9 @@ private fun MarketplaceExtensionDetail(
 
         installedVersion?.let { DetailLine(stringResource(R.string.ext_installed), it) }
         if (fromInstalled && owned == false && installedVersion != null) Text(stringResource(R.string.ext_external_editor))
-        message?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.primary) }
+        if (message != null) DismissibleNotice(message.orEmpty(), color = MaterialTheme.colorScheme.primary)
+        else if (!loading && (!fromInstalled || owned == true)) WorkspaceNotice("extensions.inspection",
+            inspectionError, owner = summary.id, color = MaterialTheme.colorScheme.primary)
         current?.let { inspected ->
             val detail = inspected.detail
             Text(detail.description, style = MaterialTheme.typography.bodyMedium)

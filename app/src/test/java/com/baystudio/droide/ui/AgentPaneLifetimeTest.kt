@@ -56,14 +56,46 @@ class AgentPaneLifetimeTest {
     @After fun cleanup() { agent.shutdown(); ui.close(); host.close(); PathSecurity.deleteTreeNoFollow(root) }
 
     private fun mount(agentPlugins: WorkspaceAgentPluginHost? = null) {
-        compose.setContent { DroideTheme { Box(Modifier.width(paneWidth).height(paneHeight)) {
+        compose.setContent { WorkspaceNoticeHost(root.path) { DroideTheme { Box(Modifier.width(paneWidth).height(paneHeight)) {
             if (visible) AgentPane(agent, ui, host.coordinator.providerConnections, host.coordinator.localLlamaAgentModels,
                 agentPlugins = agentPlugins, onClose = { visible = false })
             else Text("Editor remains available")
-        } } }
+        } } } }
     }
 
     private fun closePanel() = compose.onNode(hasContentDescription("Close ", substring = true) and hasClickAction()).performClick()
+
+    @Test fun closedDraftAndSubmissionBannersStayClosedAfterReopeningTheChat() {
+        val failure = "Cannot save a draft"
+        val prompt = "Prompt was too long"
+        ui.exitDraftError.value = failure
+        mount()
+        compose.onNodeWithText(failure).assertExists()
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.runOnIdle { ui.submissionError.value = prompt }
+        compose.onNodeWithText(prompt).assertExists()
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        closePanel()
+        compose.onNodeWithText("Editor remains available").assertExists()
+        compose.runOnIdle { visible = true }
+        compose.onNodeWithText(failure).assertDoesNotExist()
+        compose.onNodeWithText(prompt).assertDoesNotExist()
+        assertEquals(failure, ui.exitDraftError.value)
+        compose.runOnIdle { ui.submissionError.value = prompt }
+        compose.onNodeWithText(prompt).assertExists()
+    }
+
+    @Test fun closedTasksStayCompactAndCanBeReopened() {
+        agent.todos.set(listOf(Todo("Inspect file", "pending", "medium")), agent.currentSessionId)
+        mount()
+        compose.onNodeWithContentDescription("Close tasks").performClick()
+        compose.runOnIdle { visible = false }
+        compose.onNodeWithText("Editor remains available").assertExists()
+        compose.runOnIdle { visible = true }
+        compose.onNodeWithText("Inspect file").assertDoesNotExist()
+        compose.onNodeWithText("Tasks").performClick()
+        compose.onNodeWithText("Inspect file").assertExists()
+    }
 
     private fun assertSinglePrimary(description: String) {
         compose.onAllNodes(

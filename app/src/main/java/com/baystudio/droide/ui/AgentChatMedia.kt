@@ -173,12 +173,12 @@ internal fun importPickedAgentMedia(
 internal fun AgentDraftMediaRow(
     attachments: List<AgentAttachedContext>,
     importing: Boolean,
-    error: String?,
+    error: MutableState<String?>?,
     workDir: File,
     onRemove: (Int) -> Unit,
     onCancelImport: () -> Unit = {},
 ) {
-    if (attachments.isEmpty() && !importing && error == null) return
+    if (attachments.isEmpty() && !importing && error?.value == null) return
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         if (attachments.isNotEmpty()) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -204,7 +204,7 @@ internal fun AgentDraftMediaRow(
             Text("Attaching file…", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             IconButton(onClick = onCancelImport, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Close, "Cancel attachment import", Modifier.size(18.dp), tint = DroideColors.Muted) }
         }
-        error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { PendingNotice(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 

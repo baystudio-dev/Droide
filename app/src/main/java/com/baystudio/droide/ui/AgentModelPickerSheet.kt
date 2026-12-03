@@ -68,6 +68,7 @@ fun AgentModelPickerMenu(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var retryNonce by remember { mutableIntStateOf(0) }
+    val dismissals = LocalWorkspaceNoticeDismissals.current
     var localJob by remember { mutableStateOf<Job?>(null) }
 
     val allProviders = remember(catalogRevision, userRevision) { ProviderRegistry.all.filterNot { it.id == LocalLlamaServerPolicy.PROVIDER_ID } }
@@ -121,6 +122,7 @@ fun AgentModelPickerMenu(
         val result = connectionBackend.revalidate(selectedProvider.id)
         loading = false
         result.onSuccess {
+            dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, selectedProvider.id))
             val live = it.models.map(String::trim).filter(String::isNotEmpty).distinct().sorted()
             modelCache[selectedProvider.id] = live
             models = live
@@ -299,11 +301,14 @@ fun AgentModelPickerMenu(
             )
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 7.dp))
             error?.let { message ->
-                DismissibleNotice(message, color = DroideColors.Warning, ownerKey = selectedProvider.id, actions = {
+                WorkspaceNotice(PROVIDER_MODELS_NOTICE, message, color = DroideColors.Warning, owner = selectedProvider.id, actions = {
                     if (connectedProviders[selectedProvider.id] != true) {
                         TextButton(onClick = { onConnectProvider(selectedProvider.id) }) { Text("Connect") }
                     } else {
-                        TextButton(onClick = { retryNonce++ }) { Text("Retry") }
+                        TextButton(onClick = {
+                            dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, selectedProvider.id))
+                            retryNonce++
+                        }) { Text("Retry") }
                     }
                 })
             }
@@ -379,6 +384,7 @@ fun AgentModelPickerSheet(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var retryNonce by remember { mutableIntStateOf(0) }
+    val dismissals = LocalWorkspaceNoticeDismissals.current
 
     val allProviders = remember(catalogRevision, userRevision) { ProviderRegistry.all }
     val connectedProviders = remember(catalogRevision, backendRevision, userRevision) {
@@ -417,6 +423,7 @@ fun AgentModelPickerSheet(
         val result = connectionBackend.revalidate(selectedProvider.id)
         loading = false
         result.onSuccess {
+            dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, selectedProvider.id))
             val live = it.models.map(String::trim).filter(String::isNotEmpty).distinct().sorted()
             modelCache[selectedProvider.id] = live
             models = live
@@ -481,11 +488,14 @@ fun AgentModelPickerSheet(
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { message ->
             Surface(color = DroideColors.Warning.copy(alpha = .08f), shape = MaterialTheme.shapes.small) {
-                DismissibleNotice(message, color = DroideColors.Warning, ownerKey = selectedProvider.id, actions = {
+                WorkspaceNotice(PROVIDER_MODELS_NOTICE, message, color = DroideColors.Warning, owner = selectedProvider.id, actions = {
                     if (connectedProviders[selectedProvider.id] != true) {
                         TextButton(onClick = { onConnectProvider(selectedProvider.id) }) { Text("Connect") }
                     } else {
-                        TextButton(onClick = { retryNonce++ }) { Text("Retry") }
+                        TextButton(onClick = {
+                            dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, selectedProvider.id))
+                            retryNonce++
+                        }) { Text("Retry") }
                     }
                 })
             }

@@ -40,10 +40,17 @@ class WorkspaceNoticeDismissalTest {
     @Test fun browserNoticeCanCloseWithoutClosingBrowserAndNewDialogIsVisible() {
         var opened = 0
         var dialog by mutableStateOf(false)
-        compose.setContent { DroideTheme { BrowserRetentionNotice(true, dialog) { opened++ } } }
+        var visible by mutableStateOf(true)
+        compose.setContent { WorkspaceNoticeHost(root.path) { DroideTheme {
+            if (visible) BrowserRetentionNotice(true, dialog) { opened++ }
+        } } }
         compose.onNodeWithContentDescription("Dismiss message").performClick()
         compose.onNodeWithText("Browser kept active · uses RAM").assertDoesNotExist()
         assertEquals(0, opened)
+        compose.runOnIdle { visible = false }
+        compose.waitForIdle()
+        compose.runOnIdle { visible = true }
+        compose.onNodeWithText("Browser kept active · uses RAM").assertDoesNotExist()
         compose.onNodeWithText("View browser").performClick()
         assertEquals(1, opened)
         compose.runOnIdle { dialog = true }
@@ -54,11 +61,16 @@ class WorkspaceNoticeDismissalTest {
         val file = root.resolve("work.txt").apply { writeText("work to preserve") }
         val files = FileRepository(root)
         val state = ExplorerWorkspaceState().apply { importNotice = "Import needs review; original files retained" }
-        compose.setContent { DroideTheme { Box(Modifier.size(420.dp, 800.dp)) {
-            compose.TestFileExplorer(files, state, onOpen = {})
-        } } }
+        var visible by mutableStateOf(true)
+        compose.setContent { WorkspaceNoticeHost(root.path) { DroideTheme { Box(Modifier.size(420.dp, 800.dp)) {
+            if (visible) compose.TestFileExplorer(files, state, onOpen = {})
+        } } } }
         compose.waitUntil(5_000) { state.children[""]?.isNotEmpty() == true }
         compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.onNodeWithText("Import needs review; original files retained").assertDoesNotExist()
+        compose.runOnIdle { visible = false }
+        compose.waitForIdle()
+        compose.runOnIdle { visible = true }
         compose.onNodeWithText("Import needs review; original files retained").assertDoesNotExist()
         assertEquals("Import needs review; original files retained", state.importNotice)
         assertEquals("work to preserve", file.readText())

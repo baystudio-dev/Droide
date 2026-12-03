@@ -3,8 +3,10 @@ package com.baystudio.droide.ui
 import android.app.Application
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.baystudio.droide.core.ManagedExtensionInstaller
+import com.baystudio.droide.core.MarketplaceSnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -21,6 +23,30 @@ class ExtensionCatalogRefreshEffectsTest {
     @get:Rule val compose = createComposeRule()
     private val owner = Any()
     private val ready = ManagedExtensionInstaller.State(phase = ManagedExtensionInstaller.Phase.READY)
+
+    @Test fun closedOfflineNoticeSurvivesReentryAndLoadingButRearmsAfterSuccess() {
+        val offline = MarketplaceSnapshot(query = "kotlin", offlineCache = true, message = "Open VSX unavailable")
+        var snapshot by mutableStateOf(offline)
+        var tab by mutableStateOf(true)
+        compose.setContent { WorkspaceNoticeHost("project") {
+            if (tab) ExtensionMarketplaceNotice(snapshot, snapshot.query)
+        } }
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.runOnIdle { tab = false }
+        compose.waitForIdle()
+        compose.runOnIdle { snapshot = offline.copy(loading = true, message = "Searching Open VSX…"); tab = true }
+        compose.onNodeWithText("Searching Open VSX…").assertExists()
+        compose.runOnIdle { snapshot = offline }
+        compose.onNodeWithText(offline.message).assertDoesNotExist()
+        compose.runOnIdle { snapshot = offline.copy(query = "java") }
+        compose.onNodeWithText(offline.message).assertExists()
+        compose.runOnIdle { snapshot = offline.copy(query = "KOTLIN") }
+        compose.onNodeWithText(offline.message).assertDoesNotExist()
+        compose.runOnIdle { snapshot = offline.copy(offlineCache = false, message = "Results") }
+        compose.waitForIdle()
+        compose.runOnIdle { snapshot = offline }
+        compose.onNodeWithText(offline.message).assertExists()
+    }
 
     @Test fun terminalEpochRefreshesVisibleCatalogButNeverHiddenPane() {
         var visible by mutableStateOf(true)

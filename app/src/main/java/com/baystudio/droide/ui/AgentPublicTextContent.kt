@@ -45,6 +45,9 @@ private class AgentPublicTextDisclosureState {
     fun savedKeys(): List<String> = order.toList()
 }
 
+internal val LocalAgentNoticeOwner = staticCompositionLocalOf { "" }
+internal val AgentChatConversationKey.noticeOwner: String get() = "$backendId/${sessionId.orEmpty()}"
+
 private val LocalAgentPublicTextDisclosure = staticCompositionLocalOf<AgentPublicTextDisclosureState?> { null }
 private val AgentPublicTextDisclosureSaver = listSaver<AgentPublicTextDisclosureState, String>(
     save = { it.savedKeys() },
@@ -57,7 +60,8 @@ private val AgentPublicTextDisclosureSaver = listSaver<AgentPublicTextDisclosure
 @Composable
 internal fun AgentPublicTextInteractionHost(conversationKey: Any?, content: @Composable () -> Unit) {
     val disclosure = rememberSaveable(conversationKey, saver = AgentPublicTextDisclosureSaver) { AgentPublicTextDisclosureState() }
-    CompositionLocalProvider(LocalAgentPublicTextDisclosure provides disclosure) {
+    CompositionLocalProvider(LocalAgentPublicTextDisclosure provides disclosure,
+        LocalAgentNoticeOwner provides (conversationKey as? AgentChatConversationKey)?.noticeOwner.orEmpty()) {
         AgentMessageInteractionHost(conversationKey, content)
     }
 }
@@ -116,7 +120,7 @@ internal fun AgentPublicTextContent(
                 }
             }
         }
-        if (preview.shortened || bodyLimited) AgentMarkdownPreviewNotice(DroideColors.Text)
+        if (preview.shortened || bodyLimited) AgentMarkdownPreviewNotice(DroideColors.Text, presentationId.ifBlank { streamId.orEmpty() })
         if (showActions) AgentMessageActions(markdown)
     }
 }

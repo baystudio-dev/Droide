@@ -26,7 +26,7 @@ internal fun ExternalAgentModelMenu(
         Text("${spec.displayName} models", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             style = MaterialTheme.typography.titleSmall)
         state.connectionError?.let {
-            DismissibleNotice(it.take(2_000), color = DroideColors.Error, ownerKey = spec.id)
+            ExternalAgentConnectionNotice(it)
             Text("If sign-in is required, run this in the same Linux terminal, then refresh:",
                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
             Text(externalAgentLoginHint(spec.id), Modifier.padding(horizontal = 12.dp, vertical = 4.dp),

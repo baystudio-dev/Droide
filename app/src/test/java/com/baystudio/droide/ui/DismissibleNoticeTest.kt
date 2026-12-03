@@ -1,6 +1,8 @@
 package com.baystudio.droide.ui
 
 import android.app.Application
+import androidx.compose.ui.platform.LocalContext
+import com.baystudio.droide.core.ProviderConnectionBackend
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,6 +51,89 @@ class DismissibleNoticeTest {
         assertEquals(0, retries)
         compose.onNodeWithText("Retry").performClick()
         assertEquals(1, retries)
+    }
+
+    @Test fun closedNoticeSurvivesLeavingThePageAndRestoringWhileAway() {
+        val restore = StateRestorationTester(compose)
+        var project by mutableStateOf("one")
+        var page by mutableStateOf("agent")
+        var owner by mutableStateOf("first-session")
+        var message by mutableStateOf<String?>("Request failed")
+        var retries = 0
+        restore.setContent { WorkspaceNoticeHost(project) { Column {
+            when (page) {
+                "agent" -> WorkspaceNotice("agent.connection", message, owner = owner,
+                    actions = { TextButton(onClick = { retries++ }) { Text("Retry") } })
+                "extensions" -> WorkspaceNotice("extensions.refresh", "Request failed")
+            }
+        } } }
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.runOnIdle { page = "extensions" }
+        compose.onNodeWithText("Request failed").assertExists()
+        restore.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { page = "agent" }
+        compose.onNodeWithText("Request failed").assertDoesNotExist()
+        compose.onNodeWithText("Retry").performClick()
+        assertEquals(1, retries)
+        compose.runOnIdle { owner = "another-session" }
+        compose.onNodeWithText("Request failed").assertExists()
+        compose.runOnIdle { owner = "first-session" }
+        compose.onNodeWithText("Request failed").assertDoesNotExist()
+        compose.runOnIdle { message = "New failure" }
+        compose.onNodeWithText("New failure").assertExists()
+        compose.runOnIdle { message = "Request failed" }
+        compose.onNodeWithText("Request failed").assertExists()
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.runOnIdle { message = null }
+        compose.waitForIdle()
+        compose.runOnIdle { message = "Request failed" }
+        compose.onNodeWithText("Request failed").assertExists()
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.runOnIdle { project = "two" }
+        compose.onNodeWithText("Request failed").assertExists()
+    }
+
+    @Test fun closingModelPickerNoticeKeepsConnectAvailableOnReturn() {
+        var visible by mutableStateOf(true)
+        var connects = 0
+        compose.setContent { WorkspaceNoticeHost("project") {
+            val context = LocalContext.current
+            val backend = remember { ProviderConnectionBackend(context) }
+            if (visible) ModelPickerSheet("openai", backend, {}, { connects++ }, {})
+        } }
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.runOnIdle { visible = false }
+        compose.waitForIdle()
+        compose.runOnIdle { visible = true }
+        compose.onNodeWithContentDescription("Dismiss message").assertDoesNotExist()
+        compose.onNodeWithText("Connect", ignoreCase = true).performClick()
+        assertEquals(1, connects)
+    }
+
+    @Test fun matchingChatHintsBelongToTheirMessageAndFullConnectionError() {
+        var item by mutableStateOf("response-1")
+        var inMenu by mutableStateOf(false)
+        val prefix = "x".repeat(2_000)
+        var error by mutableStateOf(prefix + " first")
+        compose.setContent { WorkspaceNoticeHost("project") {
+            AgentPublicTextInteractionHost(AgentChatConversationKey("codex", "session")) {
+                if (inMenu) ExternalAgentConnectionNotice(error)
+                else Column {
+                    AgentMarkdownPreviewNotice(DroideColors.Muted, item)
+                    ExternalAgentConnectionNotice(error)
+                }
+            }
+        } }
+        compose.onAllNodesWithContentDescription("Dismiss message")[0].performClick()
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.runOnIdle { inMenu = true }
+        compose.onNodeWithText(prefix).assertDoesNotExist()
+        compose.runOnIdle { error = prefix + " second" }
+        compose.onNodeWithText(prefix).assertExists()
+        compose.runOnIdle { inMenu = false }
+        compose.onNodeWithText("Response preview shortened.", substring = true).assertDoesNotExist()
+        compose.runOnIdle { item = "response-2" }
+        compose.onNodeWithText("Response preview shortened.", substring = true).assertExists()
     }
 
     @Test fun snackbarDismissIsNotTheConnectActionAndNextMessageCanAppear() {

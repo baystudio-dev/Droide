@@ -20,6 +20,8 @@ import com.baystudio.droide.core.ModelsDevCatalog
 import com.baystudio.droide.core.ProviderConnectionBackend
 import com.baystudio.droide.core.ProviderRegistry
 
+internal const val PROVIDER_MODELS_NOTICE = "provider.models"
+
  
 @Composable
 fun ModelPickerSheet(
@@ -39,6 +41,7 @@ fun ModelPickerSheet(
     var loading by remember(providerId) { mutableStateOf(true) }
     var error by remember(providerId) { mutableStateOf<String?>(null) }
     var retryNonce by remember(providerId) { mutableIntStateOf(0) }
+    val dismissals = LocalWorkspaceNoticeDismissals.current
     val snapshot = remember(providerId, backendRevision) { connectionBackend.snapshot(providerId) }
     val connected = provider != null && snapshot.status == ProviderConnectionBackend.Status.CONNECTED
 
@@ -60,6 +63,7 @@ fun ModelPickerSheet(
         val result = connectionBackend.revalidate(providerId)
         loading = false
         result.onSuccess {
+            dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, providerId))
             models = it.models.map(String::trim).filter(String::isNotEmpty).distinct().sorted()
         }.onFailure {
             error = it.message ?: "Could not load models."
@@ -103,9 +107,12 @@ fun ModelPickerSheet(
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { message ->
             Surface(color = DroideColors.Warning.copy(alpha = .08f), shape = MaterialTheme.shapes.small) {
-                DismissibleNotice(message, color = DroideColors.Warning, ownerKey = providerId, actions = {
+                WorkspaceNotice(PROVIDER_MODELS_NOTICE, message, color = DroideColors.Warning, owner = providerId, actions = {
                     if (provider != null && !connected) TextButton(onClick = onConnectProvider) { Text("Connect") }
-                    else if (provider != null) TextButton(onClick = { retryNonce++ }) { Text("Retry") }
+                    else if (provider != null) TextButton(onClick = {
+                        dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, providerId))
+                        retryNonce++
+                    }) { Text("Retry") }
                 })
             }
         }

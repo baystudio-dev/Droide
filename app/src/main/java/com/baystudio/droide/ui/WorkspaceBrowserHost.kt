@@ -193,7 +193,7 @@ internal fun BoxScope.WorkspaceBrowserTabHosts(
 @Composable
 internal fun BrowserRetentionNotice(attached: Boolean, dialogPending: Boolean, onOpenBrowser: () -> Unit) {
     Surface(color = DroideColors.Surface) {
-        DismissibleNotice(when {
+        WorkspaceNotice("browser.retention", when {
             dialogPending -> "Browser needs a response"
             attached -> "Browser kept active · uses RAM"
             else -> "Keep active is on · browser not loaded"
