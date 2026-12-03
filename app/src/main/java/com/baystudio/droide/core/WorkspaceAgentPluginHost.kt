@@ -46,6 +46,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+private const val PUBLICATION_PROGRESS_INTERVAL_NANOS = 100_000_000L
  
 enum class WorkspaceAgentTransport { ACP_V1 }
 
@@ -279,7 +280,8 @@ class WorkspaceAgentPluginHost internal constructor(
     }
 
     private fun syncPhase(phase: WorkspaceAgentSyncPhase, mapper: WorkspacePathMapper? = null,
-                          pending: List<String>? = null, notice: String? = null) {
+                          pending: List<String>? = null, notice: String? = null,
+                          publication: WorkspacePublicationProgress? = null) {
         val local = processHost as? LocalAgentWorkspaceProcessHost
         val previous = syncState.value
         val copy = local?.activeCopy ?: 0
@@ -288,7 +290,7 @@ class WorkspaceAgentPluginHost internal constructor(
             mapper?.remoteRoot ?: local?.takeIf { copy > 0 }?.selectedWorkingPath ?: previous.executionRoot,
             paths?.take(128) ?: previous.pendingPaths, paths?.size ?: previous.pendingCount,
             listOfNotNull(notice, workspaceIo.synchronizationNotice()).distinct().joinToString("\n").take(2_000).ifBlank { null },
-            earlierCopies = copy)
+            earlierCopies = copy, publication = publication)
     }
 
     private fun publishRecoveredCopy() {
@@ -312,7 +314,7 @@ class WorkspaceAgentPluginHost internal constructor(
         } catch (capacity: WorkspaceInventoryCapacityException) {
             val admission = workspaceIo as? LocalAgentExecutionAdmission ?: throw capacity
             try {
-                admission.requireReadyLocalExecution()
+                admission.requireReadyLocalExecution(capacity)
             } catch (failure: Throwable) {
                 syncPhase(WorkspaceAgentSyncPhase.INTERRUPTED, notice = failure.message ?: "CLI workspace admission failed; files were retained")
                 throw failure
@@ -917,7 +919,9 @@ class WorkspaceAgentPluginHost internal constructor(
             require(!scan.truncated) { "Agent workspace hash listing exceeds the supported output limit; CLI files were retained" }
             parseHashListing(scan.stdout, manifestFormat = false).mapValues { WorkspaceSyncManifest.Entry(it.value, null) }
         }
-        require(current.size <= 20_000) { "Agent workspace produced too many files; CLI files were retained" }
+        if (current.size > AnchoredWorkspaceTree.MAX_FILES) {
+            throw WorkspaceInventoryCapacityException("visible files", AnchoredWorkspaceTree.MAX_FILES)
+        }
         return current
     }
 
@@ -1106,7 +1110,14 @@ class WorkspaceAgentPluginHost internal constructor(
         retainedAtPublication.forEach { explain(it, "A retained CLI version needs recovery; applying the current file cannot resolve it.") }
         val changed = mutableListOf<String>()
         if (candidates.isNotEmpty()) syncPhase(WorkspaceAgentSyncPhase.APPLYING, mapper,
-            (conflicts + candidates.map { it.relativePath }).distinct())
+            (conflicts + candidates.map { it.relativePath }).distinct(),
+            publication = WorkspacePublicationProgress(0, candidates.size))
+        var lastProgressNanos = 0L
+        fun reportApplied() {
+            // A slow panel only needs the latest count. Keep progress out of the reliable chat event queue.
+            val path = changed.last().take(160).replace('\n', ' ').replace('\r', ' ')
+            syncState.value = syncState.value.copy(publication = WorkspacePublicationProgress(changed.size, candidates.size, path))
+        }
         for (candidate in candidates) {
             currentCoroutineContext().ensureActive()
             val rel = candidate.relativePath
@@ -1122,20 +1133,18 @@ class WorkspaceAgentPluginHost internal constructor(
             try {
                 workspaceIo.requirePath(remotePath)
                 requirePublication()
-                when (candidate.operation) {
-                    ReconcileOperation.DELETE -> {
-                        if (files.deleteFileIfUnchanged(rel, candidate.localVersion) {
+                val applied = when (candidate.operation) {
+                    ReconcileOperation.DELETE ->
+                        files.deleteFileIfUnchanged(rel, candidate.localVersion) {
                             requirePublication()
                             workspaceIo.requireExecutionAbsent(remotePath)
-                        }) changed += rel
-                    }
+                        }
                     ReconcileOperation.IMPORT_FILE -> {
                         val transferDirectory = File(cacheDir, "agent-reconcile")
                         require(!Files.isSymbolicLink(transferDirectory.toPath())) { "Invalid transfer directory" }
                         check(transferDirectory.isDirectory || transferDirectory.mkdirs()) { "Transfer storage is unavailable" }
                         val temp = Files.createTempFile(transferDirectory.toPath(), "artifact-", ".tmp").toFile()
                         try {
-                            onEvent(WorkspaceAgentEvent.Status("Applying workspace file: $rel"))
                             workspaceIo.pull(remotePath, temp)
                             val expected = requireNotNull(candidate.expectedRemote)
                             if (expected.mode != null) check((java.nio.file.attribute.PosixFilePermission.OWNER_EXECUTE in
@@ -1158,8 +1167,16 @@ class WorkspaceAgentPluginHost internal constructor(
                                     }
                                     override fun onPublished(receipt: StreamPublicationReceipt) = Unit
                                 })
-                            changed += rel
+                            true
                         } finally { temp.delete() }
+                    }
+                }
+                if (applied) {
+                    changed += rel
+                    val now = System.nanoTime()
+                    if (changed.size == 1 || changed.size == candidates.size || now - lastProgressNanos >= PUBLICATION_PROGRESS_INTERVAL_NANOS) {
+                        lastProgressNanos = now
+                        reportApplied()
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -1169,6 +1186,7 @@ class WorkspaceAgentPluginHost internal constructor(
                     failureReason(failure).take(400)))
             }
         }
+        if (changed.isNotEmpty() && syncState.value.publication?.applied != changed.size) reportApplied()
         // Three-way refresh advances successful publications and preserves pending
         // CLI bytes/deletions. It never resets the CLI tree after a conflict or denial.
         val pending = try {

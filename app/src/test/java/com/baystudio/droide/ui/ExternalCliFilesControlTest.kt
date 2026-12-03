@@ -29,6 +29,21 @@ class ExternalCliFilesControlTest {
   compose.onNodeWithText("Review files").assertIsNotEnabled()
   compose.runOnIdle { assertEquals(0,calls) }
  }
+ @Test fun filesShowsCurrentPublicationThenReturnsToTheReviewResult() {
+  var state by mutableStateOf(WorkspaceAgentSyncState(phase = WorkspaceAgentSyncPhase.APPLYING,
+   sourceRoot = "/project", publication = WorkspacePublicationProgress(1, 4, "src/first.kt")))
+  compose.setContent { DroideTheme { AgentWorkspaceSyncNotice(state, true, {}) } }
+  compose.onNodeWithText("Files (25%)").performClick()
+  compose.onNodeWithText("Applied 1 of 4 approved changes").assertExists()
+  compose.onNodeWithText("src/first.kt").assertExists()
+  compose.runOnIdle { state = state.copy(publication = WorkspacePublicationProgress(3, 4, "src/latest.kt")) }
+  compose.onNodeWithText("Applied 3 of 4 approved changes").assertExists()
+  compose.onNodeWithText("src/first.kt").assertDoesNotExist()
+  compose.onNodeWithText("src/latest.kt").assertExists()
+  compose.runOnIdle { state = state.copy(phase = WorkspaceAgentSyncPhase.PENDING, pendingCount = 1, publication = null) }
+  compose.onNodeWithText("src/latest.kt").assertDoesNotExist()
+  compose.onNodeWithText("1 file(s) need review · CLI copy retained").assertExists()
+ }
  @Test fun retainedVersionsRemainAccessibleWithoutDismissibleBanner() {
   var recovered=0
   compose.setContent { DroideTheme { AgentWorkspaceSyncNotice(WorkspaceAgentSyncState(sourceRoot="/project"),false,{}, { recovered++ }) } }

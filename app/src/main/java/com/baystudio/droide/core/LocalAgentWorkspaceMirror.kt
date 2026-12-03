@@ -700,8 +700,8 @@ internal class LocalAgentWorkspaceMirror private constructor(
 
         private const val BASELINE_HEADER = "DROIDE-LOCAL-BASELINE-1"
         private const val TYPED_BASELINE_HEADER = "DROIDE-LOCAL-BASELINE-2"
-        private const val MAX_DIRECTORIES = 40_000
-        private const val MAX_FILES = 20_000
+        private const val MAX_DIRECTORIES = AnchoredWorkspaceTree.MAX_DIRECTORIES
+        private const val MAX_FILES = AnchoredWorkspaceTree.MAX_FILES
         private const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
         private const val BUFFER_SIZE = 64 * 1024
     }

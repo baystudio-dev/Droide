@@ -30,7 +30,11 @@ internal fun AgentWorkspaceSyncNotice(state: WorkspaceAgentSyncState, busy: Bool
     LaunchedEffect(busy) { if (!busy) reviewRequested = false }
     val needsAttention = state.pendingCount > 0 || state.phase == WorkspaceAgentSyncPhase.PENDING ||
         state.phase == WorkspaceAgentSyncPhase.INTERRUPTED || state.notice != null
-    val filesLabel = if (state.pendingCount > 0) "Files (${state.pendingCount})" else "Files"
+    val filesLabel = when {
+        state.publication != null -> "Files (${state.publication.percent}%)"
+        state.pendingCount > 0 -> "Files (${state.pendingCount})"
+        else -> "Files"
+    }
     TextButton(onClick = { details = true }, modifier = Modifier.semantics {
         contentDescription = if (needsAttention) "Review CLI files. ${state.label}" else "Review CLI files"
     }, colors = ButtonDefaults.textButtonColors(
@@ -58,6 +62,7 @@ internal fun AgentWorkspaceSyncNotice(state: WorkspaceAgentSyncState, busy: Bool
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(state.label)
+                state.publication?.lastPath?.let { Text(it, fontFamily = FontFamily.Monospace) }
                 Text("Editor, Explorer, terminal and Droide Agent use:\n${state.sourceRoot}", fontFamily = FontFamily.Monospace)
                 Text("External CLI works separately in:\n${state.executionRoot.ifBlank { "Not prepared yet" }}", fontFamily = FontFamily.Monospace)
                 Text("CLI commands run in this copy. Approved edits may already be in the project. Review files syncs eligible changes without another prompt. Permitted edits apply immediately; others need approval. Unsaved or concurrent edits remain as conflicts.")

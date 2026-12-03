@@ -115,7 +115,7 @@ fun AgentPane(
     val usingExternalAgent = agentBackendId != "droide"
     val externalState = externalController[agentBackendId]
     val displayedQuestion = pendingQuestion.takeUnless { usingExternalAgent }
-    val workspaceSync = agentPlugins?.workspaceSyncState?.collectAsState()?.value
+    val workspaceSync = agentPlugins?.workspaceSyncState
     val conversationKey = AgentChatConversationKey(agentBackendId, if (usingExternalAgent) externalState.historyId ?: externalState.sessionId else agent.currentSessionId)
     val noticeOwner = conversationKey.noticeOwner
     val savedChatPosition = remember(uiState, conversationKey) { uiState.chatPosition(conversationKey) }
@@ -518,7 +518,7 @@ fun AgentPane(
 
         val workspaceFilesControl: @Composable () -> Unit = {
             if (usingExternalAgent && workspaceSync != null && agentPlugins != null && selectedExternalSpec != null) {
-                AgentWorkspaceSyncNotice(workspaceSync, externalBusy || busy, onReview = {
+                AgentWorkspaceSyncNotice(workspaceSync.collectAsState().value, externalBusy || busy, onReview = {
                     externalController.reviewWorkspaceChanges(agentPlugins, selectedExternalSpec)
                 }, onRecovery = { openRecovery(null) }, onEarlier = ::openRecovery)
             }

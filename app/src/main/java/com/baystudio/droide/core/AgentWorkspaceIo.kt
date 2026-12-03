@@ -7,7 +7,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal interface LocalAgentExecutionAdmission {
-    suspend fun requireReadyLocalExecution()
+    suspend fun requireReadyLocalExecution(capacity: WorkspaceInventoryCapacityException)
 }
 
 internal interface AgentWorkspaceIo {
@@ -117,8 +117,9 @@ internal class LocalAgentWorkspaceProcessHost private constructor(
             mirror.refresh()
             hasCompletedRefresh = true
         }
-        override suspend fun requireReadyLocalExecution() {
-            check(hasCompletedRefresh) { "CLI working copy has not completed initial synchronization; execution was not started" }
+        override suspend fun requireReadyLocalExecution(capacity: WorkspaceInventoryCapacityException) {
+            if (!hasCompletedRefresh) throw IllegalStateException(
+                "The CLI did not start because its working copy has not completed initial synchronization. ${capacity.message}", capacity)
             mirror.withExecutionBaseline { Unit }
         }
         override fun synchronizationNotice(): String? = mirror.synchronizationNotice()

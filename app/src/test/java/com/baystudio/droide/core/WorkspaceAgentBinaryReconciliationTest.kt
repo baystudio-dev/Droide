@@ -100,7 +100,8 @@ class WorkspaceAgentBinaryReconciliationTest {
         }
     }
 
-    private class ObservedIo(private val actual: AgentWorkspaceIo) : AgentWorkspaceIo by actual {
+    private class ObservedIo(private val actual: AgentWorkspaceIo) : AgentWorkspaceIo by actual,
+        LocalAgentExecutionAdmission by (actual as LocalAgentExecutionAdmission) {
         var snapshotTransform: (Map<String, String>) -> Map<String, String> = { it }
         var beforePull: suspend (String) -> Unit = {}
         var beforeRefresh: suspend () -> Unit = {}
@@ -137,8 +138,8 @@ class WorkspaceAgentBinaryReconciliationTest {
         val documents: WorkspaceDocumentAuthorityBridge,
         val startFailure: java.util.concurrent.atomic.AtomicReference<Exception?>,
     ) {
-        suspend fun start(mode: WorkspaceAgentMode = WorkspaceAgentMode.EDIT): WorkspaceAgentTurnResult =
-            host.runMediaTurn("opencode", "Build the requested project assets", emptyList(), null, mode, "binary_fixture", {})
+        suspend fun start(mode: WorkspaceAgentMode = WorkspaceAgentMode.EDIT, onEvent: (WorkspaceAgentEvent) -> Unit = {}): WorkspaceAgentTurnResult =
+            host.runMediaTurn("opencode", "Build the requested project assets", emptyList(), null, mode, "binary_fixture", onEvent)
         suspend fun turn(mode: WorkspaceAgentMode = WorkspaceAgentMode.EDIT, produce: suspend Fixture.() -> Unit): WorkspaceAgentTurnResult = coroutineScope {
             val work = async { start(mode) }
             val request = peer.prompt()
@@ -153,6 +154,7 @@ class WorkspaceAgentBinaryReconciliationTest {
         initial: (File) -> Unit = {},
         beforeMutation: (suspend (FileRepository.Mutation) -> Unit)? = null,
         newFilePublisher: NewProjectFilePublisher = NewProjectFilePublisher.platform,
+        prepareSession: Boolean = true,
         block: suspend CoroutineScope.(Fixture) -> Unit,
     ) = runBlocking {
         val root = Files.createTempDirectory("droide-binary-host-").toFile()
@@ -184,8 +186,8 @@ class WorkspaceAgentBinaryReconciliationTest {
             PermissionEngine(listOf(PermRule("*", "*", effect))), owned, io)
         try {
             withTimeout(35_000) {
-                host.prepareSession("opencode", null, {})
-                block(Fixture(source, File(local.pathMapper().remoteRoot), host, peer, io, approvals, local, files, documents, startFailure))
+                if (prepareSession) host.prepareSession("opencode", null, {})
+                block(Fixture(source, File(local.selectedWorkingPath), host, peer, io, approvals, local, files, documents, startFailure))
             }
         } finally {
             host.close(); peer.close()
@@ -193,6 +195,76 @@ class WorkspaceAgentBinaryReconciliationTest {
             PathSecurity.deleteTreeNoFollow(root)
             assertTrue("Unexpected background failure: $uncaught", uncaught.isEmpty())
         }
+    }
+
+    @Test fun initialInventoryFailureExplainsTheLimitBeforeStartingTheCli() = fixture(prepareSession = false) { f ->
+        File(f.source, "keep.txt").writeText("project")
+        f.io.beforeRefresh = { throw WorkspaceInventoryCapacityException("visible files", AnchoredWorkspaceTree.MAX_FILES) }
+        val failure = runCatching { f.start() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException && failure.cause is WorkspaceInventoryCapacityException)
+        val notice = requireNotNull(f.host.workspaceSyncState.value.notice)
+        assertEquals(failure?.message, notice)
+        for (detail in listOf("initial synchronization", "20,000 visible files", "smaller project folder", "Terminal")) {
+            assertTrue(notice, detail in notice)
+        }
+        assertEquals(0, f.peer.promptCount)
+        assertEquals("project", File(f.source, "keep.txt").readText())
+        f.io.beforeRefresh = {}
+        assertTrue(f.turn {}.conflicts.isEmpty())
+    }
+
+    @Test fun preparedCopyCanContinueOverCapacityAndReviewWhenInventoryRecovers() = fixture { f ->
+        f.io.beforeRefresh = { throw WorkspaceInventoryCapacityException("visible files", AnchoredWorkspaceTree.MAX_FILES) }
+        val result = f.turn { File(working, "later.txt").writeText("retained") }
+        val state = f.host.workspaceSyncState.value
+        assertEquals(1, f.peer.promptCount)
+        assertTrue(result.changedFiles.isEmpty())
+        assertEquals(WorkspaceAgentSyncPhase.INTERRUPTED, state.phase)
+        assertTrue(state.notice.orEmpty(), state.notice.orEmpty().contains("20,000 visible files"))
+        assertTrue(state.notice.orEmpty().contains("CLI work remains in its working copy"))
+        assertFalse(File(f.source, "later.txt").exists())
+        assertEquals("retained", File(f.working, "later.txt").readText())
+        f.io.beforeRefresh = {}
+        assertEquals(listOf("later.txt"), f.host.reviewWorkspaceChanges("opencode").changedFiles)
+        assertEquals("retained", File(f.source, "later.txt").readText())
+    }
+
+    @Test(timeout = 45_000) fun bulkPublicationWithAnUndrainedChatQueuePreservesApprovalAndErrors() = fixture(
+        effect = PermEffect.ASK, initial = { File(it, "a-delete.txt").writeText("original") },
+        newFilePublisher = NewProjectFilePublisher.native(),
+    ) { f ->
+        val queue = RetainedEventChannel(128, 8_000_000L, WorkspaceAgentTextBatcher)
+        val work = async { f.start { event ->
+            assertEquals(RetainedEventChannel.Admission.ACCEPTED, queue.tryOffer(event, event.retainedChars()))
+        } }
+        val request = f.peer.prompt()
+        val paths = (0 until 270).map { "src/group-${it / 15}/item-${it}.txt" }
+        paths.forEach { path -> File(f.working, path).apply { parentFile.mkdirs(); writeText(path) } }
+        assertTrue(File(f.working, "a-delete.txt").delete())
+        File(f.working, "z-failed.txt").writeText("retained")
+        f.peer.finish(request)
+        val approval = awaitReviewBeforeCompletion(f, work)
+        assertNull(f.host.workspaceSyncState.value.publication)
+        assertTrue(File(f.source, "a-delete.txt").exists())
+        assertFalse(File(f.source, "src").exists())
+        f.io.beforePull = { path -> if (path.endsWith("/z-failed.txt")) throw java.io.IOException("fixture read failure") }
+        var beforeFinalReview: WorkspacePublicationProgress? = null
+        f.io.beforeRefresh = { beforeFinalReview = f.host.workspaceSyncState.value.publication }
+        f.approvals.resolve(approval.id, ApprovalResolution.ALLOW_ONCE)
+        val result = work.await()
+        queue.close()
+        val statuses = mutableListOf<String>()
+        queue.consume { if (it is WorkspaceAgentEvent.Status) statuses += it.message }
+        assertEquals(paths.size + 1, result.changedFiles.size)
+        assertEquals(WorkspacePublicationProgress(271, 272, paths.max()), beforeFinalReview)
+        assertEquals(listOf("z-failed.txt"), result.conflicts)
+        assertTrue(statuses.any { "z-failed.txt" in it && "fixture read failure" in it })
+        assertNull(f.host.workspaceSyncState.value.publication)
+        assertEquals(WorkspaceAgentSyncPhase.PENDING, f.host.workspaceSyncState.value.phase)
+        assertFalse(File(f.source, "a-delete.txt").exists())
+        assertFalse(File(f.source, "z-failed.txt").exists())
+        assertEquals("retained", File(f.working, "z-failed.txt").readText())
+        paths.forEach { path -> assertEquals(path, File(f.source, path).readText()) }
     }
 
     // Error-surface injection at StdioProcessHost.start, not a native/schema6 ledger reproduction.

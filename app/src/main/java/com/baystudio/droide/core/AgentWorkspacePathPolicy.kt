@@ -58,7 +58,7 @@ internal object AgentWorkspacePathPolicy {
             stagingPrefixes.joinToString("") { "! -name '$it*' " } +
             "-print | sort | while IFS= read -r f; do $checksumCommand \"${'$'}f\"; done"
 
-    fun manifest(text: String): Map<String, String> = WorkspaceSyncManifest.parseTrustedOrEmpty(text, 20_000)
+    fun manifest(text: String): Map<String, String> = WorkspaceSyncManifest.parseTrustedOrEmpty(text, AnchoredWorkspaceTree.MAX_FILES)
         .filterKeys(::visible).mapValues { it.value.sha256 }
 
     fun hashListing(text: String): Map<String, String> {
@@ -69,7 +69,9 @@ internal object AgentWorkspacePathPolicy {
             val path = line.substring(66).removePrefix("./")
             if (visible(path)) {
                 require(result.put(path, line.substring(0, 64)) == null) { "Duplicate agent checksum path" }
-                require(result.size <= 20_000) { "Agent workspace contains too many files" }
+                if (result.size > AnchoredWorkspaceTree.MAX_FILES) {
+                    throw WorkspaceInventoryCapacityException("visible files", AnchoredWorkspaceTree.MAX_FILES)
+                }
             }
         }
         return result
