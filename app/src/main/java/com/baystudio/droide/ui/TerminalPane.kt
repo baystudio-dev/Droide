@@ -460,7 +460,7 @@ private fun PipeTerminalPane(
               modifier = Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.surface).padding(end = 6.dp),
           ) { Text("Latest output") }
         }
-        CodingKeyboardInput(codingKeyboardMode) {
+        TerminalCommandKeyboardInput(codingKeyboardMode) {
             Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = cmd,

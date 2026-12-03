@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -21,7 +22,6 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -76,7 +76,8 @@ class DeviceTerminalView @JvmOverloads constructor(
     private var appliedPalette: DroideTerminalPalette? = null
     private var terminalBackgroundColor = Color.BLACK
     internal var accessoryModifiers: AccessoryModifierController? = null
-    private val codingKeyboard = CodingKeyboardController()
+    private val codingKeyboard = CodingKeyboardController(terminal = true)
+    private val imeOwner = TerminalImeOwner()
 
     fun applyKeyboardMode(mode: CodingKeyboardMode) = codingKeyboard.applyMode(this, mode)
 
@@ -184,6 +185,7 @@ class DeviceTerminalView @JvmOverloads constructor(
             return
         }
         screenGeneration++
+        imeOwner.invalidate()
         actionMode?.finish()
         actionMode = null
         model?.clearUiListener(this)
@@ -193,7 +195,7 @@ class DeviceTerminalView @JvmOverloads constructor(
         topRow = 0
         selection = null
         updateTerminalSize()
-        requestTerminalFocus()
+        restartActiveInput()
         invalidate()
     }
 
@@ -208,6 +210,7 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         screenGeneration++
+        imeOwner.invalidate()
         screenUpdates.detach()
         removeCallbacks(cursorBlink)
         model?.clearUiListener(this)
@@ -218,12 +221,35 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) imeOwner.invalidate()
         removeCallbacks(cursorBlink)
         if (isAttachedToWindow && visibility == VISIBLE) post(cursorBlink)
     }
 
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (!gainFocus) imeOwner.invalidate()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) restartActiveInput() else imeOwner.invalidate()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (isShown) restartActiveInput() else imeOwner.invalidate()
+    }
+
+    private fun restartActiveInput() {
+        if (isFocused && hasWindowFocus() && canActivateTerminal() && inputMethodManager.isActive(this)) {
+            inputMethodManager.restartInput(this)
+        }
+    }
+
     fun release() {
         screenGeneration++
+        imeOwner.invalidate()
         screenUpdates.detach()
         removeCallbacks(cursorBlink)
         model?.clearUiListener(this)
@@ -314,62 +340,34 @@ class DeviceTerminalView @JvmOverloads constructor(
         return terminal.activeTranscriptRows() + topRow
     }
 
-    override fun onCheckIsTextEditor(): Boolean = true
+    override fun onCheckIsTextEditor(): Boolean = session != null
 
-    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
-        val connection = object : BaseInputConnection(this, true) {
-            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                super.commitText(text, newCursorPosition)
-                flushImeEditable()
-                return true
-            }
-
-            override fun finishComposingText(): Boolean {
-                super.finishComposingText()
-                flushImeEditable()
-                return true
-            }
-
-            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                sendImeDeletion(beforeLength, afterLength)
-                return super.deleteSurroundingText(beforeLength, afterLength)
-            }
-
-            override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
-                
-
-
-                sendImeDeletion(beforeLength, afterLength)
-                return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
-            }
-
-            override fun sendKeyEvent(event: KeyEvent): Boolean = this@DeviceTerminalView.dispatchKeyEvent(event)
-
-            private fun flushImeEditable() {
-                val pending = TerminalImeProtocol.normalizeCommittedText(editable)
-                if (pending.isNotEmpty()) writeImeText(pending)
-                editable?.clear()
-            }
-
-            private fun sendImeDeletion(beforeLength: Int, afterLength: Int) {
-                repeat(TerminalImeProtocol.boundedDeleteCount(beforeLength)) { writeText("\u007f") }
-                val forwardDelete = model?.keySequence(KeyEvent.KEYCODE_FORWARD_DEL, 0)
-                if (!forwardDelete.isNullOrEmpty()) {
-                    repeat(TerminalImeProtocol.boundedDeleteCount(afterLength)) { writeText(forwardDelete) }
-                }
-            }
-        }
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val owner = session ?: return null
+        val lease = imeOwner.connect(owner, { session }) { isFocused && hasWindowFocus() && canActivateTerminal() }
+        val connection = NativeTerminalInputConnection.create(this, lease,
+            commitToTerminal = { text ->
+                writeImeText(TerminalImeProtocol.normalizeCommittedText(text))
+                true
+            },
+            dispatchToTerminal = ::dispatchKeyEvent,
+        )
         codingKeyboard.configure(connection, outAttrs, multiline = false)
         return connection
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onKeyMultiple(keyCode: Int, repeatCount: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_UNKNOWN && session != null && event.characters != null) {
+            writeImeText(TerminalImeProtocol.normalizeCommittedText(event.characters))
+            return true
+        }
+        return super.onKeyMultiple(keyCode, repeatCount, event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val terminal = model ?: return super.onKeyDown(keyCode, event)
         if (selection != null) clearSelection()
-        if (event.action == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-            event.characters?.let(::writeText)
-            return true
-        }
         if (event.isSystem && keyCode != KeyEvent.KEYCODE_ESCAPE) return super.onKeyDown(keyCode, event)
 
         val accessory = accessoryModifiers
@@ -551,13 +549,8 @@ class DeviceTerminalView @JvmOverloads constructor(
     }
 
     private fun requestTerminalFocus() {
-        requestFocus()
         val generation = screenGeneration
-        post {
-            if (generation == screenGeneration && canActivateTerminal() && isFocused) {
-                inputMethodManager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
-            }
-        }
+        requestTerminalKeyboard { generation == screenGeneration && canActivateTerminal() }
     }
 
     private fun pasteFromClipboard() {

@@ -104,7 +104,7 @@ internal fun DroideWindowInsetsHost(
         navigation = WindowInsets.navigationBars,
         caption = WindowInsets.captionBar,
         cutout = displayCutout,
-        ime = WindowInsets.ime,
+        ime = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) dockedImeInsets() else WindowInsets.ime,
         // Legacy adjustResize remains owned by this root; modern panes own their IME residual.
         legacyImeResize = Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM,
         statusBarRequestedHidden = editorStatusBar.isHidden(configuration.orientation),

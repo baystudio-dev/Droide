@@ -915,7 +915,7 @@ internal fun IdeScreen(
             val navigationTypingImeActive = compactNavigationHiddenForIme(
                 typingTarget = accessoryInputFocus.activeTarget.keyProfile() != null,
                 rawImeVisible = WindowInsets.isImeVisible,
-                imeBottomPresent = rememberImeBottomPresent(WindowInsets.ime),
+                imeBottomPresent = rememberImeBottomPresent(dockedImeInsets()),
             )
             val terminalInputFocused = accessoryInputFocus.activeTarget.keyProfile() == AccessoryKeyProfile.TERMINAL
             val agentFocusOwner = remember(workspaceKey) { accessoryInputFocus.owner(AccessoryInputTarget.NONE) }

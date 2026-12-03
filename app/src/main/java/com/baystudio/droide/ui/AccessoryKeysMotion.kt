@@ -55,9 +55,15 @@ internal class AccessoryImeMotion(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun rememberAccessoryImeMotion(): AccessoryImeMotion = rememberAccessoryImeMotion(
-    WindowInsets.ime, WindowInsets.imeAnimationSource, WindowInsets.imeAnimationTarget, WindowInsets.isImeVisible,
-)
+internal fun rememberAccessoryImeMotion(): AccessoryImeMotion {
+    val ime = dockedImeInsets()
+    return rememberAccessoryImeMotion(
+        ime,
+        if (ime === EmptyImeInsets) ime else WindowInsets.imeAnimationSource,
+        if (ime === EmptyImeInsets) ime else WindowInsets.imeAnimationTarget,
+        WindowInsets.isImeVisible,
+    )
+}
 
 /** Injectable geometry for actual Compose layout tests; production uses the platform objects above. */
 @Composable

@@ -3,10 +3,12 @@ package com.baystudio.droide.ui
 import android.app.Activity
 import android.app.Application
 import android.os.SystemClock
+import android.text.InputType
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import com.baystudio.droide.core.DeviceTerminalEmulator
 import com.termux.terminal.TerminalEmulator
@@ -30,6 +32,22 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NativeTerminalSelectionR67Test {
     @get:org.junit.Rule val terminalMemoryBudget = com.termux.terminal.TerminalMemoryBudgetTestRule()
+
+    @Test fun nativeTerminalOffersTextInputAndRetiresItWhenSelectionTakesFocus() = surface { s ->
+        assertTrue(s.view.requestFocus())
+        val info = EditorInfo()
+        val input = requireNotNull(s.view.onCreateInputConnection(info))
+        assertEquals(InputType.TYPE_CLASS_TEXT, info.inputType and InputType.TYPE_MASK_CLASS)
+        assertEquals(0, info.initialSelStart)
+        assertEquals(0, info.initialSelEnd)
+        assertTrue(input.setComposingText("é語", 1))
+        assertTrue(s.view.terminalView.requestFocus())
+        assertFalse(input.commitText("stale", 1))
+        assertTrue(s.view.requestFocus())
+        val active = requireNotNull(s.view.onCreateInputConnection(EditorInfo()))
+        assertTrue(active.commitText("é語", 1))
+        assertFalse(input.finishComposingText())
+    }
 
     @Test fun nativeCopyUsesRenderedCoordinatesWithoutTheMenusExtraTrim() = surface { s ->
         runBlocking(Dispatchers.Default) { s.model.appendText("  \u03bb\uD83D\uDE00\r\n\r\nend  ") }

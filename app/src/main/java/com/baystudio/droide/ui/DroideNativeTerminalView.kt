@@ -24,7 +24,7 @@ import com.termux.view.TerminalViewClient
 // The upstream TerminalView is final; this container owns IME metadata and delegates PTY input.
 internal class DroideNativeTerminalView(context: Context) : FrameLayout(context) {
     val terminalView = TerminalView(context, null)
-    private val codingKeyboard = CodingKeyboardController()
+    private val codingKeyboard = CodingKeyboardController(terminal = true)
     private val imeOwner = TerminalImeOwner()
     private var hadInputFocus = false
     private var released = false
@@ -208,7 +208,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
 
     fun applyKeyboardMode(mode: CodingKeyboardMode) = codingKeyboard.applyMode(this, mode)
 
-    override fun onCheckIsTextEditor(): Boolean = true
+    override fun onCheckIsTextEditor(): Boolean = !released && currentSession != null
 
     override fun checkInputConnectionProxy(view: View): Boolean =
         view === terminalView || super.checkInputConnectionProxy(view)

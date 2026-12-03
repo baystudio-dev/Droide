@@ -15,12 +15,13 @@ import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import com.baystudio.droide.core.CodingKeyboardMode
 
 
-internal fun applyCodingKeyboardMetadata(
+private fun applyCodingKeyboardMetadata(
     info: EditorInfo,
     mode: CodingKeyboardMode,
     multiline: Boolean,
+    allowRawInput: Boolean,
 ) {
-    info.inputType = if (mode.requestsRawInput()) {
+    info.inputType = if (allowRawInput && mode.requestsRawInput()) {
         InputType.TYPE_NULL
     } else {
         InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL or
@@ -34,7 +35,7 @@ internal fun applyCodingKeyboardMetadata(
 }
 
 // Restart an active IME once per preference change, never per keystroke/recomposition.
-internal class CodingKeyboardController {
+internal class CodingKeyboardController(private val terminal: Boolean = false) {
     var mode: CodingKeyboardMode = CodingKeyboardMode.DEFAULT
         private set
     private var connection: InputConnection? = null
@@ -53,14 +54,36 @@ internal class CodingKeyboardController {
 
     fun configure(connection: InputConnection, info: EditorInfo, multiline: Boolean) {
         this.connection = connection
-        applyCodingKeyboardMetadata(info, mode, multiline)
+        // A PTY starts with an empty composing buffer. Its transcript is never editable by the IME.
+        if (terminal) {
+            info.initialSelStart = 0
+            info.initialSelEnd = 0
+        }
+        applyCodingKeyboardMetadata(info, mode, multiline, allowRawInput = !terminal)
+    }
+}
+
+
+/** A tap is an explicit IME request. Let Android serve the focused editor before asking it to show. */
+internal fun View.requestTerminalKeyboard(isCurrent: () -> Boolean) {
+    val token = windowToken ?: return
+    fun ready() = isEnabled && isShown && isFocusable && windowVisibility == View.VISIBLE &&
+        hasWindowFocus() && windowToken === token && isCurrent()
+    if (!ready() || !requestFocus()) return
+    val manager = context.getSystemService(InputMethodManager::class.java) ?: return
+    fun canShow() = isFocused && ready() && onCheckIsTextEditor()
+    post {
+        if (canShow() && !manager.showSoftInput(this, 0)) {
+            // Focus can take another traversal when returning from selection or another pane.
+            postOnAnimation { if (canShow()) manager.showSoftInput(this, 0) }
+        }
     }
 }
 
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun CodingKeyboardInput(
+internal fun TerminalCommandKeyboardInput(
     mode: CodingKeyboardMode,
     content: @Composable () -> Unit,
 ) {
@@ -69,7 +92,7 @@ internal fun CodingKeyboardInput(
             val configuredRequest = object : PlatformTextInputMethodRequest {
                 override fun createInputConnection(outAttributes: EditorInfo): InputConnection {
                     val connection = request.createInputConnection(outAttributes)
-                    applyCodingKeyboardMetadata(outAttributes, mode, multiline = false)
+                    applyCodingKeyboardMetadata(outAttributes, mode, multiline = false, allowRawInput = false)
                     return connection
                 }
             }

@@ -184,7 +184,7 @@ internal fun AccessoryKeysScaffold(
     val deckFraction = { ownership.value * expansion.value * imeMotion.fraction() }
     val handleFraction = { ownership.value * imeMotion.fraction() }
     val accessoryImeInsetModifier =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) Modifier.imePadding() else Modifier
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) Modifier.windowInsetsPadding(dockedImeInsets()) else Modifier
     Box(modifier.fillMaxSize().then(accessoryImeInsetModifier)) {
         Column(Modifier.fillMaxSize()) {
             content()

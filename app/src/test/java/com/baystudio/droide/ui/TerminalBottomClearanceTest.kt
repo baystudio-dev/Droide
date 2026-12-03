@@ -3,6 +3,7 @@ package com.baystudio.droide.ui
 import android.app.Application
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,7 +97,7 @@ class TerminalBottomClearanceTest {
 
     @After fun cleanUp() { root.deleteRecursively() }
 
-    private fun mount(session: ITerminalSession, width: Int = 360, height: Int = 560) {
+    private fun mount(session: ITerminalSession, width: Int = 360, height: Int = 560, withWindowHost: Boolean = false) {
         val theme = ThemeManager(root).snapshot()
         compose.setContent {
             val view = LocalView.current
@@ -110,9 +112,12 @@ class TerminalBottomClearanceTest {
                 Box(Modifier.width(width.dp).height(height.dp).testTag("terminal-host")) {
                     val focus = remember { AccessoryInputFocusController() }
                     SideEffect { focusController = focus }
-                    TerminalPane(session, TerminalManager.Profile.LOCAL_QEMU, theme = theme,
-                        accessoryInputFocus = focus, accessoryKeysExpanded = expanded,
-                        onAccessoryKeysExpandedChange = { expanded = it })
+                    val pane = @Composable {
+                        TerminalPane(session, TerminalManager.Profile.LOCAL_QEMU, theme = theme,
+                            accessoryInputFocus = focus, accessoryKeysExpanded = expanded,
+                            onAccessoryKeysExpandedChange = { expanded = it })
+                    }
+                    if (withWindowHost) DroideWindowInsetsHost { pane() } else pane()
                 }
             }
         }
@@ -129,17 +134,17 @@ class TerminalBottomClearanceTest {
         }
     }
 
-    private fun dispatchIme(heightDp: Int) {
+    private fun dispatchIme(heightDp: Int, visible: Boolean = heightDp > 0) {
         val pixels = (heightDp * density).roundToInt()
         compose.runOnIdle {
             ViewCompat.dispatchApplyWindowInsets(composeView, WindowInsetsCompat.Builder()
                 .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, pixels))
-                .setVisible(WindowInsetsCompat.Type.ime(), heightDp > 0).build())
+                .setVisible(WindowInsetsCompat.Type.ime(), visible).build())
         }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(700)
         compose.waitForIdle()
-        assertEquals("Fixture must deliver actual keyboard insets", pixels, receivedImeBottom)
+        if (visible || pixels == 0) assertEquals("Fixture must deliver actual keyboard insets", pixels, receivedImeBottom)
     }
 
     private fun surfaces(view: View = composeView): List<DeviceTerminalView> = when (view) {
@@ -192,10 +197,31 @@ class TerminalBottomClearanceTest {
             assertSame("Keyboard/deck resize must keep the attached view and live session", original, surfaces().single())
             assertEquals(rowsWithoutKeyboard, session.terminalEmulator.rows())
             assertTrue(session.terminalEmulator.snapshotText().contains("kept terminal output"))
-            original.onCreateInputConnection(EditorInfo()).commitText("echo halo\n", 1)
+            requireNotNull(original.onCreateInputConnection(EditorInfo())).commitText("echo halo\n", 1)
             assertEquals("echo halo\r", session.input.joinToString(""))
             assertEquals(0, session.destroyed)
         }
+    }
+
+    @Test @Config(sdk = [30, 34, 35])
+    fun hiddenOrFloatingKeyboardReturnsDockedSpaceToTheSamePty() {
+        val session = PtySession()
+        mount(session, withWindowHost = true)
+        val terminal = surfaces().single()
+        val fullHeight = terminal.height
+        val rows = session.terminalEmulator.rows()
+        dispatchIme(230)
+        assertTrue(terminal.height < fullHeight)
+        compose.onNodeWithContentDescription("Show terminal keys").performClick()
+        compose.waitForIdle()
+        dispatchIme(230, visible = false)
+        compose.onNodeWithContentDescription("Escape").assertDoesNotExist()
+        assertEquals("A hidden docked keyboard must leave no blank panel", fullHeight, terminal.height)
+        compose.runOnIdle { expanded = false }
+        dispatchIme(0, visible = true)
+        assertEquals("A floating keyboard occupies no docked space", fullHeight, terminal.height)
+        assertEquals(rows, session.terminalEmulator.rows())
+        assertSame(terminal, surfaces().single())
     }
 
     @Test fun portraitKeyboardAndAccessoryKeysLeaveTouchableSpaceWithoutReplacingPty() {
@@ -255,7 +281,7 @@ class TerminalBottomClearanceTest {
                 assertNotNull("A last-row URL near the right edge must not be intercepted by the keys handle", opened)
                 assertEquals(url, opened.dataString)
                 assertEquals("A URL tap must not inject bytes into the shell", priorInput, session.input.joinToString(""))
-                surface.onCreateInputConnection(EditorInfo()).commitText("authorization-code\n", 1)
+                requireNotNull(surface.onCreateInputConnection(EditorInfo())).commitText("authorization-code\n", 1)
                 assertEquals(priorInput + "authorization-code\r", session.input.joinToString(""))
             }
         }
@@ -268,6 +294,28 @@ class TerminalBottomClearanceTest {
     @Test @Config(qualifiers = "w720dp-h360dp-land")
     fun landscapeLastRowUrlRemainsClickableAboveKeyboardAndInputStaysInteractive() {
         openLastRowUrl(720, 340, 110)
+    }
+
+    @Test fun fallbackCommandFieldExposesTextInputAndSendsTheComposedCommandOnce() {
+        val session = PipeSession()
+        mount(session)
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick()
+        field.performTextInput("echo ")
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val info = EditorInfo()
+            val input = requireNotNull(composeView.onCreateInputConnection(info))
+            assertEquals(InputType.TYPE_CLASS_TEXT, info.inputType and InputType.TYPE_MASK_CLASS)
+            assertEquals(EditorInfo.IME_ACTION_SEND, info.imeOptions and EditorInfo.IME_MASK_ACTION)
+            assertEquals(5, info.initialSelStart)
+            assertEquals(5, info.initialSelEnd)
+            assertTrue(input.setComposingText("こ", 1))
+            assertTrue(input.commitText("こんにちは", 1))
+        }
+        compose.waitForIdle()
+        field.performImeAction()
+        compose.runOnIdle { assertEquals(listOf("echo こんにちは"), session.input) }
     }
 
     @Test fun portraitFallbackOutputStartsFourDpBelowTheSessionHeader() {

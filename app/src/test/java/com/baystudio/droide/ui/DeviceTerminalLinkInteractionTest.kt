@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.os.Looper
 import android.os.SystemClock
+import android.text.InputType
+import android.view.KeyEvent
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
@@ -86,9 +88,10 @@ class DeviceTerminalLinkInteractionTest {
             assertTrue(session.input.isEmpty())
             controller.pause().stop()
             view.release(); container.removeView(view)
-            controller.start().resume().visible()
+            controller.start().resume().visible().windowFocusChanged(true)
             view = mount(container, session)
-            view.onCreateInputConnection(EditorInfo()).commitText("sample-auth-code\n", 1)
+            assertTrue(view.requestFocus())
+            requireNotNull(view.onCreateInputConnection(EditorInfo())).commitText("sample-auth-code\n", 1)
             assertEquals("sample-auth-code\r", session.input.joinToString(""))
             assertEquals(0, session.destroyed)
             assertTrue(session.terminalEmulator.snapshotText().contains("Enter authorization code:"))
@@ -163,6 +166,73 @@ class DeviceTerminalLinkInteractionTest {
             container.removeView(view)
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun terminalAcceptsTextKeyboardInEveryMode() = withTerminal { _, view, session, _ ->
+        assertTrue(view.requestFocus())
+        for (mode in CodingKeyboardMode.values()) {
+            view.applyKeyboardMode(mode)
+            val info = EditorInfo()
+            val input = requireNotNull(view.onCreateInputConnection(info))
+            assertEquals(mode.name, InputType.TYPE_CLASS_TEXT, info.inputType and InputType.TYPE_MASK_CLASS)
+            assertEquals(0, info.initialSelStart)
+            assertEquals(0, info.initialSelEnd)
+            assertEquals(mode.allowsWordCorrections(), info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
+            assertTrue(input.setComposingText("kon", 1))
+            assertTrue(input.setComposingText("こん", 1))
+            assertTrue(input.commitText("こんにちは🚀", 1))
+            assertTrue(input.finishComposingText())
+        }
+        assertEquals("こんにちは🚀".repeat(3), session.input.joinToString(""))
+    }
+
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun replacingSessionCannotOpenKeyboardOrStealFocus() = withTerminal { container, view, _, ime ->
+        view.attachSession(Session())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(shadowOf(ime).isSoftInputVisible)
+        assertTrue(container.isFocused)
+    }
+
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun abandonedComposingKeyboardCannotWriteToNextTerminal() = withTerminal { _, view, original, _ ->
+        assertTrue(view.requestFocus())
+        val old = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(old.setComposingText("old command", 1))
+        val next = Session()
+        view.attachSession(next)
+        val current = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertFalse(old.commitText("late", 1))
+        old.closeConnection()
+        assertTrue(current.commitText("new", 1))
+        assertTrue(original.input.isEmpty())
+        assertEquals(listOf("new"), next.input)
+    }
+
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun composingDeleteAndImeActionDeliverOnlyFinalCommand() = withTerminal { _, view, session, _ ->
+        assertTrue(view.requestFocus())
+        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(input.setComposingText("ni", 1))
+        assertTrue(input.deleteSurroundingTextInCodePoints(1, 0))
+        assertTrue("Editing a candidate must not erase shell input", session.input.isEmpty())
+        assertTrue(input.setComposingText("日本", 1))
+        assertTrue(input.performEditorAction(EditorInfo.IME_ACTION_DONE))
+        assertEquals("日本\r", session.input.joinToString(""))
+    }
+
+    @Suppress("DEPRECATION")
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun hardwareStyleKeyboardCanSendMultipleCharacters() = withTerminal { _, view, session, _ ->
+        assertTrue(view.requestFocus())
+        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(input.sendKeyEvent(KeyEvent(SystemClock.uptimeMillis(), "aé😀", -1, 0)))
+        assertTrue(input.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        assertTrue(input.deleteSurroundingText(1, 1))
+        val ctrlC = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0, KeyEvent.META_CTRL_ON)
+        assertTrue(view.dispatchKeyEvent(ctrlC))
+        assertEquals("aé😀\r\u007f\u001b[3~\u0003", session.input.joinToString(""))
     }
 
     @Test fun accessibilityClickFocusesTerminalWithoutInventingTuiCoordinatesOrOpeningUrl() = withTerminal { _, view, session, ime ->

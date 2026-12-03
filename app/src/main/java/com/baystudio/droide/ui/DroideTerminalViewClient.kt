@@ -5,7 +5,6 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.inputmethod.InputMethodManager
 import com.baystudio.droide.core.TerminalLinks
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
@@ -65,9 +64,10 @@ internal class DroideTerminalViewClient(
             }
         }
         inputViewProvider()?.let { view ->
-            view.requestFocus()
-            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
-                ?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+            val session = terminal.currentSession
+            view.requestTerminalKeyboard {
+                currentView() === terminal && inputViewProvider() === view && terminal.currentSession === session
+            }
         }
     }
 

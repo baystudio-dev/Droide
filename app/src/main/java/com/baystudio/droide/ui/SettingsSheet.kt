@@ -1065,7 +1065,7 @@ private fun LegalPageTitle(title: String, onBack: () -> Unit, showBackHeader: Bo
         CodingKeyboardMode.values().forEach { candidate ->
             val (title, description) = when (candidate) {
                 CodingKeyboardMode.COMPACT -> "Compact (default)" to
-                    "Requests no extra number row, suggestions or word corrections."
+                    "Requests a compact editor layout and a terminal keyboard without suggestions."
                 CodingKeyboardMode.NO_CORRECTIONS -> "No corrections" to
                     "Keeps language input without word suggestions or corrections."
                 CodingKeyboardMode.NORMAL -> "Normal" to
