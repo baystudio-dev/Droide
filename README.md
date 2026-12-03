@@ -18,10 +18,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/baystudio-dev/Droide/releases/tag/v1.03.7"><strong>Download 1.03.7</strong></a> ·
-  <a href="https://droide-android-demo.aarie437.chatgpt.site/">Watch the demo</a> ·
+  <a href="https://droide.rekacipta.biz.id/"><strong>Official website &amp; download</strong></a> ·
+  <a href="https://github.com/baystudio-dev/Droide/releases/tag/v1.03.7">Release 1.03.7</a> ·
   <a href="docs/README.md">Documentation</a> ·
-  <a href="https://droide.rekacipta.biz.id">Website</a> ·
   <a href="https://github.com/baystudio-dev/Droide/issues">Report a bug</a>
 </p>
 
