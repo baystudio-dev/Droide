@@ -18,7 +18,7 @@ import org.junit.Test
 /** Real Host/runMediaTurn, constructor-only seam; all process and workspace operations are fakes. */
 class WorkspaceAcpHostTurnBoundaryR30Test {
     @get:org.junit.Rule val admission: org.junit.rules.TestRule = ApplicationWorkAdmissionFixture()
-    private class Peer(private val supportsLoad: Boolean = true) : AutoCloseable {
+    internal class Peer(private val supportsLoad: Boolean = true) : AutoCloseable {
         private val alive = AtomicBoolean(true)
         private val exited = CompletableDeferred<Unit>()
         private val outgoing = Channel<JsonObject>(16)
@@ -148,6 +148,13 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         suspend fun nextPeer(): Peer = withTimeout(2_000) { created.receive() }
         override fun close() { peers.forEach(Peer::close); created.close() }
     }
+
+    internal fun withLiveOnlyPeer(block: suspend CoroutineScope.(WorkspaceAgentPluginHost, Peer, File) -> Unit) =
+        unpreparedFixture { host, processes ->
+            processes.supportsLoad = false
+            host.prepareSession("opencode", null, {})
+            block(host, processes.nextPeer(), processes.root)
+        }
 
     private fun fixture(block: suspend CoroutineScope.(WorkspaceAgentPluginHost, Processes, Peer) -> Unit) =
         unpreparedFixture { host, processes ->
@@ -479,6 +486,23 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
 
     @Test(timeout = 12_000) fun callerCancellationCannotMixOldOutputIntoNextTurn() = cancelThenSend(false)
     @Test(timeout = 12_000) fun explicitStopCannotMixOldOutputIntoNextTurn() = cancelThenSend(true)
+
+    @Test(timeout = 12_000) fun stopBeforeTheWriterAdmitsThePromptKeepsTheLiveOnlySession() = withLiveOnlyPeer { host, peer, _ ->
+        val turn = AcpPromptTurn()
+        val failure = runCatching {
+            withContext(turn) {
+                host.turn("must stay local") { if (it is WorkspaceAgentEvent.SessionBound) turn.requestStop() }
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertTrue(turn.stoppedBeforeSend)
+        assertFalse("session/prompt" in peer.methods)
+        assertFalse("session/cancel" in peer.methods)
+        assertTrue(peer.process.isAlive)
+        val next = async { host.turn("next") }
+        peer.finish(peer.next("session/prompt"))
+        assertEquals("session_one", next.await().sessionId)
+    }
 
     @Test(timeout = 12_000) fun normalCompletedTurnsReuseTheOriginalSession() = fixture { host, processes, peer ->
         for (label in listOf("FIRST", "SECOND")) {

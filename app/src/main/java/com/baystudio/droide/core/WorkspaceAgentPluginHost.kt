@@ -390,6 +390,8 @@ class WorkspaceAgentPluginHost internal constructor(
         mode: WorkspaceAgentMode, resumeSessionId: String?, onEvent: (WorkspaceAgentEvent) -> Unit,
     ): WorkspaceAgentTurnResult {
         require(prompt.isNotBlank() && prompt.length <= 200_000) { "Agent prompt is empty or too large" }
+        val promptTurn = currentCoroutineContext()[AcpPromptTurn] ?: AcpPromptTurn()
+        promptTurn.trackTransport()
         return workspaceTurns.withLock {
             val deferredSync = refreshForExecution()
             val session = ensureSession(agentId, resumeSessionId, onEvent)
@@ -541,24 +543,34 @@ class WorkspaceAgentPluginHost internal constructor(
                             put("prompt", content)
                         },
                         timeoutMs = 0L,
+                        onResponse = { response ->
+                            require((response["stopReason"] as? JsonPrimitive)?.isString == true) {
+                                "ACP prompt response requires a string stopReason"
+                            }
+                            promptTurn.acknowledge()
+                        },
                         beforeWrite = {
                             synchronized(session) {
                                 session.modeSelection.requireCurrent(modeAdmission, session.configuration, session.configurationRevision)
-                                session.rpc.admitBrowserTurn(activeEpoch, mode)
+                                promptTurn.dispatch(cancelNative = {
+                                    session.steering.end(turnGeneration)
+                                    attachmentAccess?.close()
+                                    session.rpc.cancelTurn(session.sessionId, activeEpoch)
+                                }) { session.rpc.admitBrowserTurn(activeEpoch, mode) }
                             }
                         },
-                    ).also { response ->
-                        require((response["stopReason"] as? JsonPrimitive)?.isString == true) {
-                            "ACP prompt response requires a string stopReason"
-                        }
-                    }
+                    )
                 } catch (failure: Throwable) {
-                    // A local cancellation or failed await is not the ACP turn's terminal response. Keep the saved
-                    // native ID for supported load.
-                    try { retireSession(agentId, session) }
-                    catch (cleanup: Throwable) { if (cleanup !== failure) failure.addSuppressed(cleanup) }
+                    // Only a known-unsent prompt or its exact terminal reply makes local cancellation
+                    // safe on a reusable connection. An uncertain request must retire before another turn.
+                    val safeToReuse = failure is CancellationException && (promptTurn.stoppedBeforeSend || promptTurn.acknowledged)
+                    if (!safeToReuse) {
+                        try { retireSession(agentId, session) }
+                        catch (cleanup: Throwable) { if (cleanup !== failure) failure.addSuppressed(cleanup) }
+                    }
                     throw failure
                 } finally {
+                    promptTurn.endRequest()
                     session.rpc.updateListener = null
                     mediaOutput.close()
                     val finishingNormally = kotlinx.coroutines.currentCoroutineContext().isActive
@@ -1598,7 +1610,8 @@ internal class AcpNdjsonConnection(
             // Close may race insertion into pending after the first check.
             transportFailure?.let { throw IllegalStateException("ACP agent transport is closed", it) }
             val call: suspend () -> JsonObject = {
-                send(buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("method", method); put("params", params) }, beforeWrite)
+                val promptTurn = if (method == "session/prompt") currentCoroutineContext()[AcpPromptTurn] else null
+                send(buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("method", method); put("params", params) }, beforeWrite, promptTurn)
                 deferred.await()
             }
             if (timeoutMs > 0) kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { call() }
@@ -1614,15 +1627,18 @@ internal class AcpNdjsonConnection(
         send(buildJsonObject { put("jsonrpc", "2.0"); put("method", method); put("params", params) })
     }
 
-    suspend fun cancelTurn(expectedSessionId: String) {
-        require(sessionId == expectedSessionId) { "ACP session mismatch" }
-        synchronized(this) {
-            authorityEpoch.incrementAndGet()
+    suspend fun cancelTurn(expectedSessionId: String) = cancelTurn(expectedSessionId, null)
+
+    suspend fun cancelTurn(expectedSessionId: String, expectedEpoch: Long?) {
+        val stoppedEpoch = synchronized(this) {
+            require(sessionId == expectedSessionId) { "ACP session mismatch" }
+            if (expectedEpoch != null && authorityEpoch.get() != expectedEpoch) return
             browserSession.revoke()
             mutationTurnBinding = null
             accessPolicy.setMode(WorkspaceAgentMode.PLAN)
             permissionLedger.clear()
             mirrorEdit = null; mirrorRevision++
+            authorityEpoch.incrementAndGet()
         }
         terminal.cancelActive()
         val calls = inbound.entries.toList()
@@ -1646,7 +1662,12 @@ internal class AcpNdjsonConnection(
                 })
             }
         }
-        notify("session/cancel", buildJsonObject { put("sessionId", expectedSessionId) })
+        send(buildJsonObject {
+            put("jsonrpc", "2.0"); put("method", "session/cancel")
+            put("params", buildJsonObject { put("sessionId", expectedSessionId) })
+        }, beforeWrite = {
+            if (expectedEpoch != null && authorityEpoch.get() != stoppedEpoch) throw CancellationException("ACP turn already ended")
+        })
     }
 
     private suspend fun handleInboundRequest(id: JsonElement, method: String, params: JsonObject, receivedEpoch: Long) {
@@ -2015,7 +2036,7 @@ internal class AcpNdjsonConnection(
     private fun diagnosticMessage(message: String): String = boundedDiagnosticText(message, 2_000) + stderrTail.takeIf { it.isNotBlank() }
         ?.let { "\nCLI output:\n${it.takeLast(2_000)}" }.orEmpty()
 
-    private suspend fun send(message: JsonObject, beforeWrite: (() -> Unit)? = null) {
+    private suspend fun send(message: JsonObject, beforeWrite: (() -> Unit)? = null, promptTurn: AcpPromptTurn? = null) {
         transportFailure?.let { throw IllegalStateException("ACP agent transport is closed", it) }
         // The owned writer runs off the caller/UI thread; waiting remains
         // cancellable even when the child has stopped reading its input pipe.
@@ -2033,9 +2054,14 @@ internal class AcpNdjsonConnection(
         finally {
             writes -= write
             if (!write.isCompleted) {
-                transportFailure = transportFailure ?: IllegalStateException("ACP input write interrupted")
-                write.cancel()
-                runCatching { process.close() }
+                if (promptTurn?.stoppedBeforeSend == true) {
+                    // Stop won the dispatch lock. This queued writer can never start writing the frame.
+                    write.cancel()
+                } else {
+                    transportFailure = transportFailure ?: IllegalStateException("ACP input write interrupted")
+                    write.cancel()
+                    runCatching { process.close() }
+                }
             }
         }
     }

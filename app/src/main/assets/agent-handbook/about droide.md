@@ -462,6 +462,8 @@ For built-in conversations, `/compact` invokes the existing context compaction a
 **Drafts, Stop and attachments**
 Typing during a run can select Send/queue/steer behavior instead of Stop. Use the actual action label or run-options Stop control. Stop does not undo completed tool effects; a separately detached job can have its own lifetime. The attachment + stays beside the scrolling model/reasoning controls. A picked image is not proof that the model received usable pixels; check media/import and vision capability results. To retain a managed chat attachment as a project asset, use the advertised `save_media_to_project` operation; a preview or expiring chat copy is not the permanent project file.
 
+In external CLI chat, **Stop** gives the CLI up to three seconds to finish the current ACP request. A confirmed stop keeps the live session available for your next message. If the CLI does not respond, Droide keeps the received text in chat and attempts to reopen the same session on your next message when the adapter supports it. A message marked as stopped before sending can be sent again explicitly.
+
 For read/permission failures inspect the matching rule and current mode. A Deny rule, expired owner or missing tool cannot be bypassed by quoting this guide. See `integrations` for MCP/browser-specific failures and `editor` for version-bound saves.
 
 ## 15. Troubleshooting Ubuntu, toolchains and builds

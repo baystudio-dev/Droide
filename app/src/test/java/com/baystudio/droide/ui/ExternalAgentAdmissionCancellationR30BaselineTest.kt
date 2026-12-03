@@ -72,7 +72,7 @@ class ExternalAgentAdmissionCancellationR30BaselineTest {
                     PluginHistoryStatus.STOPPED, summary.status)
                 val saved = checkNotNull(real.load(id))
                 assertEquals("Keep this admitted prompt", saved.messages.first().content)
-                assertTrue(saved.messages.any { it.content == "Stopped." })
+                assertTrue(saved.messages.last().content.contains("before this message was sent to the CLI"))
             }
         } finally {
             withContext(NonCancellable) {

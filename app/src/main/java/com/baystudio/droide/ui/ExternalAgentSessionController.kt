@@ -1,6 +1,8 @@
 package com.baystudio.droide.ui
 
 import android.content.Context
+import com.baystudio.droide.core.AcpPromptTurn
+import com.baystudio.droide.core.AgentTimeoutPolicy
 import com.baystudio.droide.core.OwnedDevelopmentOperation
 import com.baystudio.droide.core.ApplicationWorkAdmission
 import kotlinx.coroutines.joinAll
@@ -56,6 +58,9 @@ import com.baystudio.droide.core.RetainedEventChannel
 import com.baystudio.droide.core.WorkspaceAgentTextBatcher
 import com.baystudio.droide.core.retainedChars
 import com.baystudio.droide.core.appendBoundedTextTail
+
+private const val UNSENT_STOP_NOTICE = "Stopped before this message was sent to the CLI. Send it again to continue."
+private const val UNCONFIRMED_STOP_NOTICE = "Stopped locally. The CLI did not confirm the end of this turn. Its last partial reply may be missing when you continue."
 
 internal data class ExternalAgentConversationState(
     val sessionId: String? = null,
@@ -139,21 +144,23 @@ internal class ExternalAgentSessionController(
         closed = true
         lifecycleId = null
         val ownedRun = runJob
+        val ownedStop = stopJob
         val ownedLifecycle = lifecycleJob
         val ownedHistory = historyJob
         ownedRun?.cancel()
+        ownedStop?.cancel()
         ownedLifecycle?.cancel()
         ownedHistory?.cancel()
         livePreviewJob?.cancel()
         steerRequestJob?.cancel()
         pendingPrompts.filter { it.recoverySlot == null }.mapNotNull { it.mediaOwnerId }.distinct().forEach(::releaseMediaOwner)
-        pendingPrompts = emptyList(); activeBackend = null
+        pendingPrompts = emptyList(); activeBackend = null; activePromptTurn = null
         activeRun = null
         lifecycleBusyAgentId = null
         historyLoadingAgentId = null
         if (history != null) scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
-                ownedRun?.join(); ownedLifecycle?.join(); ownedHistory?.join()
+                ownedRun?.join(); ownedStop?.join(); ownedLifecycle?.join(); ownedHistory?.join()
                 checkpointJob?.cancel(); checkpointJob?.join()
                 try { history.close() } catch (_: Exception) { /* Never delete a failed database. */ }
             }
@@ -164,6 +171,7 @@ internal class ExternalAgentSessionController(
     private val workspaceReviewFeedback = ExternalWorkspaceReviewFeedback()
     private val runIds = AtomicLong(1)
     private var runJob: Job? = null
+    private var activePromptTurn: AcpPromptTurn? = null
     private var lifecycleJob: Job? = null
     private var lifecycleId: Long? = null
     private var historyJob: Job? = null
@@ -281,7 +289,7 @@ internal class ExternalAgentSessionController(
         catch (_: Exception) { /* The exact owned run remains cancelled and is joined below. */ }
         owned.joinAll()
         mediaCleanupJobs.toList().joinAll()
-        if (activeRun?.runId == run?.runId) { activeRun = null; runJob = null; activeBackend = null }
+        if (activeRun?.runId == run?.runId) { activeRun = null; runJob = null; activeBackend = null; activePromptTurn = null }
         lifecycleBusyAgentId = null; lifecycleId = null; lifecycleJob = null
         historyLoadingAgentId = null; historyJob = null; stoppingAgentId = null
         livePreviewJob?.cancel(); livePreviewJob?.join()
@@ -670,9 +678,11 @@ internal class ExternalAgentSessionController(
         )
         activeRun = ExternalAgentActiveRun(runId, agentId, initial.sessionId)
         activeBackend = host
+        val promptTurn = AcpPromptTurn()
+        activePromptTurn = promptTurn
         livePreviewJob?.cancel(); livePreviewJob = null
         livePreviewRunId = runId; liveAnswerPreview.setLength(0); liveThoughtPreview.setLength(0)
-        runJob = scope.launch(start = CoroutineStart.LAZY) {
+        runJob = scope.launch(promptTurn, start = CoroutineStart.LAZY) {
             var savedTurn = false
             var savedHistoryId: String? = null
             val published = java.util.concurrent.atomic.AtomicReference<String?>(null)
@@ -738,6 +748,7 @@ internal class ExternalAgentSessionController(
                     }
                     foreground("${spec.displayName} task") {
                         requireAdmissionOpen()
+                        promptTurn.enterBackend()
                         host.runMediaTurn(agentId, prompt, media, this@ExternalAgentSessionController[agentId].historyId ?: mediaOwnerId,
                             mode, resumeSessionId = initial.sessionId) { event ->
                             if (event is WorkspaceAgentEvent.Status && event.publishedFiles) {
@@ -763,7 +774,8 @@ internal class ExternalAgentSessionController(
                 if (activeRun?.runId != runId) return@launch
                 flushLivePreview(runId, agentId)
                 val current = this@ExternalAgentSessionController[agentId]
-                val redirected = result.stopReason == "cancelled" && pendingPrompts.any { it.agentId == agentId && it.input.delivery == AgentPromptDelivery.STEER }
+                val redirected = stoppingAgentId != agentId && result.stopReason == "cancelled" &&
+                    pendingPrompts.any { it.agentId == agentId && it.input.delivery == AgentPromptDelivery.STEER }
                 val terminalStatus = when (result.stopReason) {
                     "end_turn" -> PluginHistoryStatus.COMPLETED
                     "cancelled", "max_tokens", "max_turn_requests", "refusal" -> PluginHistoryStatus.STOPPED
@@ -810,12 +822,17 @@ internal class ExternalAgentSessionController(
                 val resourceFailure = eventOverflow.get() || this@ExternalAgentSessionController[agentId].persistenceError?.startsWith("Output arrived faster") == true
                 val deliveryFailure = eventDeliveryFailure.get()
                 val failed = resourceFailure || deliveryFailure
-                val reason = when {
+                val deliveryNotice = when {
+                    promptTurn.stoppedBeforeSend -> UNSENT_STOP_NOTICE
+                    promptTurn.stoppedWithoutReply -> UNCONFIRMED_STOP_NOTICE
+                    else -> null
+                }
+                val failureNotice = when {
                     deliveryFailure -> "Agent updates could not be delivered. Work was stopped; saved partial history was kept."
                     resourceFailure -> "The Agent produced updates faster than they could be saved. Work was stopped to protect device memory; saved history was kept."
-                    else -> "Stopped."
+                    else -> null
                 }
-                val stopMessage = listOfNotNull(reason, published.get()).joinToString("\n")
+                val stopMessage = listOfNotNull(failureNotice ?: deliveryNotice ?: "Stopped.", published.get()).joinToString("\n")
                 if (savedTurn) finishHistory(runId, agentId, checkNotNull(savedHistoryId), null, listOf(stopMessage), if (failed) PluginHistoryStatus.FAILED else PluginHistoryStatus.STOPPED)
                 if (activeRun?.runId == runId) {
                     val current = this@ExternalAgentSessionController[agentId]
@@ -823,7 +840,7 @@ internal class ExternalAgentSessionController(
                         configuration = null,
                         messages = if (!savedTurn) current.messages + transcript.messages(current.liveText.takeIf { it.isNotBlank() },
                             if (failed) PluginHistoryStatus.FAILED else PluginHistoryStatus.STOPPED, current.liveMedia) +
-                            listOfNotNull(published.get()?.let { AgentMessage("assistant", it) }) else current.messages,
+                            listOfNotNull(deliveryNotice, published.get()).map { AgentMessage("assistant", it) } else current.messages,
                         streamParts = emptyList(),
                         progress = current.progress.finish(if (failed) AgentActivityKind.FAILED else AgentActivityKind.STOPPED),
                         liveText = "", liveThought = "", activity = listOf(stopMessage), persistenceError = if (failed) stopMessage else current.persistenceError)
@@ -836,7 +853,8 @@ internal class ExternalAgentSessionController(
                 val failureDetail = if (error is WorkspaceProcessRecoveryRequiredException) {
                     error.message ?: "CLI session recovery is required. Your workspace files were preserved."
                 } else "${spec.displayName} error: ${error.message ?: "unknown error"}"
-                val message = listOfNotNull(failureDetail, published.get()).joinToString("\n")
+                val stopNotice = UNCONFIRMED_STOP_NOTICE.takeIf { promptTurn.stoppedWithoutReply }
+                val message = listOfNotNull(failureDetail, stopNotice, published.get()).joinToString("\n")
                 states[agentId] = current.copy(
                     configuration = null,
                     messages = current.messages + (if (!savedTurn) transcript.messages(current.liveText.takeIf { it.isNotBlank() },
@@ -853,7 +871,7 @@ internal class ExternalAgentSessionController(
                     liveAnswerPreview.setLength(0); liveThoughtPreview.setLength(0)
                 }
                 if (activeRun?.runId == runId) {
-                    activeRun = null; runJob = null; activeBackend = null
+                    activeRun = null; runJob = null; activeBackend = null; activePromptTurn = null
                     steerRequestJob?.cancel(); steerRequestJob = null
                     if (completedNormally && stoppingAgentId == null && admissionOpen() && pendingFinish == null) promoteNext(host, spec)
                 }
@@ -1031,25 +1049,43 @@ internal class ExternalAgentSessionController(
         val job = if (run != null) runJob else if (lifecycleBusyAgentId != null) lifecycleJob else historyJob
         // Stop may win before the lazy history job reaches its cancellation catch.
         if (run == null && lifecycleBusyAgentId == null) recordUnverifiedInitialHistory(agentId)
+        val delivery = if (run != null) activePromptTurn?.requestStop() else null
         stoppingAgentId = agentId
-        states[agentId] = this[agentId].let { it.copy(configuration = null, activity = listOf("Stopped."),
-            progress = it.progress.finish(AgentActivityKind.STOPPED)) }
+        steerRequestJob?.cancel()
+        val status = when (delivery) {
+            AcpPromptTurn.Delivery.Unsent -> UNSENT_STOP_NOTICE
+            is AcpPromptTurn.Delivery.Dispatched -> "Stopping…"
+            else -> "Stopped."
+        }
+        states[agentId] = this[agentId].let { state ->
+            state.copy(configuration = null, activity = listOf(status), progress =
+                if (delivery is AcpPromptTurn.Delivery.Dispatched) state.progress else state.progress.finish(AgentActivityKind.STOPPED))
+        }
         if (run == null) lifecycleId = null
-        // Cancelling the owned operation also reaches a bootstrap that has not published a session id yet,
-        // including a job not yet dispatched. Keep new submissions blocked until the old operation is cleaned up.
-        job?.cancel()
+        // Stop bootstrap and unsent work immediately. For a dispatched ACP prompt, keep its
+        // reader alive just long enough for the CLI to finish the same request and save its context.
+        if (delivery !is AcpPromptTurn.Delivery.Dispatched) job?.cancel()
         stopJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                if (host != null && run?.sessionId != null) {
-                    withTimeoutOrNull(3_000) { host.cancel(run.agentId, run.sessionId) }
+                if (delivery is AcpPromptTurn.Delivery.Dispatched) {
+                    withTimeoutOrNull(AgentTimeoutPolicy.ACP_STOP_GRACE_MS) { delivery.cancelAndAwait() }
+                } else if (delivery === AcpPromptTurn.Delivery.Untracked && host != null && run?.sessionId != null) {
+                    withTimeoutOrNull(AgentTimeoutPolicy.ACP_STOP_GRACE_MS) { host.cancel(run.agentId, run.sessionId) }
                 }
-            } catch (cancelled: CancellationException) { throw cancelled }
+            } catch (cancelled: CancellationException) { currentCoroutineContext().ensureActive() }
             catch (_: Exception) { /* Stop still cancels the exact UI-owned operation. */ }
             finally {
+                job?.cancel()
                 try { job?.join() } finally {
-                    states[agentId] = this@ExternalAgentSessionController[agentId].let { it.copy(configuration = null, liveText = "", liveThought = "") }
+                    val state = this@ExternalAgentSessionController[agentId]
+                    // A job cancelled before its first dispatch has no catch block to publish its notice.
+                    val unsent = delivery === AcpPromptTurn.Delivery.Unsent && uncheckpointedPrompt?.originRunId == run?.runId &&
+                        state.messages.lastOrNull()?.role == "user"
+                    states[agentId] = state.copy(configuration = null, liveText = "", liveThought = "",
+                        activity = if (state.activity == listOf("Stopping…")) listOf("Stopped.") else state.activity,
+                        messages = if (unsent) state.messages + AgentMessage("assistant", UNSENT_STOP_NOTICE) else state.messages)
                     if (run == null) { lifecycleBusyAgentId = null; lifecycleJob = null; historyLoadingAgentId = null; historyJob = null }
-                    else if (activeRun?.runId == run.runId) { activeRun = null; runJob = null }
+                    else if (activeRun?.runId == run.runId) { activeRun = null; runJob = null; activeBackend = null; activePromptTurn = null }
                     stoppingAgentId = null
                 }
             }
