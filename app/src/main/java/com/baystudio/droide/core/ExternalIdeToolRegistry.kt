@@ -11,6 +11,7 @@ internal object ExternalIdeToolRegistry {
     interface Provider {
         val definitions: JsonArray
         val acpBrowser: AcpBrowserTool? get() = null
+        fun forAcp(session: AcpBrowserSession): Provider? = acpBrowser?.provider(this, session)
         suspend fun call(name: String, arguments: JsonObject): String
         fun close() = Unit
     }
@@ -60,10 +61,10 @@ internal object ExternalIdeToolRegistry {
     fun forAcp(binding: Binding, session: AcpBrowserSession): Binding {
         val parent = synchronized(entries) { entries[binding.workspaceId]?.takeIf { it.binding == binding } }
             ?: error("IDE workspace was replaced during ACP startup")
-        val tool = parent.provider.acpBrowser ?: return binding
-        val child = Entry(binding.copy(token = UUID.randomUUID().toString()), tool.provider(parent.provider, session))
+        val provider = parent.provider.forAcp(session) ?: return binding
+        val child = Entry(binding.copy(token = UUID.randomUUID().toString()), provider)
         synchronized(entries) {
-            check(entries[binding.workspaceId] === parent && session.lifetime.isActive) { "ACP browser connection expired" }
+            check(entries[binding.workspaceId] === parent && session.lifetime.isActive) { "ACP connection expired" }
             parent.connections[child.binding.token] = child
             session.attach()
         }
@@ -76,9 +77,9 @@ internal object ExternalIdeToolRegistry {
     suspend fun <T> use(workspaceId: String?, token: String? = null, action: suspend (Provider) -> T): T =
         useBound(workspaceId, token, true, action)
 
-    /** Installation and browser consent can wait for the user. Their owners cancel them on retirement. */
+    /** Transfers and interactive consent may outlive an observation timeout. Disconnect and owner cancellation still apply. */
     suspend fun call(workspaceId: String?, token: String, name: String, args: JsonObject): String =
-        useBound(workspaceId, token, name != "droide_toolchain" && name != AcpBrowserTool.NAME) { it.call(name, args) }
+        useBound(workspaceId, token, name != "droide_toolchain" && name != AcpBrowserTool.NAME && name != "droide_storage") { it.call(name, args) }
 
     private suspend fun <T> useBound(workspaceId: String?, token: String?, bounded: Boolean,
         action: suspend (Provider) -> T): T = coroutineScope {

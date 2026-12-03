@@ -29,19 +29,23 @@ The native `storage` and external `droide_storage` adapters use the same `Storag
 | Operation | Behavior |
 | --- | --- |
 | status / locations | Report build support, user choice, Android grant, generation and available volumes |
-| list | Immediate children only, capped at 150 entries; explicit truncation |
+| list | Sorted immediate children. Pass `next_cursor` back as `cursor` on the same directory for the next page. Optional `limit` is 1–150. |
 | stat | Type, size and content version; regular-file versions stream SHA-256 |
 | read | UTF-8 files up to 64 KiB; output pages up to 4,000 characters |
 | write | New text file only, up to 64 KiB; never replaces an existing destination |
 | mkdir | Create one directory; reports namespace durability separately |
 | copy / export | Stream an exact regular file to a new shared destination, up to 4 GiB |
 | import | Stream into a new project file through the existing repository and document guard |
-| move | Rename without replacement within one volume; requires the observed version |
+| move | Move to a new name within the same volume using the observed version. On Android volumes that reject an exclusive rename, a regular file needs enough free space for a verified copy. |
 | delete | Remove a regular file to an adjacent retained recovery name; requires its version |
 
 The external bridge retains its 4,096-byte request limit and accepts at most 1,500 content characters. Its terminal remains available for larger writes, overwrites, directory operations and cross-volume workflows. Tool limits are not extension whitelists or restrictions on the authorized terminal.
 
 The existing permission engine checks concrete targets before reusable volume-scoped session approval. DENY always wins. Changing storage generation invalidates reuse, and closing a bridge clears its grants. Read-only agent modes cannot mutate shared files. Arbitrary shell commands retain the existing shell and ambiguous-command permission gates; no CLI skip-approval flags are added.
+
+In ACP chat, `droide_storage` follows the active prompt even when the browser is disabled. Plan can inspect and read. Edit can request changes. Stop cancels outstanding storage requests and approval dialogs. A session grant can carry across prompts in the same conversation and mode. Switching conversation or mode, or disconnecting, expires it. A CLI launched from the terminal has its own approval scope.
+
+Concurrent storage-tool calls on unrelated files can proceed during a transfer. Calls that use the same file, or a path under a directory being moved, wait for the conflicting operation. A directory listing can run during child writes. Its cursor is the last name returned, so changes by an app or terminal between pages can affect subsequent results.
 
 Shared-storage changes are direct. They do not enter project review, project Undo or an implicit SAF synchronization. Import/export explicitly uses the saved project repository. A changed linked folder remains subject to the existing conflict checks on its next synchronization.
 
@@ -49,11 +53,13 @@ CLI import results identify the saved editor workspace as their target. An activ
 
 ## Transfers and failure handling
 
-File access uses existing anchored directory descriptors and rejects symlink escapes. Structured writes use a sibling staging name, flush contents, then publish without replacing another file. If interrupted, the final destination is not silently retried and the `.droide-transfer-*` stage remains available for inspection. A published file whose directory sync is unsupported reports that separately.
+File access uses existing anchored directory descriptors and rejects symlink escapes. Where the volume supports exclusive rename, a write, copy or export streams into a sibling `.droide-transfer-*` file, flushes it and publishes it atomically. An interruption can leave staged data in that file.
+
+On Android shared volumes that reject exclusive rename, Droide writes a small `.droide-transfer-*` receipt with the destination name and expected byte count, then creates the destination exclusively. Its name can be visible to other apps during the transfer. Droide streams the payload once, flushes it, reads it back to verify SHA-256, and removes the receipt on success. A transfer interrupted after destination creation can leave both the partial destination and its receipt. Inspect both before retrying. An existing destination is preserved. The result reports directory synchronization through `durable`, and reports the path if a receipt could not be cleaned up.
 
 Deletion retains `.droide-removed-*` data rather than claiming that it freed space. Review that copy before explicitly purging it. Cross-volume move has no implicit copy-and-delete fallback. Read-only media, unmounted media, changed sources, lost permission and cancellation do not become empty successful results.
 
-Move pins the observed source, checks its current path identity immediately before rename, and verifies the destination afterward. If a concurrent writer changes the entry, it reports that review is required and does not attempt a destructive rollback. These checks do not lock other applications out of shared storage.
+Move pins the observed source and checks its path identity. On a volume without exclusive rename, a regular-file move verifies the new copy and synchronizes its directory before retiring the source. Droide checks the retired source and the destination again before cleaning up. A directory move reserves a new empty destination and moves the subtree there. When a move requires review, inspect the paths reported. Other applications can still change shared files independently.
 
 Shared Android storage does not guarantee POSIX permissions, executable files, symlinks or locking. Use the private project/workstation for native builds and install runtimes on demand as before.
 
@@ -66,5 +72,7 @@ Only saved file bytes are exposed. Internal state, sensitive paths and symlinks 
 ## Validation
 
 Focused tests live in `app/src/test/java/com/baystudio/droide/core/storage`. They cover mount scope, preservation of cwd/environment, unavailable grants, path escape, publication conflicts, exact binary transfer, version checks, read-only modes, cancellation of authority, session grants and shared-document identity. Existing Run/compiler and terminal-launch regressions must continue to pass.
+
+`SharedStorageTransferDeviceTest` exercises the mounted Downloads filesystem. Use the AndroidJUnitRunner lane (`-PDROIDE_FRONTEND_DEVICE_TESTS=true`) with device storage enabled in the build and granted in Settings on the test device. The test creates its own folders, compares binary contents after move and recoverable delete, and interrupts an export after its first chunk to exercise recovery. It skips when Downloads access is unavailable.
 
 Device acceptance additionally requires Android all-files grant/revoke, a secondary Android user, available removable media, physical Files-app copy-out, existing versus newly opened PTY/CLI sessions, and foreground/background Exit. Host JVM tests do not establish those device results. Do not change release/signing identity or publish a build merely because these tests pass.

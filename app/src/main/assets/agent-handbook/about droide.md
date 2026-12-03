@@ -618,13 +618,15 @@ Existing terminal, SSH and CLI processes retain their launch mounts. Turning the
 Internal state, credential paths, symlinks and stale project identities are excluded. Clients requiring seekable files or very large folder listings should use Explorer Export. Files already copied elsewhere remain at their chosen destination after unsharing.
 
 **Agent tools and synchronization**
-Use native `storage(operation="status")` or external `droide_storage` to check support, choice, grant and volumes. Status refreshes after approval and rejects a closed owner. Workspace tools remain project-relative; storage operations take absolute shared paths, except project-relative import targets/export sources. `stat` supplies the version required for move/delete. Read output is bounded; writes/copies/imports/exports create new files without replacing existing destinations.
+Use native `storage(operation="status")` or external `droide_storage` to check support, choice, grant and volumes. Status refreshes after approval and rejects a closed owner. Workspace tools remain project-relative. Storage operations take absolute shared paths, except project-relative import targets/export sources. For `list`, pass the returned `next_cursor` as `cursor` on the same directory to continue. `stat` supplies the version required for move/delete. Read output is bounded. Writes, copies, imports and exports create new files exclusively.
 
 Import uses the saved project repository and its unsaved-document guard. A CLI result labels the editor workspace explicitly; the CLI review copy receives the file through the next normal conflict-aware mirror refresh. Do not overwrite an active CLI copy or assume an import changed an unsaved editor buffer. Export reads saved project bytes.
 
 Shared-file edits are direct, outside project review/Undo and automatic SAF synchronization. Respect agent permissions and explicit DENY; session approval can cover repeated authorized work. CLI-native approvals remain its own responsibility. For existing-file editing, recursive work or cross-volume workflows, use an authorized terminal command.
 
-Move validates source identity before rename and verifies the result afterward. If concurrent changes require review, inspect both locations; do not blindly retry or roll back. Interrupted transfers retain `.droide-transfer-*`; delete retains `.droide-removed-*` rather than claiming freed space. Inspect those records before explicitly purging them. Shared storage may lack execution, symlinks or POSIX metadata; keep toolchains, caches and active builds in the private workspace.
+ACP storage tools follow the active conversation and mode. Plan permits reads. Edit can request changes. Stop cancels pending requests. Session approvals expire when the conversation or mode changes or the connection closes.
+
+Move checks the source identity and verifies the result. On some Android volumes a regular-file move requires room for a second copy. If a transfer is interrupted, inspect its `.droide-transfer-*` file. Depending on the volume it contains staged data or a receipt naming the partial destination and its expected size. Keep existing files until you have checked them. Delete retains the data under `.droide-removed-*`. Shared storage may lack execution, symlinks or POSIX metadata. Keep toolchains, caches and active builds in the private workspace.
 
 ## 22. SSH login and network troubleshooting
 

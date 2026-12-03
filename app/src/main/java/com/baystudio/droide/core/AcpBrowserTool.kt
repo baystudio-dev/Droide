@@ -1,11 +1,10 @@
 package com.baystudio.droide.core
 
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
-/** The MCP connection can discover tools during startup. Only an admitted ACP prompt can use the DOM. */
+/** The MCP connection can discover tools at startup. Browser and storage calls are bound to an active ACP prompt. */
 internal class AcpBrowserSession(parent: Job) {
     val lifetime = Job(parent)
     @Volatile private var active: Turn? = null
@@ -14,13 +13,13 @@ internal class AcpBrowserSession(parent: Job) {
 
     fun attach() { attached = true }
 
-    class Grants(val mode: WorkspaceAgentMode, parent: Job) {
+    class Grants(val sessionId: String, val mode: WorkspaceAgentMode, parent: Job) {
         val id = "acp-browser-${UUID.randomUUID()}"
         val job = Job(parent)
-        private val cleanupBound = AtomicBoolean()
+        private val cleanup = mutableSetOf<(String) -> Unit>()
 
-        fun onRevoke(release: (String) -> Unit) {
-            if (cleanupBound.compareAndSet(false, true)) job.invokeOnCompletion { release(id) }
+        @Synchronized fun onRevoke(release: (String) -> Unit) {
+            if (cleanup.add(release)) job.invokeOnCompletion { release(id) }
         }
     }
 
@@ -32,9 +31,9 @@ internal class AcpBrowserSession(parent: Job) {
     @Synchronized fun begin(sessionId: String, mode: WorkspaceAgentMode) {
         end()
         if (!attached) return
-        check(lifetime.isActive) { "ACP browser connection is closed" }
-        if (grants != null && grants?.mode != mode) revoke()
-        active = Turn(sessionId, mode, grants ?: Grants(mode, lifetime).also { grants = it })
+        check(lifetime.isActive) { "ACP connection is closed" }
+        if (grants != null && (grants?.mode != mode || grants?.sessionId != sessionId)) revoke()
+        active = Turn(sessionId, mode, grants ?: Grants(sessionId, mode, lifetime).also { grants = it })
     }
 
     @Synchronized fun end() {
@@ -53,13 +52,13 @@ internal class AcpBrowserSession(parent: Job) {
     fun close() { lifetime.cancel(); revoke() }
 
     suspend fun <T> use(block: suspend (Turn, () -> Boolean) -> T): T = coroutineScope {
-        val turn = checkNotNull(active) { "Browser tools require an active ACP prompt" }
+        val turn = checkNotNull(active) { "This tool requires an active ACP prompt" }
         val call = currentCoroutineContext().job
-        val stop = turn.job.invokeOnCompletion { call.cancel(CancellationException("ACP browser turn ended")) }
+        val stop = turn.job.invokeOnCompletion { call.cancel(CancellationException("ACP prompt ended")) }
         fun current() = call.isActive && turn.job.isActive && active === turn
         try {
-            check(current()) { "ACP browser turn ended" }
-            block(turn, ::current).also { call.ensureActive(); check(current()) { "ACP browser turn ended" } }
+            check(current()) { "ACP prompt ended" }
+            block(turn, ::current).also { call.ensureActive(); check(current()) { "ACP prompt ended" } }
         } finally { stop.dispose() }
     }
 }

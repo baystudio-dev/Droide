@@ -50,8 +50,17 @@ internal class ExternalIdeTools(
                 val property = value.jsonObject
                 val supported = if (native == "toolchain" && key == "operation") JsonObject(property +
                     ("enum" to JsonArray(property.getValue("enum").jsonArray.filterNot { it == JsonPrimitive("refresh_environment") }))) else property
-                if (supported["type"] == JsonPrimitive("string")) JsonObject(supported + ("maxLength" to JsonPrimitive(if (native == "storage" && key == "content") 1500 else if (native == "storage" && key in setOf("path", "destination")) 1000 else if (native == "skill" && key == "content") 2000 else if (native == "skill" || key in setOf("path", "destination")) 500 else 256)))
-                else supported
+                if (supported["type"] != JsonPrimitive("string") || (native == "storage" && key == "cursor")) supported
+                else {
+                    val length = when {
+                        native == "storage" && key == "content" -> 1500
+                        native == "storage" && key in setOf("path", "destination") -> 1000
+                        native == "skill" && key == "content" -> 2000
+                        native == "skill" || key in setOf("path", "destination") -> 500
+                        else -> 256
+                    }
+                    JsonObject(supported + ("maxLength" to JsonPrimitive(length)))
+                }
             }
             add(buildJsonObject {
                 put("name", name)
@@ -71,7 +80,30 @@ internal class ExternalIdeTools(
         }
     }
 
-    override suspend fun call(name: String, arguments: JsonObject): String = withContext(Dispatchers.IO) {
+    private val releaseAcpStorage: (String) -> Unit = { owner ->
+        approvals.clearSessionApprovals(owner, EXTERNAL_ACP_PERMISSION_SCOPE)
+    }
+
+    override fun forAcp(session: AcpBrowserSession): ExternalIdeToolRegistry.Provider? {
+        val browser = super.forAcp(session)
+        if (storage == null) return browser
+        val base = browser ?: this
+        return object : ExternalIdeToolRegistry.Provider {
+            override val definitions get() = base.definitions
+            override fun close() = session.close()
+            override suspend fun call(name: String, arguments: JsonObject): String {
+                if (name != "droide_storage") return base.call(name, arguments)
+                return session.use { turn, _ ->
+                    turn.grants.onRevoke(releaseAcpStorage)
+                    execute(name, arguments, turn)
+                }
+            }
+        }
+    }
+
+    override suspend fun call(name: String, arguments: JsonObject) = execute(name, arguments, null)
+
+    private suspend fun execute(name: String, arguments: JsonObject, turn: AcpBrowserSession.Turn?): String = withContext(Dispatchers.IO) {
         checkCurrent()
         val native = names[name] ?: error("Unknown IDE tool: $name")
         require(native != "toolchain" || arguments["operation"] != JsonPrimitive("refresh_environment")) {
@@ -98,9 +130,15 @@ internal class ExternalIdeTools(
         }
         try {
             val result = when (native) {
-                "storage" -> requireNotNull(storage).execute(arguments, AgentMode.BUILD, ::checkCurrent) { action, resource, grant ->
-                    com.baystudio.droide.core.storage.StorageToolAccess.allow(permissions, approvals, action, resource, grant,
-                        reads.permissionScope, AgentRequestProvenance.primary(storageSessionId), ::checkCurrent)
+                "storage" -> {
+                    val mode = if (turn == null || turn.mode == WorkspaceAgentMode.EDIT) AgentMode.BUILD else AgentMode.PLAN
+                    val scope = if (turn == null) reads.permissionScope else EXTERNAL_ACP_PERMISSION_SCOPE
+                    val owner = AgentRequestProvenance.primary(turn?.owner ?: storageSessionId)
+                    fun active() { checkCurrent(); turn?.job?.ensureActive() }
+                    requireNotNull(storage).execute(arguments, mode, ::active) { action, resource, grant ->
+                        com.baystudio.droide.core.storage.StorageToolAccess.allow(permissions, approvals, action, resource,
+                            grant, scope, owner, ::active)
+                    }
                 }
                 "document", "audio" -> requireNotNull(media).execute(native, arguments, AgentMode.BUILD, current = ::checkCurrent) { action, resource -> allow(action, resource); null }
                 "skill" -> SkillToolOperations.execute(arguments, requireNotNull(skills), AgentMode.BUILD) { action, resource ->

@@ -5,10 +5,8 @@ import java.io.File
 import java.io.InputStream
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
-import java.util.UUID
+import java.util.TreeSet
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 internal class StorageOperationService(
@@ -49,22 +47,19 @@ internal class StorageOperationService(
         if (destination != null && destination !== source) authorize(destination, "edit")
         if (operation == "import") allow("edit", projectPath(args.string("destination")), args.string("destination"))
         if (operation == "export") allow("read", projectPath(path), path)
-        mutationMutex.withLock {
+        val writes = buildSet {
+            destination?.let { add(it.file.path) }
+            if (operation in setOf("move", "delete")) add(requireNotNull(source).file.path)
+            if (operation == "import") add(files.resolveChecked(args.string("destination")).canonicalPath)
+        }
+        val reads = buildSet {
+            source?.let { if (it.file.path !in writes) add(it.file.path) }
+            if (operation == "export") add(files.resolveChecked(path).canonicalPath)
+        }
+        StorageOperationLocks.withPaths(reads, writes) {
             checkCurrent()
             val result = when (operation) {
-                "list" -> requireNotNull(source).open().use { anchor ->
-                    val children = mutableListOf<JsonElement>()
-                    var truncated = false
-                    try {
-                        anchor.forEachChild(source.relative) { name ->
-                            checkCurrent()
-                            if (children.size >= 150) throw ListingComplete()
-                            val relative = listOf(source.relative, name).filter { it.isNotEmpty() }.joinToString("/")
-                            children += buildJsonObject { put("name", name); put("kind", anchor.kind(relative).name.lowercase()) }
-                        }
-                    } catch (_: ListingComplete) { truncated = true }
-                    buildJsonObject { put("entries", JsonArray(children)); put("truncated", truncated) }
-                }
+                "list" -> list(requireNotNull(source), args, ::checkCurrent)
                 "stat" -> requireNotNull(source).open().use { anchor ->
                     val kind = if (source.relative.isEmpty()) AnchoredWorkspaceFiles.Kind.DIRECTORY else anchor.kind(source.relative)
                     buildJsonObject {
@@ -132,104 +127,172 @@ internal class StorageOperationService(
         }
     }
 
-    private fun moveOrDelete(source: Target, destination: Target?, expected: String, current: () -> Unit): JsonObject {
-        require(source.relative.isNotEmpty() && expected.isNotBlank()) { "Read stat/version first; volume roots cannot be moved or deleted" }
-        source.open().use { anchor ->
-            val kind = anchor.kind(source.relative)
-            val directoryKey = if (kind == AnchoredWorkspaceFiles.Kind.DIRECTORY) anchor.directoryKey(source.relative) else null
-            (if (directoryKey == null) anchor.openRead(source.relative) else null).use { original ->
-                val before = original?.observe()
-                val actualVersion = if (original != null) version(original, current) else "directory:$directoryKey"
-                check(actualVersion == expected) { "File version changed; inspect it again" }
-                fun verifySource() {
-                    if (before != null) anchor.openRead(source.relative).use { input ->
-                        check(sameObservation(input.observe(), before)) { "Source changed before move; inspect it again" }
-                    } else check(anchor.directoryKey(source.relative) == directoryKey) { "Directory changed before move; inspect it again" }
-                }
-                if (destination != null) {
-                    require(source.volume.path == destination.volume.path) { "Cross-volume move requires copy, verification, then explicit delete" }
-                    current()
-                    destination.open().use { target ->
-                        verifySource()
-                        anchor.moveNoReplace(source.relative, target, destination.relative)
-                        try {
-                            if (before != null) target.openRead(destination.relative).use { moved ->
-                                val after = moved.observe()
-                                // Rename changes ctime; compare identity/content metadata and the still-pinned source.
-                                check(sameFileMetadata(after, before) && sameObservation(after, requireNotNull(original).observe())) {
-                                    "File changed during move"
-                                }
-                            } else check(target.directoryKey(destination.relative) == directoryKey) { "Directory changed during move" }
-                        } catch (failure: Exception) {
-                            throw java.io.IOException("Move needs review; inspect source and destination ${destination.file}. No data was purged.", failure)
-                        }
-                    }
-                    return buildJsonObject { put("moved", true) }
-                }
-                require(kind == AnchoredWorkspaceFiles.Kind.FILE) { "Structured delete accepts regular files only; use an approved terminal command for directories" }
-                val retained = ".droide-removed-${UUID.randomUUID()}"
-                val parentRelative = source.relative.substringBeforeLast('/', "")
-                anchor.openDirectory(parentRelative).use { parent ->
-                    current()
-                    verifySource()
-                    parent.moveNoReplace(source.file.name, parent, retained)
-                    try {
-                        parent.openRead(retained).use { input ->
-                            check(version(input, current) == expected) { "File changed; removed copy retained for recovery" }
-                            current()
-                            return buildJsonObject { put("removed", true); put("purged", false)
-                                put("retained_path", File(source.file.parentFile, retained).path) }
-                        }
-                    } catch (failure: Exception) {
-                        throw java.io.IOException("Removal needs review; data retained at ${File(source.file.parentFile, retained)}", failure)
+    private fun list(source: Target, args: JsonObject, current: () -> Unit): JsonObject {
+        val limit = args["limit"]?.let {
+            require(it is JsonPrimitive && !it.isString) { "List limit must be an integer between 1 and 150" }
+            requireNotNull(it.intOrNull).also { count -> require(count in 1..150) { "List limit must be between 1 and 150" } }
+        } ?: 150
+        val after = args["cursor"]?.let {
+            require(it is JsonPrimitive && it.isString) { "Use next_cursor from the previous list page" }
+            it.content.also { name -> require(name.isNotEmpty() && '/' !in name && name.length <= 255) { "Invalid list cursor" } }
+        }
+        val names = TreeSet<String>()
+        return source.open().use { anchor ->
+            var truncated = false
+            anchor.forEachChild(source.relative) { name ->
+                current()
+                if (after == null || name > after) {
+                    if (names.size < limit) names.add(name)
+                    else {
+                        truncated = true
+                        if (name < names.last()) { names.pollLast(); names.add(name) }
                     }
                 }
             }
+            // Leave room for both layers of JSON escaping and the external MCP response envelope.
+            var bytes = 0
+            var last: String? = null
+            val entries = buildJsonArray {
+                for (name in names) {
+                    current()
+                    val relative = if (source.relative.isEmpty()) name else "${source.relative}/$name"
+                    val entry = buildJsonObject { put("name", name); put("kind", anchor.kind(relative).name.lowercase()) }
+                    val size = entry.toString().toByteArray(Charsets.UTF_8).size + 1
+                    if (bytes + size > 16_000) { truncated = true; break }
+                    bytes += size
+                    add(entry)
+                    last = name
+                }
+            }
+            buildJsonObject {
+                put("truncated", truncated)
+                if (truncated) put("next_cursor", requireNotNull(last))
+                put("entries", entries)
+            }
+        }
+    }
+
+    private fun moveOrDelete(source: Target, destination: Target?, expected: String, current: () -> Unit): JsonObject {
+        require(source.relative.isNotEmpty() && expected.isNotBlank()) { "Read stat/version first; volume roots cannot be moved or deleted" }
+        if (destination != null) {
+            require(source.volume.path == destination.volume.path) { "Cross-volume move requires copy, verification, then explicit delete" }
+            require(destination.relative.isNotEmpty() && source.file != destination.file &&
+                !destination.file.toPath().startsWith(source.file.toPath())) { "Choose a separate destination outside the source" }
+        }
+        source.openParent().use { parent ->
+            val name = source.file.name
+            val kind = parent.kind(name)
+            val directory = kind == AnchoredWorkspaceFiles.Kind.DIRECTORY
+            require(kind == AnchoredWorkspaceFiles.Kind.FILE || (directory && destination != null)) {
+                "Choose a regular file, or a directory for move"
+            }
+            val key = if (directory) parent.directoryKey(name) else null
+            (if (directory) null else parent.openRead(name)).use { original ->
+                val before = original?.observe()
+                check((if (original == null) "directory:$key" else version(original, current)) == expected) {
+                    "File version changed; inspect it again"
+                }
+                fun verifySource() {
+                    if (original == null) check(parent.directoryKey(name) == key) { "Source directory changed" }
+                    else {
+                        check(sameObservation(requireNotNull(before), original.observe())) { "Source file changed" }
+                        SharedStorageFiles.verifyNamed(parent, name, original.observe())
+                    }
+                }
+                if (destination == null) {
+                    current(); verifySource()
+                    val retained = SharedStorageFiles.retain(parent, name)
+                    val path = File(source.file.parentFile, retained).path
+                    try {
+                        parent.openRead(retained).use { check(version(it, current) == expected) { "Removed file changed" } }
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException) throw failure
+                        throw java.io.IOException("Removal needs review; data retained at $path", failure)
+                    }
+                    return buildJsonObject { put("removed", true); put("purged", false); put("retained_path", path) }
+                }
+                destination.openParent().use { target ->
+                    val to = destination.file.name
+                    current(); verifySource()
+                    if (!SharedStorageFiles.tryMove(parent, name, target, to)) {
+                        if (original != null) return copyThenMove(source, destination, parent, target, original,
+                            expected, current, ::verifySource)
+                        SharedStorageFiles.moveDirectory(parent, name, target, to, destination.file) { current(); verifySource() }
+                    }
+                    try {
+                        if (original == null) check(target.directoryKey(to) == key) { "Moved directory changed" }
+                        else {
+                            check(sameFileMetadata(requireNotNull(before), original.observe())) { "Moved file changed" }
+                            SharedStorageFiles.verifyNamed(target, to, original.observe())
+                        }
+                    } catch (failure: Exception) {
+                        throw java.io.IOException("Move needs review; inspect ${source.file} and ${destination.file}", failure)
+                    }
+                    return buildJsonObject { put("moved", true) }
+                }
+            }
+        }
+    }
+
+    private fun copyThenMove(source: Target, destination: Target, parent: AnchoredWorkspaceFiles,
+                             target: AnchoredWorkspaceFiles, original: AnchoredWorkspaceFiles.OpenedFile,
+                             expected: String, current: () -> Unit, verifySource: () -> Unit): JsonObject {
+        val from = source.file.name
+        val to = destination.file.name
+        // version() consumed the original descriptor. Open the verified name again for the transfer.
+        lateinit var verified: AnchoredWorkspaceFiles.Observation
+        parent.openRead(from).use { input ->
+            verifySource()
+            check(sameObservation(input.observe(), original.observe())) { "Source file changed before transfer" }
+            SharedStorageFiles.publish(target, destination.file, input, original.observe().attributes.size(), current, verifySource) {
+                verified = it
+            }
+        }
+        var sourceLocation = source.file.path
+        try {
+            target.openRead(to).use { copied ->
+                target.forceDirectory()
+                current(); verifySource()
+                check(sameObservation(copied.observe(), verified)) { "Destination changed before retirement" }
+                SharedStorageFiles.verifyNamed(target, to, verified)
+                val retained = SharedStorageFiles.retain(parent, from)
+                sourceLocation = File(source.file.parentFile, retained).path
+                // Retire only after the destination has been flushed, reopened and verified.
+                current()
+                val savedIdentity = parent.openRead(retained).use { saved ->
+                    val identity = saved.observe()
+                    check(version(saved, current) == expected && sameObservation(identity, original.observe())) {
+                        "Source changed during retirement"
+                    }
+                    identity
+                }
+                current()
+                SharedStorageFiles.verifyNamed(target, to, verified)
+                // Android's FUSE layer can report ENOENT on close after the final name is unlinked.
+                original.close()
+                val cleaned = SharedStorageFiles.discardOwned(parent, retained, savedIdentity)
+                return buildJsonObject {
+                    put("moved", true)
+                    if (!cleaned) put("retained_path", sourceLocation)
+                }
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw java.io.IOException("Move needs review. Inspect ${destination.file} and $sourceLocation. ${failure.message}", failure)
         }
     }
 
     private fun publish(target: Target, input: InputStream, bytes: Long, current: () -> Unit,
                         verifySource: () -> Unit = {}): JsonObject {
         require(bytes in 0..MAX_TRANSFER_BYTES && target.relative.isNotEmpty()) { "Unsupported transfer size or destination" }
-        val stage = ".droide-transfer-${UUID.randomUUID()}"
-        val parentRelative = target.relative.substringBeforeLast('/', "")
-        target.open().use { volume -> volume.openDirectory(parentRelative).use { parent ->
-            check(parent.kind(target.file.name) == AnchoredWorkspaceFiles.Kind.ABSENT) { "Destination exists; use a new name. Existing files were preserved" }
-            var created = false
-            var published = false
-            try {
-                parent.createNew(stage).use { output ->
-                    created = true
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        current()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        check(total <= bytes) { "Source size changed" }
-                        output.write(buffer, 0, count)
-                    }
-                    check(total == bytes) { "Transfer ended before all bytes were received" }
-                    verifySource(); current(); output.forceContents()
-                }
-                current()
-                parent.moveNoReplace(stage, parent, target.file.name)
-                published = true
-                val durable = runCatching { parent.forceDirectory() }.isSuccess
-                return buildJsonObject { put("created", true); put("bytes", bytes); put("durable", durable)
-                    if (!durable) put("notice", "File created; filesystem did not confirm directory synchronization. Inspect the destination before retrying.") }
-            } catch (failure: Exception) {
-                if (failure is CancellationException) throw failure
-                throw java.io.IOException(if (created && !published) "Transfer incomplete; retained at ${File(target.file.parentFile, stage)}. ${failure.message}"
-                    else "Transfer failed: ${failure.message}", failure)
-            }
-        } }
+        return target.openParent().use { SharedStorageFiles.publish(it, target.file, input, bytes, current, verifySource) }
     }
 
     private data class Target(val file: File, val volume: SharedStorageVolume) {
         val relative: String get() = file.relativeTo(File(volume.path)).invariantSeparatorsPath.let { if (it == ".") "" else it }
         fun open() = AnchoredWorkspaceFiles(File(volume.path))
+        fun openParent() = open().use { it.openDirectory(relative.substringBeforeLast('/', "")) }
     }
 
     private fun target(snapshot: StorageAccessSnapshot, path: String): Target {
@@ -246,19 +309,9 @@ internal class StorageOperationService(
     private fun version(input: AnchoredWorkspaceFiles.OpenedFile, current: () -> Unit): String {
         val before = input.observe()
         require(before.attributes.size() <= MAX_TRANSFER_BYTES) { "Use terminal tools for this file size" }
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
-        var total = 0L
-        while (true) {
-            current()
-            val count = input.read(buffer)
-            if (count < 0) break
-            total += count
-            check(total <= before.attributes.size()) { "File grew during observation" }
-            digest.update(buffer, 0, count)
-        }
-        check(total == before.attributes.size() && sameObservation(input.observe(), before)) { "File changed during observation" }
-        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        val digest = SharedStorageFiles.checksum(input, before.attributes.size(), current)
+        check(sameObservation(input.observe(), before)) { "File changed during observation" }
+        return digest.joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
     private fun InputStream.readBytesBounded(limit: Int, current: () -> Unit): ByteArray {
@@ -274,9 +327,7 @@ internal class StorageOperationService(
         return output.toByteArray()
     }
 
-    private class ListingComplete : RuntimeException()
     companion object {
-        private val mutationMutex = Mutex()
         private const val MAX_TEXT_BYTES = 65536
         private const val MAX_TRANSFER_BYTES = 4L * 1024 * 1024 * 1024
         val OPERATIONS = setOf("status", "locations", "list", "stat", "read", "write", "mkdir", "copy", "move", "delete", "import", "export")
