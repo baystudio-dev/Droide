@@ -17,6 +17,8 @@ internal class TerminalMousePress {
 
     fun clear() { button = null }
 
+    fun takeButton(): Int? = button.also { clear() }
+
     fun buttonFor(event: MotionEvent, tracking: Boolean): Int? {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             deviceId = event.deviceId

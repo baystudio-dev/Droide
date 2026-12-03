@@ -427,6 +427,55 @@ class DeviceTerminalLinkInteractionTest {
         assertEquals(4, session.input.size)
     }
 
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun movingKeyboardFocusPreservesTheMouseReleaseAndRevokesTheOldIme() = withTerminal { container, view, session, _ ->
+        session.terminalEmulator.appendFromWorker("\u001b[?1000h\u001b[?1006h")
+        assertTrue(view.requestFocus())
+        mouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_PRIMARY, body = view::dispatchTouchEvent)
+        assertTrue(view.isFocused)
+        val previousIme = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(container.requestFocus())
+        previousIme.commitText("stale", 1)
+        mouse(MotionEvent.ACTION_UP, 0, body = view::dispatchTouchEvent)
+        val down = session.input.first()
+        assertTrue(down.startsWith("\u001b[<0;") && down.endsWith('M'))
+        assertEquals(listOf(down, down.dropLast(1) + "m"), session.input)
+        assertTrue(container.isFocused)
+    }
+
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun hidingATerminalEndsTheDragAtItsLastCellOnlyOnce() = withTerminal { _, view, session, _ ->
+        session.terminalEmulator.appendFromWorker("\u001b[?1002h\u001b[?1006h")
+        mouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_PRIMARY, body = view::dispatchTouchEvent)
+        hardwareMouse(MotionEvent.ACTION_MOVE, MotionEvent.BUTTON_PRIMARY, x = 120f, y = 30f, body = view::dispatchTouchEvent)
+        val drag = session.input.last()
+        assertTrue(drag.startsWith("\u001b[<32;"))
+        view.visibility = View.INVISIBLE
+        view.visibility = View.VISIBLE
+        mouse(MotionEvent.ACTION_UP, 0, body = view::dispatchTouchEvent)
+        assertEquals(3, session.input.size)
+        assertEquals("\u001b[<0;" + drag.substringAfter(';').dropLast(1) + "m", session.input.last())
+    }
+
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun switchingSessionsFinishesOnlyTheOldMouseGesture() = withTerminal { _, view, first, _ ->
+        val replacement = Session()
+        val tracking = "\u001b[?1000h\u001b[?1006h"
+        first.terminalEmulator.appendFromWorker(tracking)
+        replacement.terminalEmulator.appendFromWorker(tracking)
+        mouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_SECONDARY, down = 1, body = view::dispatchTouchEvent)
+        val down = first.input.single()
+        view.attachSession(replacement)
+        assertEquals(listOf(down, down.dropLast(1) + "m"), first.input)
+        mouse(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_PRIMARY, down = 2, body = view::dispatchTouchEvent)
+        val nextDown = replacement.input.single()
+        mouse(MotionEvent.ACTION_UP, 0, down = 1, body = view::dispatchTouchEvent)
+        assertEquals(listOf(nextDown), replacement.input)
+        mouse(MotionEvent.ACTION_CANCEL, 0, down = 2, body = view::dispatchTouchEvent)
+        view.release()
+        assertEquals(listOf(nextDown, nextDown.dropLast(1) + "m"), replacement.input)
+    }
+
     @Test fun physicalDeadKeyComposesAndCannotLeakIntoAnotherSession() = withTerminal { _, view, session, _ ->
         view.requestFocus()
         val grave = object : KeyEvent(ACTION_DOWN, KEYCODE_GRAVE) {

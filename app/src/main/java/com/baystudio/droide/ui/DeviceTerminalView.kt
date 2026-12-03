@@ -80,12 +80,20 @@ class DeviceTerminalView @JvmOverloads constructor(
     private val codingKeyboard = CodingKeyboardController(terminal = true)
     private val imeOwner = TerminalImeOwner()
     private val mousePress = TerminalMousePress()
+    private var lastMouseColumn = 1
+    private var lastMouseRow = 1
     private var pendingAccent = 0
 
-    private fun invalidateInput() {
+    private fun invalidateKeyboardInput() {
         imeOwner.invalidate()
         pendingAccent = 0
-        mousePress.clear()
+    }
+
+    private fun invalidateInput() {
+        invalidateKeyboardInput()
+        val button = mousePress.takeButton() ?: return
+        val terminal = model ?: return
+        if (terminal.isMouseTrackingActive()) terminal.sendMouseEvent(button, lastMouseColumn, lastMouseRow, false)
     }
 
     fun applyKeyboardMode(mode: CodingKeyboardMode) = codingKeyboard.applyMode(this, mode)
@@ -237,7 +245,8 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
-        if (!gainFocus) invalidateInput()
+        // Keyboard focus can move while this view still owns an Android pointer gesture.
+        if (!gainFocus) invalidateKeyboardInput()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -446,17 +455,19 @@ class DeviceTerminalView @JvmOverloads constructor(
             if (tracking) {
                 if (button != null) {
                     val (column, row) = visibleCoordinates(event.x, event.y)
+                    lastMouseColumn = column + 1
+                    lastMouseRow = row + 1
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
+                            terminal.sendMouseEvent(button, lastMouseColumn, lastMouseRow, true)
                             requestFocus()
-                            terminal.sendMouseEvent(button, column + 1, row + 1, true)
                         }
                         MotionEvent.ACTION_MOVE -> if (button == TerminalEmulator.MOUSE_LEFT_BUTTON &&
                             event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) {
-                            terminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, column + 1, row + 1, true)
+                            terminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, lastMouseColumn, lastMouseRow, true)
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                            terminal.sendMouseEvent(button, column + 1, row + 1, false)
+                            terminal.sendMouseEvent(button, lastMouseColumn, lastMouseRow, false)
                     }
                 }
                 return true

@@ -58,6 +58,8 @@ fun FileExplorer(
     }
 }
 
+private const val EXPLORER_SEARCH_NOTICE = "explorer.search"
+
 @Composable
 private fun WorkspaceFileExplorer(
     files: FileRepository,
@@ -378,7 +380,8 @@ private fun WorkspaceFileExplorer(
         if (state.sortPreferenceLoaded) refreshController.requestRefresh(refreshLease, state.refreshToken)
     }
     val searchVisible = rememberUiResumed()
-    LaunchedEffect(workspaceKey, state.query, state.refreshToken, searchRevision, searchVisible) {
+    val noticeDismissals = LocalWorkspaceNoticeDismissals.current
+    LaunchedEffect(workspaceKey, state.query, state.refreshToken, searchRevision, searchVisible, noticeDismissals) {
         if (!searchVisible) return@LaunchedEffect
         val requestQuery = state.query
         val clean = cleanedExplorerQuery(requestQuery)
@@ -412,6 +415,8 @@ private fun WorkspaceFileExplorer(
                     page.resultLimitReached -> "Showing first ${page.paths.size} files; narrow the name for more."
                     else -> null
                 }
+                // Only a completed scan can resolve the warning, even when its list row is off screen.
+                if (state.searchNotice == null) noticeDismissals?.clear(noticeSlot(EXPLORER_SEARCH_NOTICE, requestQuery))
                 searchBusy = false
                 hints.receive()
                 delay(750)
@@ -630,7 +635,7 @@ private fun WorkspaceFileExplorer(
 
             if (!treeMode) {
                 LazyColumn(Modifier.fillMaxSize(), state = searchListState) {
-                    state.searchNotice?.let { notice -> item { WorkspaceNotice("explorer.search", notice, owner = state.query,
+                    state.searchNotice?.let { notice -> item { WorkspaceNotice(EXPLORER_SEARCH_NOTICE, notice, owner = state.query,
                         color = if (notice.startsWith("File search failed")) DroideColors.Error else DroideColors.Muted) } }
                     items(state.searchResults.filterNot(ExplorerFilePolicy::isDroideInternalPath), key = { it }) { path ->
                         Row(

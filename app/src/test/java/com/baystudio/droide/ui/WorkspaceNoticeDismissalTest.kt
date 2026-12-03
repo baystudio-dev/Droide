@@ -77,17 +77,52 @@ class WorkspaceNoticeDismissalTest {
         compose.onNodeWithText("work.txt").assertExists()
     }
 
-    @Test fun closingPendingSyncMessageDoesNotPublishAndReviewRemainsAvailable() {
+    @Test fun resolvedSearchLimitIsShownIfTheSameQueryHitsItAgain() {
+        val files = FileRepository(root)
+        val state = ExplorerWorkspaceState().apply { query = "needle" }
+        val matches = (0..200).map { root.resolve("needle-$it") }
+        matches.forEach { it.createNewFile() }
+        val warning = "Showing first 200 files; narrow the name for more."
+        var visible by mutableStateOf(true)
+        compose.setContent { WorkspaceNoticeHost(root.path) { DroideTheme {
+            if (visible) compose.TestFileExplorer(files, state, onOpen = {})
+        } } }
+        fun awaitResult(count: Int, message: String?) = compose.waitUntil(10_000) {
+            compose.runOnIdle { state.searchResults.size == count && state.searchNotice == message }
+        }
+        awaitResult(200, warning)
+        compose.onNodeWithContentDescription("Dismiss message").performClick()
+        compose.runOnIdle { visible = false }
+        compose.waitForIdle()
+        compose.runOnIdle { visible = true }
+        compose.onNodeWithText(warning).assertDoesNotExist()
+
+        val extra = matches.takeLast(2)
+        extra.forEach { assertTrue(it.delete()) }
+        compose.runOnIdle { state.requestRefresh() }
+        awaitResult(199, null)
+        extra.forEach { assertTrue(it.createNewFile()) }
+        compose.runOnIdle { state.requestRefresh() }
+        awaitResult(200, warning)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithText(warning).assertIsDisplayed()
+        compose.runOnIdle { visible = false }
+        compose.waitForIdle()
+        compose.runOnIdle { visible = true }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithText(warning).assertIsDisplayed()
+    }
+
+    @Test fun inspectingPendingSyncFilesDoesNotPublishAndReviewRemainsAvailable() {
         val state = WorkspaceAgentSyncState(phase = WorkspaceAgentSyncPhase.PENDING, sourceRoot = root.path,
             executionRoot = "persistent-cli-copy", pendingPaths = listOf("work.txt"), pendingCount = 1)
         var reviews = 0
         compose.setContent { DroideTheme { AgentWorkspaceSyncNotice(state, false) { reviews++ } } }
-        compose.onNodeWithContentDescription("Dismiss message").performClick()
         compose.onNodeWithText(state.label).assertDoesNotExist()
+        compose.onNodeWithText("Files (1)").performClick()
+        compose.onNodeWithText("work.txt").assertExists()
         assertEquals(0, reviews)
         assertEquals(1, state.pendingCount)
-        compose.onNodeWithText("Files").performClick()
-        compose.onNodeWithText("work.txt").assertExists()
         compose.onNodeWithText("Review files").performClick()
         assertEquals(1, reviews)
     }

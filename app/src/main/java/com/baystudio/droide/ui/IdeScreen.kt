@@ -810,33 +810,45 @@ internal fun IdeScreen(
                 val event = composeEvent.nativeKeyEvent
                 if (browserExpanded || !hardwareShortcuts || event.action != AndroidKeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                 val ctrl = event.hasModifiers(AndroidKeyEvent.META_CTRL_ON)
-                // BasicTextField can otherwise insert the 'f' (including repeats) into the draft.
-                if (agentComposerFocused && ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_F) return@onPreviewKeyEvent true
-                if (event.repeatCount > 0) return@onPreviewKeyEvent false
                 val shift = event.hasModifiers(AndroidKeyEvent.META_SHIFT_ON)
                 val ctrlShift = event.hasModifiers(AndroidKeyEvent.META_CTRL_ON or AndroidKeyEvent.META_SHIFT_ON)
                 val alt = event.hasModifiers(AndroidKeyEvent.META_ALT_ON)
                 val altShift = event.hasModifiers(AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON)
                 val plain = event.hasNoModifiers()
                 fun editorHasFocus() = !agentComposerFocused && workbenchView.findFocus() is DroideCodeEditor
+                fun printableEditorShortcut(action: () -> Unit): Boolean {
+                    val focused = workbenchView.findFocus()
+                    // Compose text fields can insert the printable part of an unhandled chord.
+                    if (focused === workbenchView) return true
+                    if (focused !is DroideCodeEditor) return false
+                    if (!agentComposerFocused && event.repeatCount == 0) action()
+                    return true
+                }
                 when {
-                    (ctrl || ctrlShift) && event.keyCode == AndroidKeyEvent.KEYCODE_SPACE && editorHasFocus() -> { val ok = if (ctrlShift) editorBridge.requestSignatureHelp() else editorBridge.requestCompletion(); if (!ok) launchUserAction { snackbarHostState.showSnackbar(if (ctrlShift) "Open a text editor for parameter info" else "Open a text editor for completion") }; true }
+                    (ctrl || ctrlShift) && event.keyCode == AndroidKeyEvent.KEYCODE_SPACE -> printableEditorShortcut {
+                        val ok = if (ctrlShift) editorBridge.requestSignatureHelp() else editorBridge.requestCompletion()
+                        if (!ok) launchUserAction { snackbarHostState.showSnackbar(if (ctrlShift) "Open a text editor for parameter info" else "Open a text editor for completion") }
+                    }
+                    ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_F -> printableEditorShortcut {
+                        if (!editorBridge.requestFind()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor to find") }
+                    }
+                    ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_PERIOD -> printableEditorShortcut {
+                        if (!editorBridge.requestQuickFix()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor for Quick Fix") }
+                    }
+                    ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_O -> printableEditorShortcut {
+                        if (!editorBridge.requestDocumentSymbols()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor for symbols") }
+                    }
+                    altShift && event.keyCode == AndroidKeyEvent.KEYCODE_F -> printableEditorShortcut {
+                        if (!editorBridge.requestFormatDocument()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor to format") }
+                    }
+                    event.repeatCount > 0 -> false
                     ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_P -> { showPalette = true; true }
                     ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_P -> { showQuickOpen = true; true }
                     ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_T -> { showWorkspaceSymbols = true; true }
-                    ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_F && editorHasFocus() -> { if (!editorBridge.requestFind()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor to find") }; true }
                     ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_W -> { if (activeFile.isNotBlank()) requestClose(activeFile); true }
-                    ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_PERIOD && editorHasFocus() -> {
-                        if (!editorBridge.requestQuickFix()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor for Quick Fix") }
-                        true
-                    }
                     ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_G -> {
                         if (activeFile.isNotBlank()) { goToLineInput = ""; showGoToLine = true }
                         else launchUserAction { snackbarHostState.showSnackbar("Open a file first") }
-                        true
-                    }
-                    ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_O && editorHasFocus() -> {
-                        if (!editorBridge.requestDocumentSymbols()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor for symbols") }
                         true
                     }
                     ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_M -> { showProblems = true; true }
@@ -853,10 +865,6 @@ internal fun IdeScreen(
                         true
                     }
                     (plain || shift) && event.keyCode == AndroidKeyEvent.KEYCODE_F8 -> { navigateProblem(forward = !shift); true }
-                    altShift && event.keyCode == AndroidKeyEvent.KEYCODE_F && editorHasFocus() -> {
-                        if (!editorBridge.requestFormatDocument()) launchUserAction { snackbarHostState.showSnackbar("Open a text editor to format") }
-                        true
-                    }
                     alt && event.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { navigateBack(); true }
                     alt && event.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { navigateForward(); true }
                     ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_F -> {
