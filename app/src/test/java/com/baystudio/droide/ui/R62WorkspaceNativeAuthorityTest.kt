@@ -69,6 +69,18 @@ class R62WorkspaceNativeAuthorityTest {
         assertEquals(reviewed.version, snapshot().version)
         assertFalse(document.dirty)
     }
+    @Test fun shorteningAnInactiveDocumentUpdatesBothSelectionEndsBeforePublication() = runBlocking {
+        val doc = document()
+        doc.captureSelection(1, 3)
+        for ((text, expected) in listOf("ab" to (1 to 2), "" to (0 to 0))) {
+            val change = authority.replaceText("a", snapshot().version, text, "Agent") as WorkspaceDocumentMutationResult.Applied
+            assertEquals(expected, change.after.selectionStart to change.after.selectionEnd)
+            assertEquals(expected, doc.selectionStart to doc.selectionEnd)
+            assertEquals(change.after, snapshot())
+        }
+        assertEquals("abc", root.resolve("a").readText())
+    }
+
     @Test fun inactiveDocumentRetainsExistingModelOnlyMutationPath() {
         val document = document()
         assertNull(document.nativeMutationBinding)

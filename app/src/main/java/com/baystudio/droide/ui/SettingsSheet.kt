@@ -1065,7 +1065,7 @@ private fun LegalPageTitle(title: String, onBack: () -> Unit, showBackHeader: Bo
         CodingKeyboardMode.values().forEach { candidate ->
             val (title, description) = when (candidate) {
                 CodingKeyboardMode.COMPACT -> "Compact (default)" to
-                    "Requests a compact editor layout and a terminal keyboard without suggestions."
+                    "Requests no word suggestions and keeps the Enter key for new lines in the editor."
                 CodingKeyboardMode.NO_CORRECTIONS -> "No corrections" to
                     "Keeps language input without word suggestions or corrections."
                 CodingKeyboardMode.NORMAL -> "Normal" to
@@ -1091,7 +1091,7 @@ private fun LegalPageTitle(title: String, onBack: () -> Unit, showBackHeader: Bo
         }
     }
     Text(
-        "The keyboard app controls its number row. If Compact affects language input, choose No corrections.",
+        "Your keyboard app controls its number row.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = 8.dp),

@@ -1178,8 +1178,7 @@ internal fun EditorPane(
                             captureSettled = { settleWorkspaceMutation(); nativeCapture?.invoke() },
                             replaceAndPublish = { expectedText, replacement, publish ->
                                 check(text.toString() == expectedText) { "Native editor changed after review" }
-                                val selectionStart = document.selectionStart.coerceIn(0, replacement.length)
-                                val selectionEnd = document.selectionEnd.coerceIn(0, replacement.length)
+                                val selection = document.selectionForReplacement(replacement)
                                 applyingDocumentText = true
                                 try {
                                     // Keep the existing Content and its undo history. No setText/IME restart.
@@ -1189,9 +1188,8 @@ internal fun EditorPane(
                                         finally { text.endBatchEdit() }
                                     }
                                     check(text.toString() == replacement) { "Native editor did not accept the complete edit" }
-                                    setSelectionOffsets(selectionStart, selectionEnd)
+                                    setSelectionOffsets(selection.start, selection.end)
                                     publish()
-                                    document.captureSelection(selectionStart, selectionEnd)
                                     lastAppliedRevision = document.revision
                                     // Mirroring listeners were suppressed; refresh their non-content work once.
                                     signatureControllerRef[0]?.onContentChanged(ContentChangeEvent.ACTION_SET_NEW_TEXT, replacement)

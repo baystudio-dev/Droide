@@ -1,6 +1,8 @@
 package com.baystudio.droide.ui
 
 import android.app.Application
+import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -96,12 +98,92 @@ class R62EditorNativeMutationPaneTest {
         compose.runOnIdle {
             val before = snapshot()
             editor.setSelectionOffsets(2, 3)
-            assertTrue(replace(before.version, "x") is WorkspaceDocumentMutationResult.Applied)
+            val applied = replace(before.version, "x") as WorkspaceDocumentMutationResult.Applied
+            assertEquals(1, applied.after.selectionStart)
+            assertEquals(1, applied.after.selectionEnd)
             assertEquals(1, editor.cursor.left)
             assertEquals(1, editor.cursor.right)
-            assertEquals(1, document.selectionStart)
+            val input = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+            assertTrue(input.commitText("é語", 1))
+            assertEquals("xé語", document.content)
+            assertEquals(document.content, editor.text.toString())
         }
     }
+    @Test fun replacementPublishesTheSameCaretThatTheKeyboardUsesNextToAnEmoji() {
+        mount()
+        compose.runOnIdle {
+            editor.setSelectionOffsets(1)
+            val applied = replace(snapshot().version, "🙂x") as WorkspaceDocumentMutationResult.Applied
+            assertEquals(2, editor.cursor.left)
+            assertEquals(editor.cursor.left, applied.after.selectionStart)
+            assertEquals(editor.cursor.right, applied.after.selectionEnd)
+            val info = EditorInfo()
+            val input = requireNotNull(editor.onCreateInputConnection(info))
+            assertEquals(applied.after.selectionStart, info.initialSelStart)
+            assertTrue(input.commitText("é", 1))
+            assertEquals("🙂éx", document.content)
+        }
+    }
+
+    @Test @Config(sdk = [29, 30, 34, 35])
+    fun textKeyboardsCanComposeOverASelectionInEveryMode() {
+        mount()
+        compose.runOnIdle {
+            for (mode in CodingKeyboardMode.values()) {
+                editor.applyKeyboardMode(mode)
+                editor.setSelectionOffsets(1, editor.text.length)
+                val info = EditorInfo()
+                val input = requireNotNull(editor.onCreateInputConnection(info))
+                // A text-only IME chooses whether it can type from the advertised class.
+                assertEquals(mode.name, InputType.TYPE_CLASS_TEXT, info.inputType and InputType.TYPE_MASK_CLASS)
+                assertTrue(info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
+                if (mode == CodingKeyboardMode.COMPACT) {
+                    assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0)
+                }
+                assertEquals(1, info.initialSelStart)
+                assertEquals(editor.text.length, info.initialSelEnd)
+                assertEquals(mode.allowsWordCorrections(), info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
+                assertEquals(!mode.allowsWordCorrections(), info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
+                assertTrue(input.setComposingText("ni", 1))
+                assertTrue(input.setComposingText("に", 1))
+                assertTrue(input.commitText("日本🙂", 1))
+                assertTrue(input.finishComposingText())
+                assertEquals("a日本🙂", editor.text.toString())
+                assertEquals(editor.text.toString(), document.content)
+            }
+        }
+    }
+
+    @Test fun typingAfterAWindowsLineEndDoesNotSplitTheLineBreak() {
+        mount()
+        compose.runOnIdle {
+            editor.setSelectionOffsets(2)
+            val applied = replace(snapshot().version, "a\r\nb") as WorkspaceDocumentMutationResult.Applied
+            assertEquals(3, applied.after.selectionStart)
+            assertEquals(3, editor.cursor.right)
+            val input = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+            assertTrue(input.commitText("x", 1))
+            assertEquals("a\r\nxb", document.content)
+        }
+    }
+
+    @Test fun hardwareKeysStillWorkWhenTheSoftKeyboardIsDisabledAndReviewHasNoConnection() {
+        mount()
+        compose.runOnIdle {
+            editor.applyKeyboardMode(CodingKeyboardMode.NORMAL)
+            editor.setSelectionOffsets(3)
+            editor.setSoftKeyboardEnabled(false)
+            val info = EditorInfo()
+            assertNotNull(editor.onCreateInputConnection(info))
+            assertEquals(InputType.TYPE_NULL, info.inputType)
+            assertTrue(editor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z)))
+            editor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z))
+            assertEquals("abcz", document.content)
+            editor.applyReviewMode(true)
+            assertNull(editor.onCreateInputConnection(EditorInfo()))
+        }
+    }
+
     @Test fun userTypingAfterReviewRemainsConflictAndIsNotOverwritten() {
         mount()
         compose.runOnIdle {

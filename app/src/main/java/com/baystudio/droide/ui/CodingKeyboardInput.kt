@@ -19,15 +19,14 @@ private fun applyCodingKeyboardMetadata(
     info: EditorInfo,
     mode: CodingKeyboardMode,
     multiline: Boolean,
-    allowRawInput: Boolean,
 ) {
-    info.inputType = if (allowRawInput && mode.requestsRawInput()) {
-        InputType.TYPE_NULL
-    } else {
-        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL or
-            (if (mode.allowsWordCorrections()) InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
-            else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) or
-            (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+    // Text-only IMEs need a text class even when suggestions are disabled.
+    info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL or
+        (if (mode.allowsWordCorrections()) InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) or
+        (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+    if (multiline && mode == CodingKeyboardMode.COMPACT) {
+        info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_ENTER_ACTION
     }
     // Preserve the original action (Enter/Send) and prohibit fullscreen extraction.
     info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
@@ -58,8 +57,11 @@ internal class CodingKeyboardController(private val terminal: Boolean = false) {
         if (terminal) {
             info.initialSelStart = 0
             info.initialSelEnd = 0
+        } else if (info.inputType == InputType.TYPE_NULL) {
+            // Sora intentionally returns a key-only connection when its soft keyboard is disabled.
+            return
         }
-        applyCodingKeyboardMetadata(info, mode, multiline, allowRawInput = !terminal)
+        applyCodingKeyboardMetadata(info, mode, multiline)
     }
 }
 
@@ -92,7 +94,7 @@ internal fun TerminalCommandKeyboardInput(
             val configuredRequest = object : PlatformTextInputMethodRequest {
                 override fun createInputConnection(outAttributes: EditorInfo): InputConnection {
                     val connection = request.createInputConnection(outAttributes)
-                    applyCodingKeyboardMetadata(outAttributes, mode, multiline = false, allowRawInput = false)
+                    applyCodingKeyboardMetadata(outAttributes, mode, multiline = false)
                     return connection
                 }
             }

@@ -699,10 +699,26 @@ class EditorDocument internal constructor(initialPath: String) {
         changeVersion++
     }
 
+    /** Keep UTF-16 offsets where possible, moving past a split surrogate pair or CRLF so the
+     * native caret and the published document both use a valid boundary in the replacement. */
+    internal fun selectionForReplacement(text: String): EditorSelectionSnapshot {
+        fun offsetInText(offset: Int): Int {
+            val index = offset.coerceIn(0, text.length)
+            if (index == 0 || index == text.length) return index
+            val previous = text[index - 1]
+            val next = text[index]
+            val splitsPair = Character.isSurrogatePair(previous, next) || (previous == '\r' && next == '\n')
+            return if (splitsPair) index + 1 else index
+        }
+        return EditorSelectionSnapshot(offsetInText(selectionStart), offsetInText(selectionEnd))
+    }
+
     fun applyWorkspaceText(updatedContent: String, reason: String = "Workspace edit") {
         check(agentEditable) { "Document is not Agent/LSP editable in its current performance mode: $path" }
         if (content == updatedContent) return
+        val selection = selectionForReplacement(updatedContent)
         content = updatedContent
+        captureSelection(selection.start, selection.end)
         profileCapturedText(content)
         status = reason
         revision++
