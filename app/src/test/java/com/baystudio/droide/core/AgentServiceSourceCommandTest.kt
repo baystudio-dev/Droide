@@ -55,9 +55,12 @@ class AgentServiceSourceCommandTest {
         append(f.event("""{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"""));append("data: [DONE]\n\n")
     }
     private fun done(f:ProviderStreamFixture)=f.event("""{"choices":[{"delta":{"content":"Observed without restarting"},"finish_reason":"stop"}]}""")+"data: [DONE]\n\n"
+    // The fixture sends these aliases directly, without a discovery turn.
     private fun agent(root:File,terminal:RecordingTerminal,effect:PermEffect=PermEffect.ALLOW)=
         AgentService(FileRepository(root),terminal,GitManager(root),perms=PermissionEngine(listOf(
-            PermRule("*","*",PermEffect.ALLOW),PermRule("shell","*",effect))),documentAuthority=docs,maxSubagentDepth=0)
+            PermRule("*","*",PermEffect.ALLOW),PermRule("shell","*",effect)),
+            toolRestrictions=listOf(setOf("run_command","bash","exec_command","read_file","write_file"))),
+            documentAuthority=docs,maxSubagentDepth=0)
     private fun rawCall(request:JsonObject,id:String)=request.getValue("messages").jsonArray.map{it.jsonObject}
         .flatMap{(it["tool_calls"] as? JsonArray)?.map{v->v.jsonObject}?:emptyList()}.first{it["id"]==JsonPrimitive(id)}
         .getValue("function").jsonObject.getValue("arguments").jsonPrimitive.content
