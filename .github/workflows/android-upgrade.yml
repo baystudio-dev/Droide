@@ -1,0 +1,43 @@
+name: Verify the signed Droide 1.03.9 upgrade
+on:
+  push:
+    branches: ['verify/android-upgrade-1.03.9-12c21312fa5b']
+permissions:
+  contents: read
+jobs:
+  signed-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Set up the Android 10 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "system-images;android-29;default;x86_64"
+          printf 'no\n' | avdmanager create avd --name droide_1039 --package "system-images;android-29;default;x86_64"
+          sudo chmod a+rw /dev/kvm
+      - name: Install 1.03.8, update to 1.03.9 and check the original data
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 'https://github.com/baystudio-dev/Droide/releases/download/v1.03.8/Droide-1.03.8-release.apk' -o previous.apk
+          "$ANDROID_HOME/emulator/emulator" -avd droide_1039 -port 5588 -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect -accel on -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb -s emulator-5588 emu kill >/dev/null 2>&1 || true' EXIT
+          if ! python3 -B verify_upgrade.py; then
+            tail -n 50 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: verified-signed-upgrade
+          path: android-update.json
+          if-no-files-found: error
+          retention-days: 14
