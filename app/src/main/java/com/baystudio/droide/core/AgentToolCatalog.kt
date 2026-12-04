@@ -143,8 +143,8 @@ internal object AgentToolCatalog {
             }, listOf("action")))
         add(tool("exec_command", "Start a supervised shell process and return output or a resumable session. Pipes close stdin by default; requires_tty=true opens an owned PTY with input available in the selected terminal tab. Continue the same session with write_stdin; a yield does not end it. Completion must be checked before claiming success.",
             buildJsonObject {
-                put("cmd", buildJsonObject { put("type", "string") })
-                put("yield_time_ms", buildJsonObject { put("type", "integer"); put("minimum", 0); put("maximum", 30_000); put("description", "Wait for output before returning; does not stop the process. Default 1000.") })
+                put("cmd", buildJsonObject { put("type", "string"); put("description", "Use the full requested command, including its arguments.") })
+                put("yield_time_ms", buildJsonObject { put("type", "integer"); put("minimum", 0); put("maximum", 30_000); put("description", "Explicit wait for first output or exit. By default a one-shot pipe streams output and waits up to 1000 ms for exit. The process can continue.") })
                 put("timeout_ms", buildJsonObject { put("type", "integer"); put("minimum", 1_000); put("maximum", 86_400_000); put("description", "Optional lifetime deadline measured from launch, never reset by polling. Omit for a persistent interactive shell. Use yield_time_ms to limit only the tool wait.") })
                 put("keep_stdin_open", buildJsonObject { put("type", "boolean"); put("description", "Default true for PTY, false for pipe. Explicit false disables agent input even for PTY.") })
                 put("requires_tty", buildJsonObject { put("type", "boolean"); put("description", "Use true for interactive SSH login, password/fingerprint prompts, or a TUI. Use a bounded SSH ConnectTimeout; poll with write_stdin and inspect the prompt before answering. Supported native tabs display an owned PTY while preserving the human shell; busy or unsupported backends refuse without launching.") })

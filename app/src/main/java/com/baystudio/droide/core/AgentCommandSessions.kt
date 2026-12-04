@@ -47,7 +47,7 @@ internal object AgentCommandSessions {
         includeContinuation: Boolean = false): String {
         val prefix = job.launchDiskState.annotate(operation, "")
         val continuation = if (includeContinuation && job.state == BackgroundCommandManager.State.RUNNING)
-            "\nProcess continues. Resume with write_stdin(session_id=\"${job.id}\", output_cursor=next_output_cursor, yield_time_ms=1000) or inspect background_job. Do not restart this command or claim completion."
+            "\nProcess continues. Resume with write_stdin(session_id=\"${job.id}\", output_cursor=next_output_cursor, yield_time_ms=1000) or inspect background_job. For a requested exit status, use wait_for_completion=true on this session. Do not restart this command or claim completion."
             else ""
         return renderPage(job, cursor, interrupted, prefix,
             continuation + job.workspaceNotice.ifEmpty { reconciliation.agentCommandReconciliationNotice(operation) }, PRIMARY_COMMAND_CHARS)

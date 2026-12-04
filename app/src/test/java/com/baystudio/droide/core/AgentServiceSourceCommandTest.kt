@@ -80,20 +80,20 @@ class AgentServiceSourceCommandTest {
                 try {
                     withTimeout(60000){a.chat("Execute the requested command once then read note.txt",f.config,maxTurns=4)}
                     assertEquals(a.messages.value.toString(),listOf(command),terminal.commands.toList())
-                    assertEquals(original,rawCall(f.requests.last(),"launch"))
-                    assertTrue(result(f.requests.last(),"later").contains("ordinary read still works"))
+                    assertEquals(original,rawCall(f.conversationRequests.last(),"launch"))
+                    assertTrue(result(f.conversationRequests.last(),"later").contains("ordinary read still works"))
                     val saved=checkNotNull(a.sessions.get(checkNotNull(a.currentSessionId)))
                     val native=checkNotNull(saved.typedChat).exact.filterIsInstance<TypedChatEntry.OwnedAssistant>().first{ "launch" in it.callIds }
                     val journal=a.sessions.typedChatResources().journal
                     val locator=checkNotNull(journal.locate(OwnedResponseContentStore.Owner(saved.id,native.runId,"launch"),name))
                     assertEquals(ToolCallHistoryJournal.State.SETTLED,journal.state(locator))
                     a.loadSession(saved);withTimeout(30000){a.chat("Only describe the recorded result, do not rerun",f.config,maxTurns=1)}
-                    assertEquals(original,rawCall(f.requests.last(),"launch"));assertEquals(1,terminal.commands.size)
+                    assertEquals(original,rawCall(f.conversationRequests.last(),"launch"));assertEquals(1,terminal.commands.size)
                     val refreshed=checkNotNull(a.sessions.get(saved.id))
                     val index=refreshed.messages.indexOfFirst{it.streamPart?.toolCallId=="later"};assertTrue(index>=0)
                     val fork=checkNotNull(a.sessions.fork(saved.id,index))
                     a.loadSession(fork);withTimeout(30000){a.chat("Observe this branch without running commands",f.config,maxTurns=1)}
-                    assertEquals(original,rawCall(f.requests.last(),"launch"));assertEquals(1,terminal.commands.size)
+                    assertEquals(original,rawCall(f.conversationRequests.last(),"launch"));assertEquals(1,terminal.commands.size)
                 } finally {a.shutdown()}
             }}} finally {PathSecurity.deleteTreeNoFollow(root)}
         }
@@ -134,7 +134,7 @@ class AgentServiceSourceCommandTest {
             val a=agent(root,terminal)
             try {withTimeout(60000){a.chat("Run once and retry the ordinary failed command",f.config,maxTurns=4)}
                 assertEquals(listOf(command,command),terminal.commands.toList())
-                assertFalse(result(f.requests.last(),"again").contains("already active"))
+                assertFalse(result(f.conversationRequests.last(),"again").contains("already active"))
             } finally {a.shutdown()}
         }}} finally {PathSecurity.deleteTreeNoFollow(root)}
     }

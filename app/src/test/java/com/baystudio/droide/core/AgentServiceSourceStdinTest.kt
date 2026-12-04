@@ -61,11 +61,11 @@ class AgentServiceSourceStdinTest {
         try {withProviderStreamFixture(ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS) {f->runBlocking {
             ModelContextRegistry.remember(f.provider.id,f.model,1_000_000)
             var original=""
-            f.response={index,_,_->when(index) {
+            f.response={index,request,_->when(index) {
                 1->response(f,listOf(Call("start","exec_command","""{"cmd":"fixture","requires_tty":true,"keep_stdin_open":true,"yield_time_ms":10}""")))
                 2->{
                     runBlocking {withTimeout(5000){ready.await()}}
-                    val tool=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}.last {it["role"]==JsonPrimitive("tool")}
+                    val tool=request.getValue("messages").jsonArray.map {it.jsonObject}.last {it["role"]==JsonPrimitive("tool")}
                     val output=tool.getValue("content").jsonPrimitive.content
                     val id=checkNotNull(Regex("COMMAND_SESSION id=([^ ]+)").find(output)).groupValues[1]
                     original="{\"session_id\":\"$id\",\"chars\":\""+"\\u0078".repeat(30000)+"\",\"yield_time_ms\":0,\"close_stdin\":${rejection!=null}}"
@@ -88,7 +88,7 @@ class AgentServiceSourceStdinTest {
                         val sourceResult=java.io.ByteArrayOutputStream().also { journal.writeResult(locator,it) }.toString("UTF-8").let { Json.parseToJsonElement(it).jsonObject.getValue("content").jsonPrimitive.content }
                         assertTrue(sourceResult,sourceResult.startsWith("ERROR"))
                     }
-                    val all=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}
+                    val all=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}
                     val call=all.flatMap { (it["tool_calls"] as? JsonArray)?.map {v->v.jsonObject} ?: emptyList() }.first {it["id"]==JsonPrimitive("stdin")}
                     assertEquals(original,call.getValue("function").jsonObject.getValue("arguments").jsonPrimitive.content)
                     a.loadSession(saved);withTimeout(30000){a.chat("Observe only",f.config,maxTurns=1)}

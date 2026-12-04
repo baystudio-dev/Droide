@@ -733,13 +733,20 @@ object AgentTools {
                 val job = startManagedCommand(c,manager,cmd,timeout,diskState,keepInput,stop=true,tty=requiresTty)
                 val current = try {
                     currentCoroutineContext().ensureActive()
-                    manager.awaitOutput(job.id, 0, yieldMs)
+                    // One-shot commands often print their last chunk just before exit.
+                    // Stream it immediately and use the existing default wait for the exit receipt.
+                    if (!requiresTty && !keepInput && "yield_time_ms" !in args) {
+                        manager.awaitCompletion(job.id, yieldMs) { chunk ->
+                            c.onProgress(AgentToolProgress(outputDelta = chunk, detail = "Streaming command output"))
+                        }
+                    } else manager.awaitOutput(job.id, 0, yieldMs)
                 } catch (cancelled: CancellationException) {
                     withContext(NonCancellable) { manager.kill(job.id) }
                     throw cancelled
                 }
                 AgentCommandSessions.renderForAgent(current, 0, "exec_command",
-                    reconciliation = if (manager.reconcilesWorkspace) null else c.documentAuthority?.reconcilePersistedWorkspace()).also { c.sourceCommand?.recordNormalReturn(it) }
+                    reconciliation = if (manager.reconcilesWorkspace) null else c.documentAuthority?.reconcilePersistedWorkspace(),
+                    includeContinuation = true).also { c.sourceCommand?.recordNormalReturn(it) }
             }
             "write_stdin" -> {
                 val manager = c.backgroundCommands ?: return "ERROR: background command manager unavailable"
@@ -778,7 +785,7 @@ object AgentTools {
                         c.onProgress(AgentToolProgress(outputDelta = chunk, detail = "Streaming command output"))
                     }
                 } else manager.awaitOutput(id, cursor, yieldMs)
-                AgentCommandSessions.renderForAgent(result, cursor, "write_stdin", interrupt)
+                AgentCommandSessions.renderForAgent(result, cursor, "write_stdin", interrupt, includeContinuation = true)
             }
             "environment_probe" -> AgentEnvironmentProbe.run(args, c)
             "ide" -> {

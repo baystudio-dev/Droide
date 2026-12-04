@@ -31,6 +31,62 @@ class AgentCommandSessionWorkflowTest {
         requireNotNull(manager.snapshot(id))
     }
 
+    @Test(timeout = 15_000) fun oneShotExecStreamsEarlyOutputAndReportsTheActualFailure() = runBlocking {
+        val root = Files.createTempDirectory("droide-oneshot-exit-").toFile()
+        val firstChunkDisplayed = CompletableDeferred<Unit>()
+        val command = "python3 ledger.pyz version"
+        val terminal = object : ITerminalSession by AgentWorkflowTerminal() {
+            override suspend fun execStreaming(cmd: String, timeoutMs: Long, onOutput: (String) -> Unit): ExecResult {
+                check(cmd == command)
+                onOutput("Traceback\n")
+                firstChunkDisplayed.await()
+                onOutput("UnboundLocalError\n")
+                return ExecResult(1, "Traceback\nUnboundLocalError\n", false)
+            }
+        }
+        val manager = BackgroundCommandManager(terminal)
+        try {
+            val context = agentWorkflowContext(root, manager = manager, terminal = terminal, onProgress = {
+                if (it.outputDelta.contains("Traceback")) firstChunkDisplayed.complete(Unit)
+            })
+            val result = AgentTools.execute("exec_command", buildJsonObject { put("cmd", command) }, context)
+            assertTrue(result, result.lineSequence().any { it == "exit=1" })
+            assertTrue(result, result.contains("UnboundLocalError"))
+            assertEquals(AgentToolEvidenceState.FAILED, AgentToolResultSemantics.classify("exec_command", result).state)
+            assertEquals(command, manager.list().single().command)
+        } finally { firstChunkDisplayed.complete(Unit); manager.closeAndJoin(); root.deleteRecursively() }
+    }
+
+    @Test(timeout = 15_000) fun explicitExecYieldReturnsPartialOutputAndContinuesTheSameProcess() = runBlocking {
+        val root = Files.createTempDirectory("droide-explicit-yield-").toFile()
+        val release = CompletableDeferred<Unit>()
+        val terminal = object : ITerminalSession by AgentWorkflowTerminal() {
+            override suspend fun execStreaming(cmd: String, timeoutMs: Long, onOutput: (String) -> Unit): ExecResult {
+                onOutput("ready\n")
+                release.await()
+                return ExecResult(0, "ready\n", false)
+            }
+        }
+        val manager = BackgroundCommandManager(terminal)
+        try {
+            val context = agentWorkflowContext(root, manager = manager, terminal = terminal)
+            val first = AgentTools.execute("exec_command", buildJsonObject { put("cmd", "build"); put("yield_time_ms", 3000) }, context)
+            val job = manager.list().single()
+            assertTrue(first, first.contains("ready\n"))
+            assertTrue(first, first.contains("Resume with write_stdin(session_id=\"${job.id}\""))
+            assertEquals(AgentToolEvidenceState.STARTED, AgentToolResultSemantics.classify("exec_command", first).state)
+            val metadata = Json.parseToJsonElement(first.lineSequence().first { it.startsWith("{") }).jsonObject
+            val cursor = metadata.getValue("next_output_cursor").jsonPrimitive.long
+            release.complete(Unit)
+            val last = AgentTools.execute("write_stdin", buildJsonObject {
+                put("session_id", job.id); put("output_cursor", cursor); put("wait_for_completion", true)
+            }, context)
+            assertEquals(AgentToolEvidenceState.SUCCEEDED, AgentToolResultSemantics.classify("write_stdin", last).state)
+            assertTrue(last, last.lineSequence().any { it == "exit=0" })
+            assertEquals(1, manager.list().size)
+        } finally { release.complete(Unit); manager.closeAndJoin(); root.deleteRecursively() }
+    }
+
     @Test fun fiveEmptyJobPollsDoNotReconcileEditorBuffers() = runBlocking {
         val root = Files.createTempDirectory("droide-empty-polls-").toFile()
         val terminal = AgentWorkflowTerminal()
