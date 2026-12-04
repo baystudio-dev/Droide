@@ -10,6 +10,8 @@ internal data class AcpOutboundCall(
     val requestedSessionId: String?,
 )
 
+internal class AcpMethodNotFound(message: String) : IllegalStateException(message)
+
 /** Runs on the reader thread: retain startup, apply callback, then complete the waiter. */
 internal object AcpResponseCompletion {
     fun complete(msg: JsonObject, call: AcpOutboundCall,
@@ -23,13 +25,17 @@ internal object AcpResponseCompletion {
                 require(code != null && !code.isString && code.intOrNull != null) { "ACP response error requires an integer code" }
                 val message = (errorObject["message"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
                     ?: error("ACP response error requires a string message")
-                throw IllegalStateException(boundedDiagnosticText(message, 2_000))
+                val detail = boundedDiagnosticText(message, 2_000)
+                if (code.intOrNull == -32601) throw AcpMethodNotFound(detail)
+                throw IllegalStateException(detail)
             }
             // ACP methods handled here return objects. Never turn null,
             // a scalar, or an array into a successful empty mode response.
             val result = msg["result"] as? JsonObject
                 ?: error("ACP response result must be an object")
-            if (call.method == "session/new" || call.method == "session/load") retainStartupConfiguration(call.method, call.requestedSessionId, result)
+            when (call.method) {
+                "session/new", "session/load", "session/resume" -> retainStartupConfiguration(call.method, call.requestedSessionId, result)
+            }
             call.onResponse?.invoke(result)
             call.deferred.complete(result)
         } catch (failure: Exception) {

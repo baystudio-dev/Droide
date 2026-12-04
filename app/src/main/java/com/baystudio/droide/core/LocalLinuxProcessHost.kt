@@ -25,11 +25,36 @@ class LocalLinuxProcessHost(
         directoryIdentity.requireCurrent()
         return WorkspacePathMapper(root, root.canonicalPath)
     }
-    override suspend fun resolveExecutable(command: String): String? = resolveExecutable(command) {
+    private suspend fun lookupLaunchSpec(): TerminalLaunchSpec =
         LocalExecutionSubstrate.prepareUserToolchainLaunchSpec(workingDirectory, workspaceRoot = root, toolchainWorkspaceRoot = toolchainWorkspaceRoot)
+
+    override suspend fun resolveExecutable(command: String): String? = resolveExecutable(command, ::lookupLaunchSpec)
+    internal suspend fun resolveExecutable(command: String, prepareLaunch: suspend () -> TerminalLaunchSpec): String? {
+        ProcessSecurityPolicy.requireExecutableName(command)
+        val result = captureExecutableLookup("command -v " + LocalExecutionSubstrate.shellQuote(command), 8192, prepareLaunch)
+        return if (result.exitCode == 0 && !result.timedOut) absoluteLookupPath(result.output) else null
     }
 
-    internal suspend fun resolveExecutable(command: String, prepareLaunch: suspend () -> TerminalLaunchSpec): String? {
+    internal suspend fun resolveExecutables(commands: List<String>, prepareLaunch: suspend () -> TerminalLaunchSpec = ::lookupLaunchSpec): Map<String, String?> {
+        val paths = mutableMapOf<String, String?>()
+        for (names in commands.distinct().filter(ProcessSecurityPolicy::isExecutableName).chunked(64)) {
+            val arguments = names.joinToString(" ", transform = LocalExecutionSubstrate::shellQuote)
+            // command -v and printf are shell builtins. NUL keeps a missing or multiline path in its own slot.
+            val script = "for name in $arguments; do command -v \"\$name\" 2>/dev/null || :; printf '\\000'; done"
+            val result = captureExecutableLookup(script, 8192 * names.size, prepareLaunch)
+            if (result.exitCode != 0 || result.timedOut || result.outputIncomplete) continue
+            val slots = result.output.split('\u0000')
+            if (slots.size != names.size + 1 || slots.last().isNotEmpty()) continue
+            names.forEachIndexed { index, name -> paths[name] = absoluteLookupPath(slots[index]) }
+        }
+        return paths
+    }
+
+    private fun absoluteLookupPath(output: String): String? = output.trim().takeIf {
+        it.startsWith('/') && '\n' !in it && '\r' !in it && '\u0000' !in it
+    }
+
+    private suspend fun captureExecutableLookup(shellText: String, outputLimit: Int, prepareLaunch: suspend () -> TerminalLaunchSpec): ExecResult {
         val applicationEpoch = ApplicationWorkAdmission.requireOpen()
         val context = currentCoroutineContext()
         fun requireLookupContext() {
@@ -42,12 +67,11 @@ class LocalLinuxProcessHost(
         }
 
         requireLookupContext()
-        ProcessSecurityPolicy.requireExecutableName(command)
         val spec = prepareLaunch()
         requireLookupContext()
         val result = LocalProcessSupervisor.captureAdmitted(
-            spec.shellCommand("command -v ${LocalExecutionSubstrate.shellQuote(command)}"), workingDirectory, spec.environment,
-            maxOutputBytes = 8192, timeoutMs = 10_000,
+            spec.shellCommand(shellText), workingDirectory, spec.environment,
+            maxOutputBytes = outputLimit, timeoutMs = 10_000,
         ) { create ->
             withWorkspaceProcessCreation(root) {
                 requireLookupContext()
@@ -55,9 +79,7 @@ class LocalLinuxProcessHost(
             }
         }
         requireLookupContext()
-        return result.output.trim().takeIf {
-            result.exitCode == 0 && !result.timedOut && it.startsWith('/') && '\n' !in it && '\r' !in it
-        }
+        return result
     }
     override suspend fun startInWorkspace(
         argv: List<String>,

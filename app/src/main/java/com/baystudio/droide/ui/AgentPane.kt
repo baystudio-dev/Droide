@@ -106,13 +106,14 @@ fun AgentPane(
             .also { it.open() }
     }
     DisposableEffect(retainedRecovery) { val controller = retainedRecovery; onDispose { controller?.close() } }
-    val pluginAvailability = rememberWorkspaceAgentAvailability(agentPlugins, showAgentBackendMenu) {
-        agentPlugins?.availability().orEmpty()
-    }
-    val selectedPlugin = pluginAvailability.firstOrNull { it.spec.id == agentBackendId }
-    val selectedExternalSpec = WorkspaceAgentPluginCatalog.entries.firstOrNull { it.id == agentBackendId }
     // Detection is a UI observation, never permission to silently change the selected backend.
     val usingExternalAgent = agentBackendId != "droide"
+    val detectedPlugins = rememberWorkspaceAgentAvailability(agentPlugins, showAgentBackendMenu, usingExternalAgent) {
+        agentPlugins?.availability().orEmpty()
+    }
+    val pluginAvailability = detectedPlugins.orEmpty()
+    val selectedPlugin = pluginAvailability.firstOrNull { it.spec.id == agentBackendId }
+    val selectedExternalSpec = WorkspaceAgentPluginCatalog.entries.firstOrNull { it.id == agentBackendId }
     val externalState = externalController[agentBackendId]
     val displayedQuestion = pendingQuestion.takeUnless { usingExternalAgent }
     val workspaceSync = agentPlugins?.workspaceSyncState
@@ -967,6 +968,12 @@ fun AgentPane(
                                         trailingIcon = if (agentBackendId == "droide") {{ Icon(Icons.Default.Check, null) }} else null,
                                         onClick = { selectBackend("droide"); showAgentBackendMenu = false },
                                     )
+                                    if (agentPlugins != null && pluginAvailability.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (detectedPlugins == null) "Checking installed CLI agents…" else "CLI detection unavailable") },
+                                            enabled = false, onClick = {},
+                                        )
+                                    }
                                     pluginAvailability.forEach { item ->
                                         DropdownMenuItem(
                                             text = { Column { Text(item.spec.displayName); Text(when {

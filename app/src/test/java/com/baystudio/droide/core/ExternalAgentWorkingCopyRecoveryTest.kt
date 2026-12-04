@@ -77,6 +77,26 @@ class ExternalAgentWorkingCopyRecoveryTest {
         }
     }
 
+    @Test fun liveConfigurationChecksBothRootIdentitiesWithoutCopyingPendingEdits() = project {
+        val local = host()
+        val working = open(local)
+        source.resolve("pending.txt").writeText("new source edit")
+        local.workspaceIo.validateLiveSessionRoot(working.canonicalPath)
+        assertFalse(working.resolve("pending.txt").exists())
+        local.workspaceIo.refresh()
+        assertEquals("new source edit", working.resolve("pending.txt").readText())
+        assertTrue(runCatching { local.workspaceIo.validateLiveSessionRoot(working.parentFile.canonicalPath) }.isFailure)
+
+        val movedSource = Files.move(source.toPath(), source.toPath().resolveSibling("moved-source"))
+        assertTrue(source.mkdir())
+        assertTrue(runCatching { local.workspaceIo.validateLiveSessionRoot(working.canonicalPath) }.isFailure)
+        Files.delete(source.toPath())
+        Files.move(movedSource, source.toPath())
+        Files.move(working.toPath(), working.toPath().resolveSibling("moved-working"))
+        assertTrue(working.mkdir())
+        assertTrue(runCatching { local.workspaceIo.validateLiveSessionRoot(working.canonicalPath) }.isFailure)
+    }
+
     @Test fun cleanSameRuntimeAndNeverStartedOwnersKeepTheExistingCopy() = project {
         val work = open(host())
         previous(work).use { assertEquals(work, open(host())) }

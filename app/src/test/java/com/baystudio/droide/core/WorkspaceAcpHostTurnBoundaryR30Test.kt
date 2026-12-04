@@ -135,6 +135,8 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         var supportsLoad = true
         var beforeReturn: suspend (Peer) -> Unit = {}
         var refreshGate: CompletableDeferred<Unit>? = null
+        var refreshCount = 0
+        var checkedLiveRoot: ((String) -> Unit)? = null
         val refreshEntered = CompletableDeferred<Unit>()
         private val created = Channel<Peer>(4)
         override val executionScope = ProcessExecutionScope.LOCAL_LINUX_ARM64
@@ -217,7 +219,12 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
             override suspend fun baselineEntries(): Map<String, WorkspaceSyncManifest.Entry> = emptyMap()
             override fun requirePath(path: String) { check(path == root.canonicalPath) }
             override suspend fun refresh() {
+                processes.refreshCount++
                 processes.refreshGate?.let { processes.refreshEntered.complete(Unit); it.await() }
+            }
+            override suspend fun validateLiveSessionRoot(remoteRoot: String) {
+                assertEquals(root.canonicalPath, remoteRoot)
+                processes.checkedLiveRoot?.invoke(remoteRoot)
             }
             override suspend fun shellBounded(command: String, maxOutputBytes: Int): BridgeShellResult {
                 // The immutable empty baseline belongs to the host fixture.
@@ -506,6 +513,35 @@ class WorkspaceAcpHostTurnBoundaryR30Test {
         assertEquals(AgentRequestScope.forCliPrompt("next"), sent.promptText())
         peer.finish(sent)
         assertEquals("session_one", next.await().sessionId)
+    }
+
+    @Test fun liveConfigurationAvoidsInventoryButTheNextPromptWaitsForFreshWorkspaceFiles() = fixture { host, processes, peer ->
+        var checks = 0
+        processes.checkedLiveRoot = { checks++ }
+        assertEquals(1, processes.refreshCount)
+        repeat(3) { assertEquals("session_one", host.prepareSession("opencode", "session_one", {}).sessionId) }
+        assertEquals(3, checks)
+        assertEquals(1, processes.refreshCount)
+        assertEquals(1, processes.peers.size)
+
+        val gate = CompletableDeferred<Unit>()
+        processes.refreshGate = gate
+        val turn = async { host.turn("See the latest workspace") }
+        processes.refreshEntered.await()
+        assertEquals(2, processes.refreshCount)
+        assertFalse(turn.isCompleted)
+        gate.complete(Unit)
+        peer.finish(peer.next("session/prompt"))
+        assertEquals("session_one", turn.await().sessionId)
+    }
+
+    @Test fun cliThatExitsDuringLiveValidationRequiresColdAdmissionAndRestoresItsId() = fixture { host, processes, peer ->
+        processes.checkedLiveRoot = { peer.close() }
+        val restored = host.prepareSession("opencode", "session_one", {})
+        assertEquals("session_one", restored.sessionId)
+        assertEquals(2, processes.refreshCount)
+        assertEquals(2, processes.peers.size)
+        assertEquals(listOf("session_one"), processes.peers.last().loadedIds)
     }
 
     @Test(timeout = 12_000) fun normalCompletedTurnsReuseTheOriginalSession() = fixture { host, processes, peer ->

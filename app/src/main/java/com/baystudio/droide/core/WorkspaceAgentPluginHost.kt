@@ -298,9 +298,12 @@ class WorkspaceAgentPluginHost internal constructor(
         if (local.activeCopy != syncState.value.earlierCopies) syncPhase(WorkspaceAgentSyncPhase.ISOLATED)
     }
 
-    private suspend fun refreshForAdmission() {
+    private suspend fun checkWorkspaceForAdmission(liveRoot: String? = null) {
         scope.ensureActive()
-        try { workspaceIo.refresh(); publishRecoveredCopy() }
+        try {
+            if (liveRoot == null) workspaceIo.refresh() else workspaceIo.validateLiveSessionRoot(liveRoot)
+            publishRecoveredCopy()
+        }
         catch (failure: Throwable) {
             syncPhase(WorkspaceAgentSyncPhase.INTERRUPTED, notice = failure.message ?: "Workspace is unavailable; existing files were retained")
             throw failure
@@ -309,7 +312,7 @@ class WorkspaceAgentPluginHost internal constructor(
 
     private suspend fun refreshForExecution(): String? {
         try {
-            refreshForAdmission()
+            checkWorkspaceForAdmission()
             return null
         } catch (capacity: WorkspaceInventoryCapacityException) {
             val admission = workspaceIo as? LocalAgentExecutionAdmission ?: throw capacity
@@ -351,7 +354,7 @@ class WorkspaceAgentPluginHost internal constructor(
         scope.ensureActive()
         require(WorkspaceAgentPluginCatalog.entries.any { it.id == agentId }) { "Unknown CLI agent" }
         try {
-            refreshForAdmission()
+            checkWorkspaceForAdmission()
             val mapper = requireNotNull(processHost.pathMapper()) { "CLI workspace mapping is unavailable; files were retained" }
             syncPhase(WorkspaceAgentSyncPhase.REVIEW, mapper)
             val before = requireAuthoritativeBaseline()
@@ -365,7 +368,7 @@ class WorkspaceAgentPluginHost internal constructor(
     }
 
     suspend fun availability(): List<WorkspaceAgentAvailability> =
-        WorkspaceAgentAvailabilityProbe.inspect(processHost::resolveExecutable)
+        WorkspaceAgentAvailabilityProbe.inspect(processHost)
 
     internal fun selectBrowserChat(agentId: String, sessionId: String?) {
         sessions.values.forEach { live ->
@@ -675,6 +678,7 @@ class WorkspaceAgentPluginHost internal constructor(
             retireSessionLocked(agentId)
             retireClosingSessionsLocked()
             currentCoroutineContext().ensureActive()
+            checkWorkspaceForAdmission()
             startSession(agentId, onEvent, resumeSessionId = null).sessionId
         }
     }
@@ -692,8 +696,7 @@ class WorkspaceAgentPluginHost internal constructor(
         resumeSessionId: String?,
         onEvent: (WorkspaceAgentEvent) -> Unit,
     ): WorkspaceAgentEvent.Configuration = workspaceTurns.withLock {
-        refreshForAdmission()
-        val session = ensureSession(agentId, resumeSessionId, onEvent)
+        val session = ensureSession(agentId, resumeSessionId, onEvent, forConfiguration = true)
         WorkspaceAgentEvent.Configuration(session.sessionId, session.configuration).also {
             onEvent(WorkspaceAgentEvent.SessionBound(session.sessionId))
             onEvent(it)
@@ -746,6 +749,7 @@ class WorkspaceAgentPluginHost internal constructor(
         agentId: String,
         resumeSessionId: String?,
         onEvent: (WorkspaceAgentEvent) -> Unit,
+        forConfiguration: Boolean = false,
     ): LiveSession {
         claimWorkspace()
         return sessionLifecycle.withLock {
@@ -753,13 +757,15 @@ class WorkspaceAgentPluginHost internal constructor(
             scope.ensureActive()
             retireClosingSessionsLocked()
             currentCoroutineContext().ensureActive()
-            sessions[agentId]?.takeIf { live ->
+            val existing = sessions[agentId]?.takeIf { live ->
                 !live.lifetime.processes.isClosing && live.process.isAlive && (resumeSessionId == null || resumeSessionId == live.sessionId)
-            } ?: run {
-                retireSessionLocked(agentId)
-                currentCoroutineContext().ensureActive()
-                startSession(agentId, onEvent, resumeSessionId)
             }
+            if (forConfiguration && existing != null) checkWorkspaceForAdmission(existing.mapper.remoteRoot)
+            if (existing != null && !existing.lifetime.processes.isClosing && existing.process.isAlive) return@withLock existing
+            retireSessionLocked(agentId)
+            currentCoroutineContext().ensureActive()
+            if (forConfiguration) checkWorkspaceForAdmission()
+            startSession(agentId, onEvent, resumeSessionId)
         }
     }
 

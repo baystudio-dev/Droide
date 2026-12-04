@@ -43,7 +43,7 @@ class WorkspaceAgentTimeoutTest {
         } finally { host.close() }
     } }
 
-    @Test(timeout = 55_000) fun allFiveBootstrapSessionsSurviveAResponseAfterTheFormerThirtySecondLimit() = withFixture { root, scope -> runBlocking {
+    @Test(timeout = 55_000) fun everyRegisteredAgentCanFinishStartupAfterThirtySeconds() = withFixture { root, scope -> runBlocking {
         val hosts = WorkspaceAgentPluginCatalog.entries.map { SlowHost(root, initializeDelayMs = 31_000) }
         try {
             val started = System.nanoTime()
@@ -51,7 +51,7 @@ class WorkspaceAgentTimeoutTest {
                 async(Dispatchers.IO) { start(spec, root, scope, host) }
             }.awaitAll() }
             assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) >= 31_000)
-            assertEquals(5, bootstraps.size)
+            assertEquals(WorkspaceAgentPluginCatalog.entries.size, bootstraps.size)
             bootstraps.forEach { assertEquals("sess_fixture", it.sessionId); assertTrue(it.process.isAlive) }
             bootstraps.forEach { it.rpc.close(); it.process.close() }
         } finally { hosts.forEach { it.close() } }

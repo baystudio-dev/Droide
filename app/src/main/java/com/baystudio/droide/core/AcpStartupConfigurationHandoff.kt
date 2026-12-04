@@ -27,14 +27,15 @@ internal class AcpStartupConfigurationHandoff(
     }
 
     fun retainStartupConfiguration(method: String, requestedSessionId: String?, result: JsonObject) {
-        val owner = requireNotNull(if (method == "session/load") requestedSessionId
+        val restoring = method == "session/load" || method == "session/resume"
+        val owner = requireNotNull(if (restoring) requestedSessionId
             else (result["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull) {
             "ACP startup response has no valid session identity"
         }
         require(owner.isNotBlank() && owner.length <= 512) { "ACP startup response has no valid session identity" }
-        if (method == "session/load" && "sessionId" in result) {
+        if (restoring && "sessionId" in result) {
             val reported = (result["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-            require(reported == owner) { "ACP load response does not match the requested session" }
+            require(reported == owner) { "ACP ${method.substringAfter('/')} response does not match the requested session" }
         }
         synchronized(lock) {
             check(getTransportFailure() == null && !configurationDeliveryInstalled && startupConfiguration == null) {

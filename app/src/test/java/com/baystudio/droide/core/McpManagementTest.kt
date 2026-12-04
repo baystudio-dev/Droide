@@ -50,6 +50,34 @@ class McpManagementTest {
         }
     }
 
+    @Test fun nativeStartupSharesTheBridgeLookupButProjectsTheCurrentBindingAndConfiguration() = fixture {
+        val batches = mutableListOf<List<String>>()
+        val local = object : StdioProcessHost by host, BatchExecutableResolver {
+            override suspend fun resolveExecutables(commands: List<String>): Map<String, String?> {
+                batches += commands
+                return commands.associateWith { "/usr/bin/$it" }
+            }
+        }
+        val provider = object : ExternalIdeToolRegistry.Provider {
+            override val definitions = JsonArray(emptyList())
+            override suspend fun call(name: String, arguments: JsonObject) = error("No tool call while connecting")
+        }
+        val binding = ExternalIdeToolRegistry.bind("startup-lookup", root, provider)
+        val mapper = WorkspacePathMapper(root, "/workspace/test")
+        try {
+            val startup = WorkspaceMcpServers.startupExecutables(root, local, "opencode")
+            assertEquals("/usr/bin/opencode", startup["opencode"])
+            assertEquals(1, WorkspaceMcpServers.project(root, mapper, local, startupExecutables = startup).size)
+            assertEquals(listOf(listOf("opencode", "droide", "sh")), batches)
+            configure()
+            ExternalIdeToolRegistry.unbind(binding)
+            val projected = WorkspaceMcpServers.project(root, mapper, local, startupExecutables = startup)
+            assertEquals(listOf("local"), projected.map { it.jsonObject.getValue("name").jsonPrimitive.content })
+            assertEquals(listOf("fixture"), batches.last())
+            assertEquals(2, batches.size)
+        } finally { ExternalIdeToolRegistry.unbind(binding) }
+    }
+
     private class Fixture(val root: File) {
         val host = Host()
         var effect = PermEffect.ASK

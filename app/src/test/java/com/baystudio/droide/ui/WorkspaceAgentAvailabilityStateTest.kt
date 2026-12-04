@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 class WorkspaceAgentAvailabilityStateTest {
     @get:Rule val compose = createComposeRule()
     private var expanded by mutableStateOf(false)
+    private var externalSelected by mutableStateOf(true)
     private var hostIdentity by mutableStateOf<Any>(Any())
     private val installed = mutableSetOf<String>()
     private val calls = AtomicInteger()
@@ -34,7 +35,7 @@ class WorkspaceAgentAvailabilityStateTest {
     private fun mount() {
         compose.setContent {
             DroideTheme {
-                val availability = rememberWorkspaceAgentAvailability(hostIdentity, expanded) {
+                val availability = rememberWorkspaceAgentAvailability(hostIdentity, expanded, externalSelected) {
                     calls.incrementAndGet()
                     pending?.await()
                     WorkspaceAgentPluginCatalog.entries.map { spec ->
@@ -43,10 +44,31 @@ class WorkspaceAgentAvailabilityStateTest {
                 }
                 Column {
                     Button(onClick = { expanded = !expanded }) { Text(if (expanded) "Close agents" else "Open agents") }
-                    availability.forEach { Text(it.spec.id + if (it.available) ": available" else ": unavailable") }
+                    if (expanded && availability == null) Text("Checking agents")
+                    availability.orEmpty().forEach { Text(it.spec.id + if (it.available) ": available" else ": unavailable") }
                 }
             }
         }
+    }
+
+    @Test fun builtInPanelWaitsForThePickerAndAnExternalSelectionDiscoversItsAgent() {
+        externalSelected = false
+        installed += "opencode"
+        pending = CompletableDeferred()
+        mount()
+        compose.runOnIdle { assertEquals(0, calls.get()) }
+        compose.onNodeWithText("Open agents").performClick()
+        compose.onNodeWithText("Checking agents").assertExists()
+        compose.runOnIdle { pending?.complete(Unit); pending = null }
+        compose.onNodeWithText("opencode: available").assertExists()
+        compose.onNodeWithText("Close agents").performClick()
+        compose.runOnIdle {
+            assertEquals(1, calls.get())
+            hostIdentity = Any()
+            externalSelected = true
+        }
+        compose.onNodeWithText("opencode: available").assertExists()
+        assertEquals(2, calls.get())
     }
 
     @Test fun allFiveAgentsInstalledInTerminalAppearOnNextPickerOpen() {

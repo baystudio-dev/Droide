@@ -14,12 +14,13 @@ import com.baystudio.droide.core.runSuspendCatching
 internal fun rememberWorkspaceAgentAvailability(
     hostIdentity: Any?,
     expanded: Boolean,
+    externalSelected: Boolean,
     probe: suspend () -> List<WorkspaceAgentAvailability>,
-): List<WorkspaceAgentAvailability> {
-    val availability = remember(hostIdentity) { mutableStateOf<List<WorkspaceAgentAvailability>>(emptyList()) }
+): List<WorkspaceAgentAvailability>? {
+    val availability = remember(hostIdentity) { mutableStateOf<List<WorkspaceAgentAvailability>?>(null) }
     val currentProbe by rememberUpdatedState(probe)
-    LaunchedEffect(hostIdentity, expanded) {
-        if (availability.value.isEmpty() || expanded) {
+    LaunchedEffect(hostIdentity, expanded, externalSelected) {
+        if (expanded || externalSelected && availability.value.isNullOrEmpty()) {
             availability.value = runSuspendCatching { currentProbe() }.getOrDefault(emptyList())
         }
     }

@@ -51,21 +51,23 @@ class AcpStartupConfigurationHandoffTest {
         assertEquals("default", f.snapshot().currentModeId)
     }
 
-    @Test fun loadWithoutReturnedSessionIdUsesTheRequestedOwner() {
-        val f = Fixture()
-        val result = JsonObject(response("loaded").filterKeys { it != "sessionId" })
-        f.handoff.retainStartupConfiguration("session/load", "loaded", result)
-        f.openLifecycle("loaded")
-        assertEquals("default", f.snapshot("loaded").currentModeId)
+    @Test fun restoreWithoutReturnedSessionIdUsesTheRequestedOwner() {
+        for (method in listOf("session/load", "session/resume")) {
+            val f = Fixture()
+            val result = JsonObject(response("loaded").filterKeys { it != "sessionId" })
+            f.handoff.retainStartupConfiguration(method, "loaded", result)
+            f.openLifecycle("loaded")
+            assertEquals("default", f.snapshot("loaded").currentModeId)
+        }
     }
 
     @Test fun loadRejectsChangedAndNonStringReturnedSessionIdentity() {
-        for (id in listOf("\"other\"", "null", "42", "[]")) {
+        for (operation in listOf("load", "resume")) for (id in listOf("\"other\"", "null", "42", "[]")) {
             val f = Fixture()
             val failure = assertThrows(IllegalArgumentException::class.java) {
-                f.handoff.retainStartupConfiguration("session/load", "loaded", json("{\"sessionId\":$id}"))
+                f.handoff.retainStartupConfiguration("session/$operation", "loaded", json("{\"sessionId\":$id}"))
             }
-            assertEquals("ACP load response does not match the requested session", failure.message)
+            assertEquals("ACP $operation response does not match the requested session", failure.message)
         }
     }
 

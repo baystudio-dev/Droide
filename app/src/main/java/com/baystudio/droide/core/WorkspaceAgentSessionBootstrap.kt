@@ -56,7 +56,8 @@ internal object WorkspaceAgentSessionBootstrap {
         workspaceIo: AgentWorkspaceIo,
         lifetime: WorkspaceAgentSessionLifetime = WorkspaceAgentSessionLifetime(scope),
     ): WorkspaceAgentBootstrapResult {
-        val executable = processHost.resolveExecutable(spec.command)
+        val executables = WorkspaceMcpServers.startupExecutables(projectRoot, processHost, spec.command)
+        val executable = executables[spec.command]
             ?: error("${spec.displayName} is not installed or not executable in the active Linux environment")
         onEvent(WorkspaceAgentEvent.Status("Starting ${spec.displayName} ACP session…"))
         var mapper = requireNotNull(processHost.pathMapper()) { "Linux workspace mapper is unavailable" }
@@ -92,11 +93,11 @@ internal object WorkspaceAgentSessionBootstrap {
             val supportsLoad = capabilities?.get("loadSession")?.jsonPrimitive?.booleanOrNull == true
             val supportsResume = ((capabilities?.get("sessionCapabilities") as? JsonObject)?.get("resume") as? JsonObject) != null
             val resumeMethod = when {
-                supportsLoad -> "session/load"
                 supportsResume -> "session/resume"
+                supportsLoad -> "session/load"
                 else -> null
             }
-            val mcpServers = WorkspaceMcpServers.project(projectRoot, mapper, processHost, rpc.browserSession)
+            val mcpServers = WorkspaceMcpServers.project(projectRoot, mapper, processHost, rpc.browserSession, executables)
             val sessionResult: JsonObject
             val sessionId: String
             onEvent(WorkspaceAgentEvent.Status(if (resumeSessionId == null) "Loading ${spec.displayName} models and session…" else "Restoring ${spec.displayName} session…"))
@@ -104,15 +105,19 @@ internal object WorkspaceAgentSessionBootstrap {
                 require(resumeMethod != null) { "${spec.displayName} cannot resume ACP sessions; start a new session instead" }
                 require(resumeSessionId.isNotBlank() && resumeSessionId.length <= 512) { "Invalid ACP resume session id" }
                 rpc.commands.beginCapture(resumeSessionId)
-                sessionResult = rpc.request(
-                    resumeMethod,
-                    buildJsonObject {
-                        put("sessionId", resumeSessionId)
-                        put("cwd", mapper.remoteRoot)
-                        put("mcpServers", mcpServers)
-                    },
-                    timeoutMs = AgentTimeoutPolicy.ACP_STARTUP_MS,
-                )
+                val params = buildJsonObject {
+                    put("sessionId", resumeSessionId)
+                    put("cwd", mapper.remoteRoot)
+                    put("mcpServers", mcpServers)
+                }
+                // The panel already owns its transcript. Native resume restores the CLI's context without replaying it.
+                sessionResult = try {
+                    rpc.request(resumeMethod, params, timeoutMs = AgentTimeoutPolicy.ACP_STARTUP_MS)
+                } catch (unsupported: AcpMethodNotFound) {
+                    if (resumeMethod != "session/resume" || !supportsLoad) throw unsupported
+                    rpc.commands.discardUnsupportedResumeCommands(resumeSessionId)
+                    rpc.request("session/load", params, timeoutMs = AgentTimeoutPolicy.ACP_STARTUP_MS)
+                }
                 sessionId = resumeSessionId
                 onEvent(WorkspaceAgentEvent.Status("Resumed ${spec.displayName} ACP session."))
             } else {

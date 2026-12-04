@@ -12,12 +12,17 @@ internal class AcpSessionCommands {
     private val early = linkedMapOf<String, List<String>>()
     private var commands: List<String> = emptyList()
 
-    /** Called immediately before session/new or session/load, never during initialize. */
+    /** Start collecting commands for the new or restored session after initialize. */
     fun beginCapture(expectedSessionId: String? = null) = synchronized(lock) {
         check(!capturing && boundSessionId == null) { "ACP command capture already started" }
         require(expectedSessionId == null || validSessionId(expectedSessionId)) { "Invalid ACP command session id" }
         expectedBootstrapId = expectedSessionId
         capturing = true
+    }
+
+    fun discardUnsupportedResumeCommands(sessionId: String) = synchronized(lock) {
+        check(capturing && expectedBootstrapId == sessionId && boundSessionId == null)
+        early.clear()
     }
 
     /** Installed with the RPC reader itself; later listener installation cannot lose commands. */

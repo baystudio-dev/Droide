@@ -13,10 +13,21 @@ import org.junit.Test
 /** Future integrated RPC hooks required. Fake NDJSON only; no real CLI/provider/native process. */
 class AcpCommandBootstrapTest {
     @Test fun resumeOnlyAgentRestoresTheSelectedSessionWithoutUsingLoad() = runBlocking {
-        exercise(true, WorkspaceAgentPluginCatalog.entries.single { it.id == "deepseek" }, resumeOnly = true)
+        exercise(true, WorkspaceAgentPluginCatalog.entries.single { it.id == "deepseek" }, supportsLoad = false, supportsResume = true)
     }
 
-    private suspend fun exercise(resume: Boolean, spec: WorkspaceAgentPluginSpec = WorkspaceAgentPluginCatalog.entries.first(), resumeOnly: Boolean = false) {
+    @Test fun clientWithATranscriptPrefersResumeWhenBothMethodsAreAvailable() = runBlocking {
+        exercise(true, supportsResume = true)
+    }
+
+    @Test fun onlyAnExplicitlyUnsupportedResumeFallsBackToLoadWithTheSameSessionId() = runBlocking {
+        exercise(true, supportsResume = true, resumeError = -32601)
+        exercise(true, supportsResume = true, resumeError = -32001)
+        exercise(true, supportsLoad = false, supportsResume = true, resumeError = -32601)
+    }
+
+    private suspend fun exercise(resume: Boolean, spec: WorkspaceAgentPluginSpec = WorkspaceAgentPluginCatalog.entries.first(),
+                                 supportsLoad: Boolean = true, supportsResume: Boolean = false, resumeError: Int? = null) {
         val root = Files.createTempDirectory("acp-command-bootstrap-").toFile()
         val mapper = WorkspacePathMapper(root, "/workspace")
         val clientIn = PipedOutputStream(); val serverIn = PipedInputStream(clientIn, 4_096)
@@ -81,14 +92,28 @@ class AcpCommandBootstrapTest {
                         requests += method
                         when (method) {
                             "initialize" -> respond(request, buildJsonObject {
-                                put("protocolVersion", 1); put("agentCapabilities", buildJsonObject { if (resumeOnly) put("sessionCapabilities", buildJsonObject { put("resume", JsonObject(emptyMap())) }) else put("loadSession", true) })
+                                put("protocolVersion", 1)
+                                put("agentCapabilities", buildJsonObject {
+                                    if (supportsLoad) put("loadSession", true)
+                                    if (supportsResume) put("sessionCapabilities", buildJsonObject { put("resume", JsonObject(emptyMap())) })
+                                })
                             })
                             "session/new", "session/load", "session/resume" -> {
                                 if (resume) check(request["params"]!!.jsonObject["sessionId"]!!.jsonPrimitive.content == "selected")
+                                if (method == "session/resume" && resumeError != null) {
+                                    commands("selected", "from-rejected-resume")
+                                    send(buildJsonObject {
+                                        put("jsonrpc", "2.0"); put("id", request.getValue("id"))
+                                        put("error", buildJsonObject { put("code", resumeError); put("message", "Resume rejected") })
+                                    })
+                                    continue
+                                }
                                 commands("wrong", "untrusted")
-                                commands("selected", "superseded")
-                                commands("selected")
-                                commands("selected", "compact")
+                                if (resumeError == null) {
+                                    commands("selected", "superseded")
+                                    commands("selected")
+                                    commands("selected", "compact")
+                                }
                                 send(Json.parseToJsonElement("""{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"selected","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"unbound transcript must never replay"}}}}""").jsonObject)
                                 // Wait for the pre-bind permission rejection before returning the session.
                                 send(Json.parseToJsonElement("""{"jsonrpc":"2.0","id":"early-permission","method":"session/request_permission","params":{"sessionId":"selected","toolCall":{"toolCallId":"tool","title":"early permission","kind":"read"},"options":[]}}""").jsonObject)
@@ -107,12 +132,19 @@ class AcpCommandBootstrapTest {
         var rpc: AcpNdjsonConnection? = null
         try {
             withTimeout(5_000) {
-                val boot = WorkspaceAgentSessionBootstrap.start(spec, root, FileRepository(root), host,
-                    approvals, PermissionEngine(), scope, if (resume) "selected" else null, {}, io)
+                val attempt = runCatching { WorkspaceAgentSessionBootstrap.start(spec, root, FileRepository(root), host,
+                    approvals, PermissionEngine(), scope, if (resume) "selected" else null, {}, io) }
+                if (resumeError != null && (resumeError != -32601 || !supportsLoad)) {
+                    assertEquals("Resume rejected", attempt.exceptionOrNull()?.message)
+                    assertEquals(listOf("initialize", "session/resume"), requests)
+                    return@withTimeout
+                }
+                val boot = attempt.getOrThrow()
                 rpc = boot.rpc
                 assertEquals("selected", boot.sessionId)
-                assertEquals(listOf("compact"), boot.configuration.availableCommands)
-                assertEquals(listOf("compact"), boot.rpc.commands.snapshot("selected"))
+                val expectedCommands = if (resumeError == null) listOf("compact") else emptyList()
+                assertEquals(expectedCommands, boot.configuration.availableCommands)
+                assertEquals(expectedCommands, boot.rpc.commands.snapshot("selected"))
                 assertTrue(boot.rpc.commands.snapshot("wrong").isEmpty())
                 assertNull(approvals.pending.value)
                 // No configuration listener is installed between bootstrap and these updates.
@@ -124,7 +156,16 @@ class AcpCommandBootstrapTest {
                 boot.rpc.request("test/revoke", JsonObject(emptyMap()), 2_000)
                 assertTrue(boot.rpc.commands.snapshot("selected").isEmpty())
                 assertEquals(listOf("available_commands_update", "available_commands_update"), delivered)
-                assertEquals(listOf("initialize", if (resume) { if (resumeOnly) "session/resume" else "session/load" } else "session/new", "test/late-metadata", "test/revoke"), requests)
+                val startup = when {
+                    !resume -> listOf("session/new")
+                    !supportsResume -> listOf("session/load")
+                    resumeError == null -> listOf("session/resume")
+                    else -> listOf("session/resume", "session/load")
+                }
+                assertEquals(listOf("initialize") + startup + listOf("test/late-metadata", "test/revoke"), requests)
+                var snapshotInstalled = false
+                boot.rpc.installConfigurationListener(boot.sessionId, { snapshotInstalled = true }, {})
+                assertTrue("The chat panel must receive the restored configuration", snapshotInstalled)
                 assertNull(failure.get()); assertTrue(uncaught.toString(), uncaught.isEmpty())
             }
         } finally {

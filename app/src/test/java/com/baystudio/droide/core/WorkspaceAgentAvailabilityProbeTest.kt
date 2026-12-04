@@ -7,10 +7,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorkspaceAgentAvailabilityProbeTest {
+    private open class ProbeHost(private val resolve: suspend (String) -> String?) : StdioProcessHost {
+        override val executionScope = ProcessExecutionScope.LOCAL_LINUX_ARM64
+        override suspend fun resolveExecutable(command: String): String? = resolve(command)
+        override suspend fun start(argv: List<String>, environment: Map<String, String>, resourceLimits: ProcessResourceLimits?): HostedStdioProcess =
+            error("Availability must not start the agent")
+    }
+
+    private suspend fun inspect(resolve: suspend (String) -> String?) = WorkspaceAgentAvailabilityProbe.inspect(ProbeHost(resolve))
+
+    @Test fun localCatalogChecksAllUniqueCommandsInOneFreshBatch() = runBlocking {
+        val lookups = mutableListOf<List<String>>()
+        var installed = setOf("codex")
+        val host = object : ProbeHost({ error("Unexpected single lookup") }), BatchExecutableResolver {
+            override suspend fun resolveExecutables(commands: List<String>): Map<String, String?> {
+                lookups += commands
+                return commands.associateWith { it.takeIf(installed::contains) }
+            }
+        }
+        val first = WorkspaceAgentAvailabilityProbe.inspect(host).single { it.spec.id == "codex" }
+        assertTrue(first.needsAdapter)
+        installed = setOf("codex", "codex-acp")
+        assertTrue(WorkspaceAgentAvailabilityProbe.inspect(host).single { it.spec.id == "codex" }.available)
+        val expected = WorkspaceAgentPluginCatalog.entries.flatMap { listOf(it.command, it.cliCommand) }.distinct()
+        assertEquals(listOf(expected, expected), lookups)
+    }
+
     @Test fun allTerminalInstallationsAreFoundWithoutReceipts() = runBlocking {
         val commands = setOf("opencode", "codex", "codex-acp", "claude", "claude-agent-acp", "gemini", "copilot", "agy", "muse-code-acp", "muse", "kimi", "dsh")
         val calls = mutableListOf<String>()
-        val actual = WorkspaceAgentAvailabilityProbe.inspect { name ->
+        val actual = inspect { name ->
             calls += name
             if (name in commands) "/root/.local/bin/$name" else null
         }
@@ -21,7 +47,7 @@ class WorkspaceAgentAvailabilityProbeTest {
     }
 
     @Test fun standaloneCodexAndClaudeAreDetectedButNotLaunchedAsAcp() = runBlocking {
-        val actual = WorkspaceAgentAvailabilityProbe.inspect { name ->
+        val actual = inspect { name ->
             if (name in setOf("codex", "claude", "muse")) "/usr/local/bin/$name" else null
         }
         for (id in listOf("codex", "claude", "muse")) {
@@ -36,15 +62,15 @@ class WorkspaceAgentAvailabilityProbeTest {
     @Test fun repeatedProbeObservesInstallsAndRemovalsInSameHost() = runBlocking {
         val commands = mutableSetOf<String>()
         val resolve: suspend (String) -> String? = { if (it in commands) "/usr/local/bin/$it" else null }
-        assertTrue(WorkspaceAgentAvailabilityProbe.inspect(resolve).none { it.available })
+        assertTrue(inspect(resolve).none { it.available })
         commands += WorkspaceAgentPluginCatalog.entries.map { it.command }
-        assertTrue(WorkspaceAgentAvailabilityProbe.inspect(resolve).all { it.available })
+        assertTrue(inspect(resolve).all { it.available })
         commands.clear()
-        assertTrue(WorkspaceAgentAvailabilityProbe.inspect(resolve).none { it.available })
+        assertTrue(inspect(resolve).none { it.available })
     }
 
     @Test fun oneFailedExecutableProbeDoesNotHideOtherAgents() = runBlocking {
-        val actual = WorkspaceAgentAvailabilityProbe.inspect { name ->
+        val actual = inspect { name ->
             if (name == "opencode") throw IOException("Guest path unavailable")
             "/usr/local/bin/$name"
         }
@@ -54,7 +80,7 @@ class WorkspaceAgentAvailabilityProbeTest {
 
     @Test fun cancellationIsNotConvertedToAnUninstalledCatalog() = runBlocking {
         try {
-            WorkspaceAgentAvailabilityProbe.inspect { throw CancellationException("picker closed") }
+            inspect { throw CancellationException("picker closed") }
             fail("Cancellation must propagate")
         } catch (cancelled: CancellationException) { assertEquals("picker closed", cancelled.message) }
     }

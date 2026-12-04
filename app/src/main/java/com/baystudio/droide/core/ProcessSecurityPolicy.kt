@@ -8,8 +8,10 @@ object ProcessSecurityPolicy {
     // arbitrary /root paths or change Android/device executable ownership bounds.
     private val GUEST_EXECUTABLE_ROOTS = LocalLinuxUserEnvironment.executableRoots()
 
+    internal fun isExecutableName(command: String): Boolean = executableName.matches(command)
+
     fun requireExecutableName(command: String) {
-        require(executableName.matches(command)) { "Invalid executable name" }
+        require(isExecutableName(command)) { "Invalid executable name" }
     }
 
     fun isAllowedRemoteExecutable(path: String, managedRoot: String): Boolean {

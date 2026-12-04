@@ -15,6 +15,8 @@ internal interface AgentWorkspaceIo {
     fun requirePath(path: String)
     suspend fun shellBounded(command: String, maxOutputBytes: Int): BridgeShellResult
     suspend fun refresh()
+    /** A live configuration read does not execute a prompt. Remote hosts retain their normal admission. */
+    suspend fun validateLiveSessionRoot(remoteRoot: String) = refresh()
     /** Optional host-side inventory avoids launching Linux just to inspect local files. */
     suspend fun snapshot(): Map<String, String>? = null
     /** A host-owned baseline cannot be replaced by the external CLI's guest manifest. */
@@ -68,7 +70,7 @@ internal class LocalAgentWorkspaceProcessHost private constructor(
     private val scope: CoroutineScope,
     private val persistentWorkspaceStore: File?,
     private val retainedOnDemand: Boolean,
-) : StdioProcessHost {
+) : StdioProcessHost, BatchExecutableResolver {
     constructor(source: File, cacheDir: File, scope: CoroutineScope, persistentWorkspaceStore: File? = null) :
         this(source, cacheDir, scope, persistentWorkspaceStore, retainedOnDemand = false)
 
@@ -116,6 +118,11 @@ internal class LocalAgentWorkspaceProcessHost private constructor(
             prepareWorkspace()
             mirror.refresh()
             hasCompletedRefresh = true
+        }
+        override suspend fun validateLiveSessionRoot(remoteRoot: String) = withContext(Dispatchers.IO) {
+            val working = mirror
+            working.requireCurrent()
+            check(working.directory.canonicalPath == remoteRoot) { "The CLI working copy changed. Reconnect to the project." }
         }
         override suspend fun requireReadyLocalExecution(capacity: WorkspaceInventoryCapacityException) {
             if (!hasCompletedRefresh) throw IllegalStateException(
@@ -305,6 +312,10 @@ internal class LocalAgentWorkspaceProcessHost private constructor(
     override suspend fun resolveExecutable(command: String): String? {
         sourceIdentity.requireCurrent()
         return sourceProcessHost.resolveExecutable(command).also { sourceIdentity.requireCurrent() }
+    }
+    override suspend fun resolveExecutables(commands: List<String>): Map<String, String?> {
+        sourceIdentity.requireCurrent()
+        return sourceProcessHost.resolveExecutables(commands).also { sourceIdentity.requireCurrent() }
     }
     override suspend fun pathMapper(): WorkspacePathMapper {
         prepareWorkspace()

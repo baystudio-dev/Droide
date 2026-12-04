@@ -31,8 +31,8 @@ class AcpResponseCompletionTest {
         assertEquals(json("{}"), await(deferred))
     }
 
-    @Test fun startupRetentionPrecedesCallbackAndWaiterForBothStartupMethods() {
-        for (method in listOf("session/new", "session/load")) {
+    @Test fun startupRetentionPrecedesCallbackAndWaiterForEveryStartupMethod() {
+        for (method in listOf("session/new", "session/load", "session/resume")) {
             val events = mutableListOf<String>()
             val deferred = CompletableDeferred<JsonObject>()
             val call = AcpOutboundCall(deferred, { events += "callback" }, method, "requested")

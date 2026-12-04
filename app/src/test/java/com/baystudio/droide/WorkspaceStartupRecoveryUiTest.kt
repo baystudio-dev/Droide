@@ -129,8 +129,8 @@ class WorkspaceStartupRecoveryUiTest {
             compose.setContent {
                 val selected = workspaceAgentPluginsForStartup(enabled, host)
                 // Same nullable host and lifecycle observer used by the actual AgentPane callsite.
-                val availability = rememberWorkspaceAgentAvailability(selected, expanded) { selected?.availability().orEmpty() }
-                androidx.compose.material3.Text("${availability.size} available Agent entries")
+                val availability = rememberWorkspaceAgentAvailability(selected, expanded, externalSelected = false) { selected?.availability().orEmpty() }
+                androidx.compose.material3.Text("${availability.orEmpty().size} available Agent entries")
             }
             compose.runOnIdle { assertTrue(resolved.isEmpty()); assertEquals(0, starts); expanded = true }
             compose.runOnIdle { assertTrue(resolved.isEmpty()); assertEquals(0, starts); enabled = true }

@@ -9,14 +9,36 @@ import kotlinx.serialization.json.put
 
 /** Projects enabled workspace servers into a newly started external agent session. */
 internal object WorkspaceMcpServers {
+    private fun ideBinding(root: File, host: StdioProcessHost) =
+        if (host.executionScope == ProcessExecutionScope.LOCAL_LINUX_ARM64) ExternalIdeToolRegistry.forProject(root) else null
+
+    suspend fun startupExecutables(root: File, host: StdioProcessHost, agent: String): Map<String, String?> {
+        if (host is BatchExecutableResolver && ideBinding(root, host) != null) {
+            return host.resolveExecutables(listOf(agent, "droide", "sh").distinct())
+        }
+        return mapOf(agent to host.resolveExecutable(agent))
+    }
+
     suspend fun project(
         projectRoot: File,
         mapper: WorkspacePathMapper,
         processHost: StdioProcessHost,
         browserSession: AcpBrowserSession? = null,
+        startupExecutables: Map<String, String?> = emptyMap(),
     ): JsonArray {
         val servers = McpManager(projectRoot, AgentPluginSource.EMPTY).list().filter { it.enabled }
-        val executables = mutableMapOf<String, String?>()
+        // Read the current binding and project configuration after protocol negotiation.
+        // Only PATH observations from this one bootstrap can be reused.
+        val binding = ideBinding(projectRoot, processHost)
+        val executables = startupExecutables.toMutableMap()
+        if (processHost is BatchExecutableResolver) {
+            val names = buildList {
+                if (binding != null) addAll(listOf("droide", "sh"))
+                servers.forEach { add(it.argv.first()) }
+            }.distinct().filterNot(executables::containsKey)
+            val paths = processHost.lookupWorkspaceExecutables(names)
+            names.forEach { executables[it] = paths[it] }
+        }
         suspend fun resolve(command: String): String? {
             if (!executables.containsKey(command)) {
                 executables[command] = runSuspendCatching { processHost.resolveExecutable(command) }.getOrNull()
@@ -24,8 +46,6 @@ internal object WorkspaceMcpServers {
             return executables[command]
         }
         // Local CLI processes share the workspace-bound Unix socket. An ADB guest does not.
-        val binding = if (processHost.executionScope == ProcessExecutionScope.LOCAL_LINUX_ARM64)
-            ExternalIdeToolRegistry.forProject(projectRoot) else null
         val cli = binding?.let { resolve("droide") }
         val shell = cli?.let { resolve("sh") }
         return buildJsonArray {
