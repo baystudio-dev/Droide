@@ -145,6 +145,13 @@ internal class ProviderStreamFixture(val protocol: ProviderWireProtocol, authReq
     var response: ((Int, JsonObject, Boolean) -> String)? = null
     val config get() = AgentConfig(provider.baseUrl, secret, model, provider.id)
 
+    fun isTitleRequest(request: JsonObject): Boolean {
+        val system = SessionTitlePolicy.request(config, SessionTitleSeed("", ""))["messages"]!!.jsonArray.first()
+        return request["messages"]?.jsonArray?.firstOrNull() == system
+    }
+    val conversationRequests get() = requests.filterNot(::isTitleRequest)
+
+
     init {
         server.executor = executor
         server.createContext("/") { exchange ->

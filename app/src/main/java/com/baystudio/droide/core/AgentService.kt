@@ -210,6 +210,7 @@ class AgentService(
     // No-op unless a focused fixture widens a publication boundary before admission.
     internal enum class PublicationBoundary {
         CREATED_SESSION, INITIAL_STREAM, PROVIDER_EVENT, PROVIDER_RESULT, ASSISTANT_HISTORY_APPEND, SOURCE_PREFLIGHT_RETURN,
+        PENDING_MEDIA_RETAINED,
     }
     @Volatile internal var publicationBoundaryProbe: (suspend (PublicationBoundary) -> Unit)? = null
     @Volatile private var loadingSessionGeneration: Long? = null
@@ -459,7 +460,13 @@ class AgentService(
         _mode.value = s.mode
         textEditEvidence = restoredTextEdits
         typedCheckpoint = restoredTyped
-        _messages.value = AgentTextEditProjection.apply(restoredMessages, restoredTextEdits)
+        val projected = AgentTextEditProjection.apply(restoredMessages, restoredTextEdits)
+        _messages.value = if (s.turnInProgress && !isInterruptedTurnNotice(projected.lastOrNull())) {
+            val notice = AgentStreamPart(id = INTERRUPTED_TURN_PREFIX + java.util.UUID.randomUUID(), step = 0,
+                kind = AgentStreamPartKind.STATUS, state = AgentStreamPartState.CANCELLED,
+                title = "Agent turn interrupted", detail = INTERRUPTED_TURN_DETAIL)
+            AgentHistory.boundedUi(projected + AgentMessage("assistant", "", streamPart = notice), MAX_UI_MESSAGES, MAX_UI_MESSAGE_CHARS)
+        } else projected
         currentSessionId = s.id
         _contextUsage.value = s.lastRequestUsage?.restoredFor(s.id)?.takeIf { s.typedChat == restoredTyped }
         if (_compactionActivity.value?.sessionId != s.id) _compactionActivity.value = null
@@ -924,8 +931,11 @@ class AgentService(
             }
             
             val toolSelection = AgentToolSelection()
-            val promptHookContext = promptHook.additionalContext.takeIf { it.isNotBlank() }
-                ?.let { "\n\n[Lifecycle hook context]\n$it" }.orEmpty()
+            val promptHookContext = buildString {
+                if (promptHook.additionalContext.isNotBlank()) append("\n\n[Lifecycle hook context]\n").append(promptHook.additionalContext)
+                if (withRunPublication(owner) { isInterruptedTurnNotice(_messages.value.lastOrNull()) })
+                    append("\n\n[Session recovery]\n").append(INTERRUPTED_TURN_DETAIL)
+            }
             ensureRunCurrent(generation, runSessionId)
             
 
@@ -947,10 +957,11 @@ class AgentService(
             synchronized(admissionLock) {
                 exitInputId?.let { historyAdmittedExitInputs[it] = generation }
             }
+            // A provider or tool may act immediately. Accept the input durably first.
+            check(withContext(NonCancellable) { persistCurrent(userText.take(40), runSessionId, generation, turnInProgress = true) }) {
+                "The prompt could not be saved before contacting the provider"
+            }
             if (media.isNotEmpty() || stagedImages.isNotEmpty()) {
-                check(withContext(NonCancellable) { persistCurrent(userText.take(40), runSessionId, generation) }) {
-                    "The attachment prompt could not be saved; the draft was kept"
-                }
                 mediaReady?.complete(Unit)
                 appContext?.let { context -> ChatMediaCleanup.schedule(context, workDir) }
             }
@@ -962,15 +973,7 @@ class AgentService(
                 greetingOnly = false
                 // Newly delivered recovered/synthetic work is not a fresh human copy request.
                 mediaAdmission.includePromoted(null)
-            }
-            if (initialDeliveries.isNotEmpty()) {
-                // Parent persistence must win before the child is marked delivered.
-
-
-                val persisted = withContext(NonCancellable) {
-                    persistCurrent(userText.take(40), runSessionId, generation)
-                }
-                if (persisted) subagentBridge.markDelivered(initialDeliveries)
+                subagentBridge.markDelivered(initialDeliveries)
             }
             // Keep the model/tool loop in its own suspend method. A local suspend function retains this run's
             // owners without creating a new Job.
@@ -2211,6 +2214,10 @@ class AgentService(
                         publishUiHistory(uiHistory, owner)
                     }
                 }
+                // Only complete tool groups can be sent back to a provider after recovery.
+                check(persistCurrent(userText.take(40), runSessionId, generation, turnInProgress = true)) {
+                    "Tool results could not be saved before the next provider request"
+                }
                 
             }
             }
@@ -2275,7 +2282,7 @@ class AgentService(
             searchResultPages.close()
             appContext?.let { DevelopmentForegroundService.finish(it, foreground) }
             if (isRunCurrent(generation, runSessionId)) {
-                val saved = withContext(NonCancellable) { persistCurrent(userText.take(40), runSessionId, generation) }
+                val saved = withContext(NonCancellable) { persistCurrent(userText.take(40), runSessionId, generation, turnInProgress = false) }
                 if (saved && currentCoroutineContext().isActive && subagentDepth == 0 &&
                     _streamState.value.status !in setOf(AgentStreamState.Status.ERROR, AgentStreamState.Status.CANCELLED)) {
                     sessionTitles.schedule(runSessionId, config)
@@ -2465,9 +2472,12 @@ class AgentService(
             prepare = { prepared ->
                 exitFence.requireOpen()
                 val mediaInputs = prepared.promotedInputs.filter { it.media.isNotEmpty() || it.images.any { image -> image.mediaId != null } }
-                if (mediaInputs.isNotEmpty()) withContext(Dispatchers.IO) {
-                    val store = ChatMediaStore(workDir)
-                    store.retain(runSessionId, mediaInputs.flatMap { it.media + it.images.mapNotNull { image -> image.mediaId?.let(store::ref) } })
+                if (mediaInputs.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        val store = ChatMediaStore(workDir)
+                        store.retain(runSessionId, mediaInputs.flatMap { it.media + it.images.mapNotNull { image -> image.mediaId?.let(store::ref) } })
+                    }
+                    publicationBoundaryProbe?.invoke(PublicationBoundary.PENDING_MEDIA_RETAINED)
                 }
                 currentCoroutineContext().ensureActive()
                 ensureRunCurrent(generation, runSessionId)
@@ -2488,13 +2498,13 @@ class AgentService(
             } },
         ) ?: return null
         val mediaInputs = batch.promotedInputs.filter { it.media.isNotEmpty() || it.images.any { image -> image.mediaId != null } }
-        val persisted = withContext(NonCancellable) { persistCurrent(batch.fallbackTitle, runSessionId, generation) }
-        if (persisted) {
-            subagentBridge.markDelivered(batch.deliveredSourceReceipts)
-            if (mediaInputs.isNotEmpty()) withContext(NonCancellable + Dispatchers.IO) {
-                val store = ChatMediaStore(workDir)
-                mediaInputs.forEach { store.releaseDeletedOwner(ChatMediaStore.pendingOwner(runSessionId, it.id)) }
-            }
+        check(withContext(NonCancellable) { persistCurrent(batch.fallbackTitle, runSessionId, generation, turnInProgress = true) }) {
+            "The queued prompt could not be saved before contacting the provider"
+        }
+        subagentBridge.markDelivered(batch.deliveredSourceReceipts)
+        if (mediaInputs.isNotEmpty()) withContext(NonCancellable + Dispatchers.IO) {
+            val store = ChatMediaStore(workDir)
+            mediaInputs.forEach { store.releaseDeletedOwner(ChatMediaStore.pendingOwner(runSessionId, it.id)) }
         }
         return batch.nextConfig
     }
@@ -2719,7 +2729,7 @@ class AgentService(
     private fun ensureRunCurrent(generation: Long, sessionId: String) {
         if (!isRunCurrent(generation, sessionId)) throw CancellationException("Agent session changed")
     }
-    private suspend fun persistCurrent(fallbackTitle: String, sid: String, generation: Long): Boolean {
+    private suspend fun persistCurrent(fallbackTitle: String, sid: String, generation: Long, turnInProgress: Boolean? = null): Boolean {
         // Snapshot before suspension so a later session switch cannot redirect this write.
         val snapshot = synchronized(admissionLock) {
             if (!isRunCurrent(generation, sid) || loadingSessionGeneration != null) return false
@@ -2727,7 +2737,8 @@ class AgentService(
                 conversationHistory.ownershipVersion, textEditEvidence, typedCheckpoint, _contextUsage.value?.restoredFor(sid))
         }
         try {
-            val exactFork = if (snapshot.typedChat == null) conversationHistory.completeExactOrNull(snapshot.historyVersion) else null
+            val exactFork = if (snapshot.typedChat == null)
+                conversationHistory.completeExactOrNull(snapshot.historyVersion, allowInline = turnInProgress == true) else null
             synchronized(admissionLock) { if (!isRunCurrent(generation, sid) || loadingSessionGeneration != null) return false }
             val annotatedMessages = withContext(Dispatchers.IO) {
                 if (snapshot.typedChat != null) snapshot.messages
@@ -2747,6 +2758,7 @@ class AgentService(
                         apiHistory = snapshot.apiHistory,
                         typedChat = snapshot.typedChat,
                         lastRequestUsage = snapshot.usage,
+                        turnInProgress = turnInProgress ?: existing.turnInProgress,
                         forkHistory = exactFork ?: emptyList(),
                         forkHistoryVersion = if (exactFork != null) SessionForkHistory.SCHEMA_VERSION else 0,
                         todos = snapshot.todos,
@@ -2756,10 +2768,12 @@ class AgentService(
                 }
             }
             synchronized(admissionLock) { if (isRunCurrent(generation, sid) && loadingSessionGeneration == null) {
-                _apiHistory.clear()
-                _apiHistory.addAll(snapshot.apiHistory)
-                rebaseLiveHistoryBoundary(snapshot.messages.size, boundedMessages.size)
-                _messages.value = compactMessages
+                if (turnInProgress != true) {
+                    _apiHistory.clear()
+                    _apiHistory.addAll(snapshot.apiHistory)
+                    rebaseLiveHistoryBoundary(snapshot.messages.size, boundedMessages.size)
+                    _messages.value = compactMessages
+                }
                 val savedTerminalIds = compactMessages.mapNotNull { message -> message.streamPart?.takeIf {
                     it.state == AgentStreamPartState.COMPLETED && it.textEdit?.let { association ->
                         association.normalTerminal && association.metadataAcknowledged && association.repositoryReturn == "RETURNED"
@@ -2792,6 +2806,10 @@ class AgentService(
      
     private suspend fun loadProjectBrief(): String = AgentProjectInstructions.load(files, workDir, agentPluginSource)
     companion object {
+        private const val INTERRUPTED_TURN_PREFIX = "interrupted-turn:"
+        private const val INTERRUPTED_TURN_DETAIL = "The last turn ended before completion. Check saved tool results and the workspace before repeating an action."
+        private fun isInterruptedTurnNotice(message: AgentMessage?): Boolean =
+            message?.streamPart?.let { it.kind == AgentStreamPartKind.STATUS && it.id.startsWith(INTERRUPTED_TURN_PREFIX) } == true
         const val MAX_USER_MESSAGE_CHARS = 64_000
         const val MAX_API_MESSAGE_CHARS = 32_000
         const val MAX_ASSISTANT_CHARS = 100_000

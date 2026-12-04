@@ -56,6 +56,7 @@ data class DroideSession(
     val pendingInputs: List<AgentPendingInput> = emptyList(),
     val titleGenerationAttempted: Boolean = false,
     val lastRequestUsage: AgentContextUsage? = null,
+    val turnInProgress: Boolean = false,
 )
 
 data class SessionSummary(

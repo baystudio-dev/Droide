@@ -59,7 +59,8 @@ class AgentStopHistorySpillTest {
                             val pendingTool = buildJsonObject {
                                 put("role", "assistant")
                                 put("content", "")
-                                put("tool_calls", JsonArray(listOf(tool)))
+                                // The provider uses index to assemble stream deltas; the saved call has no index.
+                                put("tool_calls", JsonArray(listOf(JsonObject(tool - "index"))))
                             }
                             val promptEntry = VisionSupport.userMessage(prompt, emptyList(), AgentService.MAX_API_MESSAGE_CHARS)
                             fun previousEntry(text: String): JsonObject = buildJsonObject {
@@ -93,7 +94,7 @@ class AgentStopHistorySpillTest {
                                 .apply { isAccessible = true }.get(agent) as AgentConversationHistory
                             assertEquals(SessionHistoryLedger.HOT_HISTORY_BYTES - 1, history.hotHistoryBytes)
                             assertTrue(agent.busy.value)
-                            assertEquals(1, provider.requests.size)
+                            assertEquals(1, provider.conversationRequests.size)
 
                             agent.cancel()
                             awaitCondition { !agent.busy.value && agent.approvals.pending.value == null }
@@ -118,7 +119,7 @@ class AgentStopHistorySpillTest {
                             }
                             assertEquals(session.id, agent.currentSessionId)
                             assertEquals("user source", original.readText())
-                            assertEquals(2, provider.requests.size)
+                            assertEquals(2, provider.conversationRequests.size)
                             assertTrue("No exception may escape the Agent run: $escaped", escaped.isEmpty())
                         } finally {
                             agent.shutdown()

@@ -49,7 +49,7 @@ class AgentStreamContinuationTest {
                     // durable messages. Assert the persisted error, not stale live state.
                     assertEquals(AgentStreamState.Status.IDLE, agent.streamState.value.status)
                     assertFalse(agent.busy.value)
-                    assertTrue(first.messages.any { it.content.contains("Provider response error inside HTTP 200") })
+                    assertTrue(first.messages.any { it.content.startsWith("Error:") && it.content.contains("HTTP 200") })
                     assertEquals("written once", root.resolve("committed.txt").readText())
                     assertEquals(1, edits.get())
                     assertFalse(root.resolve("pending.txt").exists())
@@ -62,9 +62,9 @@ class AgentStreamContinuationTest {
                     runBlocking { withTimeout(10_000) { agent.chat("Continue", fixture.config, maxTurns = 1) } }
                     assertEquals(id, agent.currentSessionId)
                     assertEquals(1, edits.get())
-                    assertEquals(3, fixture.requests.size)
-                    assertTrue(fixture.requests.last().toString().contains("public partial"))
-                    assertFalse(fixture.requests.last().toString().contains("pending-call"))
+                    assertEquals(3, fixture.conversationRequests.size)
+                    assertTrue(fixture.conversationRequests.last().toString().contains("public partial"))
+                    assertFalse(fixture.conversationRequests.last().toString().contains("pending-call"))
                     assertEquals(1, runBlocking { agent.sessions.count() })
                 } finally { agent.shutdown() }
             }

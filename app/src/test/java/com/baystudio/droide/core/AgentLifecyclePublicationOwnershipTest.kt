@@ -29,7 +29,11 @@ class AgentLifecyclePublicationOwnershipTest {
         env.agent.chat("Explain the first task", env.provider.config, maxTurns = 1)
         val session = requireNotNull(env.agent.currentSessionId)
         assertFalse(env.agent.busy.value)
-        AgentService.PublicationBoundary.entries.forEach { point -> assertEquals(point.name, 1, observed.count { it == point }) }
+        assertEquals(listOf(
+            AgentService.PublicationBoundary.CREATED_SESSION, AgentService.PublicationBoundary.INITIAL_STREAM,
+            AgentService.PublicationBoundary.PROVIDER_EVENT, AgentService.PublicationBoundary.PROVIDER_RESULT,
+            AgentService.PublicationBoundary.ASSISTANT_HISTORY_APPEND,
+        ), observed.toList())
         assertEquals(1, env.agent.boundedApiHistory().count { it["content"] == JsonPrimitive(ANSWER) })
         assertTrue(env.agent.messages.value.any { it.content == ANSWER })
         val firstGeneration = env.agent.streamState.value.runId
@@ -43,7 +47,7 @@ class AgentLifecyclePublicationOwnershipTest {
         val saved = requireNotNull(env.agent.sessions.get(session))
         assertEquals(2, saved.apiHistory.count { it["content"] == JsonPrimitive(ANSWER) })
         assertEquals(2, env.agent.tokens.history.value.size)
-        assertEquals(2, env.provider.requests.size)
+        assertEquals(2, env.provider.conversationRequests.size)
     }
 
     @Test(timeout = 30_000)
@@ -63,7 +67,7 @@ class AgentLifecyclePublicationOwnershipTest {
         val saved = requireNotNull(env.agent.sessions.get(session))
         assertTrue(saved.messages.any { it.content == "Stopped by user." })
         assertEquals(1, saved.apiHistory.count { it["content"] == JsonPrimitive("Stopped by user.") })
-        assertEquals(1, env.provider.requests.size)
+        assertEquals(1, env.provider.conversationRequests.size)
     }
 
     @Test(timeout = 30_000)
@@ -78,7 +82,7 @@ class AgentLifecyclePublicationOwnershipTest {
 
         assertNull(env.agent.currentSessionId)
         assertEquals(closed, snapshot(env.agent))
-        assertEquals(0, env.provider.requests.size)
+        assertEquals(0, env.provider.conversationRequests.size)
     }
 
     @Test(timeout = 30_000)
@@ -93,7 +97,7 @@ class AgentLifecyclePublicationOwnershipTest {
         old.join()
 
         assertEquals(closed, snapshot(env.agent))
-        assertEquals(1, env.provider.requests.size)
+        assertEquals(1, env.provider.conversationRequests.size)
     }
 
     @Test(timeout = 30_000)
@@ -112,7 +116,7 @@ class AgentLifecyclePublicationOwnershipTest {
         assertEquals(7, env.agent.tokens.usage.value.prompt)
         assertEquals(3, env.agent.tokens.usage.value.completion)
         assertEquals(10, env.agent.tokens.usage.value.total)
-        assertEquals(1, env.provider.requests.size)
+        assertEquals(1, env.provider.conversationRequests.size)
     }
 
     private data class Visible(val session: String?, val stream: AgentStreamState, val busy: Boolean,

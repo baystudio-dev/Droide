@@ -58,7 +58,7 @@ class AgentServiceSourceArtifactTest {
             try {withTimeout(60000){a.chat("Create the artifact",f.config,maxTurns=2)}
                 assertEquals(a.messages.value.toString(),1,published(root).size)
                 assertEquals("# report\n\n$text",published(root).single().readText())
-                val messages=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}
+                val messages=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}
                 val call=messages.first {it["tool_calls"]!=null}.getValue("tool_calls").jsonArray.single().jsonObject
                 assertEquals("artifact",call.getValue("function").jsonObject.getValue("name").jsonPrimitive.content)
                 val args=Json.parseToJsonElement(call.getValue("function").jsonObject.getValue("arguments").jsonPrimitive.content).jsonObject
@@ -91,7 +91,7 @@ class AgentServiceSourceArtifactTest {
             val a=AgentService(FileRepository(root),AgentWorkflowTerminal(),GitManager(root),perms=perms,documentAuthority=docs,maxSubagentDepth=0)
             try {withTimeout(60000){a.chat("Create denied artifact",f.config,maxTurns=2)}
                 assertTrue(published(root).isEmpty())
-                val results=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}.filter {it["role"]==JsonPrimitive("tool")}
+                val results=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}.filter {it["role"]==JsonPrimitive("tool")}
                 assertTrue(results.single().getValue("content").jsonPrimitive.content.contains("DENIED"))
             } finally {a.shutdown()}
         }}} finally {PathSecurity.deleteTreeNoFollow(root)}
@@ -106,7 +106,7 @@ class AgentServiceSourceArtifactTest {
             val a=agent(root)
             try {withTimeout(60000){a.chat("Create artifact and file",f.config,maxTurns=2)}
                 assertEquals(a.messages.value.toString(),1,published(root).size);assertEquals(text,root.resolve("b.txt").readText())
-                val results=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}.filter {it["role"]==JsonPrimitive("tool")}
+                val results=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}.filter {it["role"]==JsonPrimitive("tool")}
                 assertEquals(listOf("a","b","c"),results.map {it.getValue("tool_call_id").jsonPrimitive.content})
                 assertTrue(results[0].getValue("content").jsonPrimitive.content.startsWith("Created artifact"))
             } finally {a.shutdown()}
@@ -127,7 +127,7 @@ class AgentServiceSourceArtifactTest {
                 task.cancelAndJoin();assertTrue(published(root).isEmpty());a.loadSession(saved)
                 withTimeout(30000){a.chat("Confirm cancellation only",f.config,maxTurns=1)}
                 assertTrue(published(root).isEmpty())
-                assertTrue(f.requests.last().toString().contains("No artifact was published"))
+                assertTrue(f.conversationRequests.last().toString().contains("No artifact was published"))
             } finally {a.shutdown()}
         }}} finally {PathSecurity.deleteTreeNoFollow(root)}
     }

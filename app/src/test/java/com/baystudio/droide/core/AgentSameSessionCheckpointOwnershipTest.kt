@@ -38,7 +38,7 @@ class AgentSameSessionCheckpointOwnershipTest {
                 val checkpointHits = AtomicInteger()
                 val streamHits = AtomicInteger()
                 history.checkpointBoundaryProbe = { version ->
-                    if (checkpointHits.incrementAndGet() == 1) {
+                    if (!coordinator.hasReservedRun && checkpointHits.incrementAndGet() == 1) {
                         checkpointReached.complete(version)
                         releaseCheckpoint.await()
                     }
@@ -49,9 +49,13 @@ class AgentSameSessionCheckpointOwnershipTest {
                         releaseNextRun.await()
                     }
                 }
-                provider.response = { index, _, streaming ->
-                    assertTrue(streaming)
-                    provider.event("""{"choices":[{"index":0,"delta":{"content":"answer $index"},"finish_reason":"stop"}]}""") + "data: [DONE]\n\n"
+                provider.response = { _, request, streaming ->
+                    if (provider.isTitleRequest(request)) """{"choices":[{"message":{"content":"Two tasks"},"finish_reason":"stop"}]}"""
+                    else {
+                        assertTrue(streaming)
+                        val index = provider.conversationRequests.size
+                        provider.event("""{"choices":[{"index":0,"delta":{"content":"answer $index"},"finish_reason":"stop"}]}""") + "data: [DONE]\n\n"
+                    }
                 }
                 try { runBlocking { withTimeout(15_000) {
                     val child = Job(coroutineContext[Job])
@@ -72,7 +76,7 @@ class AgentSameSessionCheckpointOwnershipTest {
                         assertEquals(session, agent.currentSessionId)
                         assertEquals(2, streamHits.get())
                         assertEquals(1, checkpointHits.get())
-                        assertEquals(1, provider.requests.size)
+                        assertEquals(1, provider.conversationRequests.size)
                         assertEquals(0, terminal.executionCalls.get())
 
                         releaseCheckpoint.complete(Unit)
@@ -87,7 +91,7 @@ class AgentSameSessionCheckpointOwnershipTest {
                         releaseNextRun.complete(Unit)
                         second.await().getOrThrow()
                         assertEquals(session, agent.currentSessionId)
-                        assertEquals(2, provider.requests.size)
+                        assertEquals(2, provider.conversationRequests.size)
                         assertTrue(agent.boundedApiHistory().any { it["content"] == JsonPrimitive("answer 1") })
                         assertTrue(agent.boundedApiHistory().any { it["content"] == JsonPrimitive("answer 2") })
                         assertEquals(0, terminal.executionCalls.get())

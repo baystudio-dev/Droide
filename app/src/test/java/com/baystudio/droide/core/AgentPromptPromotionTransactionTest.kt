@@ -3,9 +3,6 @@ package com.baystudio.droide.core
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,25 +20,20 @@ class AgentPromptPromotionTransactionTest {
 
     @Test(timeout = 30_000) fun cancellationAtActualMediaRetainReturnKeepsTheQueueThroughChatFinally() = fixture { agent, http, root -> runBlocking {
         val (sessionId, input, store) = seedMediaQueue(agent, http, root)
-        val dispatcher = ReturnBarrierDispatcher()
-        val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        try {
-            val running = scope.async { agent.chat("Continue the conversation", http.config, maxTurns = 2) }
-            // Drive production setup until retain(session) completed and its IO return is
-            // waiting. No model request or history delivery has happened at this point.
-            while (true) {
-                val continuation = dispatcher.next()
-                if (store.ownerRefs(sessionId).any { it.id == input.media.single().id }) {
-                    assertEquals(listOf(input), agent.pendingInputs.value)
-                    assertFalse(agent.messages.value.any { it.role == "user" && it.content == input.text })
-                    running.cancel(CancellationException("Stop at local attachment IO return"))
-                    continuation.run()
-                    break
-                }
-                continuation.run()
-                check(!running.isCompleted) { "Run ended before the media-retain boundary" }
+        val retained = CompletableDeferred<Unit>()
+        agent.publicationBoundaryProbe = { boundary ->
+            if (boundary == AgentService.PublicationBoundary.PENDING_MEDIA_RETAINED) {
+                retained.complete(Unit)
+                awaitCancellation()
             }
-            while (!running.isCompleted) dispatcher.next().run()
+        }
+        val running = launch(Dispatchers.Default) { agent.chat("Continue the conversation", http.config, maxTurns = 2) }
+        try {
+            withTimeout(10_000) { retained.await() }
+            assertTrue(store.ownerRefs(sessionId).contains(input.media.single()))
+            assertEquals(listOf(input), agent.pendingInputs.value)
+            assertFalse(agent.messages.value.any { it.role == "user" && it.content == input.text })
+            running.cancelAndJoin()
             assertTrue(running.isCancelled)
             assertFalse(agent.busy.value)
             assertEquals(listOf(input), agent.pendingInputs.value)
@@ -50,7 +42,7 @@ class AgentPromptPromotionTransactionTest {
             assertFalse(restored.messages.any { it.role == "user" && it.content == input.text })
             assertTrue(restored.messages.any { it.content == "Stopped by user." })
             assertTrue(http.requests.isEmpty())
-        } finally { scope.cancel() }
+        } finally { running.cancelAndJoin(); agent.publicationBoundaryProbe = null }
     } }
 
     @Test(timeout = 30_000) fun failedActualMediaRetentionKeepsAcceptedQueueInTheSuccessfulFinalCheckpoint() = fixture { agent, http, root -> runBlocking {
@@ -147,12 +139,6 @@ class AgentPromptPromotionTransactionTest {
         agent.loadSession(agent.sessions.getForUpdate(base.id)!!)
         assertTrue(store.ownerRefs(base.id).isEmpty())
         return Triple(base.id, input, store)
-    }
-
-    private class ReturnBarrierDispatcher : CoroutineDispatcher() {
-        private val tasks = LinkedBlockingQueue<Runnable>()
-        override fun dispatch(context: CoroutineContext, block: Runnable) { tasks.add(block) }
-        fun next(): Runnable = checkNotNull(tasks.poll(5, TimeUnit.SECONDS)) { "Expected a local IO continuation" }
     }
 
     private fun fixture(block: (AgentService, ProviderStreamFixture, File) -> Unit) {

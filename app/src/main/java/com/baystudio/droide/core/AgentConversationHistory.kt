@@ -158,7 +158,7 @@ internal class AgentConversationHistory(private val ledger: SessionHistoryLedger
         return snapshot
     }
 
-    suspend fun completeExactOrNull(expectedOwnerVersion: Long? = null): List<JsonObject>? {
+    suspend fun completeExactOrNull(expectedOwnerVersion: Long? = null, allowInline: Boolean = false): List<JsonObject>? {
         val (owner, generation) = synchronized(ownerLock) {
             if (expectedOwnerVersion != null && expectedOwnerVersion != loadGeneration)
                 throw CancellationException("Agent history owner changed before checkpoint admission")
@@ -172,6 +172,10 @@ internal class AgentConversationHistory(private val ledger: SessionHistoryLedger
         check(owner.valid && owner.remainingTools.isEmpty()) {
             "Exact fork history contains an incomplete structured tool group"
         }
+        // The atomic session file can store a bounded, entirely hot history inline.
+        // Keep the live tail available for batching across steps of the same run.
+        if (allowInline && owner.pages.isEmpty() && owner.storageFailure == null && owner.tailBytes <= SessionHistoryLedger.HOT_HISTORY_BYTES)
+            return@withLock owner.tail.toList()
         ledger?.snapshot(owner.pages, owner.tail, verified = true)
         }
         if (ledger != null && proposal != null && proposal.tail.isNotEmpty()) {

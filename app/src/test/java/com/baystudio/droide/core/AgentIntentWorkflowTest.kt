@@ -25,9 +25,9 @@ class AgentIntentWorkflowTest {
         root.resolve("keep.txt").writeText("user source")
         http.response = { _, _, _ -> reply(http, "A compiler translates a program before execution.") }
         chat(agent, http, "Apa perbedaan compiler dan interpreter?")
-        assertEquals(1, http.requests.size)
-        assertFalse(http.requests.single().containsKey("tools"))
-        val system = messages(http.requests.single()).first().jsonObject["content"]!!.jsonPrimitive.content
+        assertEquals(1, http.conversationRequests.size)
+        assertFalse(http.conversationRequests.single().containsKey("tools"))
+        val system = messages(http.conversationRequests.single()).first().jsonObject["content"]!!.jsonPrimitive.content
         assertFalse(system.contains("FINAL AGENT STEP:"))
         assertEquals("user source", root.resolve("keep.txt").readText())
     }
@@ -38,8 +38,8 @@ class AgentIntentWorkflowTest {
         http.response = { _, _, _ -> write(http, "keep.txt", "unadvertised write") }
         chat(agent, http, "Create keep.txt")
         assertEquals("user source", root.resolve("keep.txt").readText())
-        assertEquals(1, http.requests.size)
-        assertFalse(http.requests.single().containsKey("tools"))
+        assertEquals(1, http.conversationRequests.size)
+        assertFalse(http.conversationRequests.single().containsKey("tools"))
         val text = agent.messages.value.joinToString("\n") { it.content }
         assertTrue(text.contains("does not support tools"))
         assertFalse(text.contains("step limit"))
@@ -47,20 +47,26 @@ class AgentIntentWorkflowTest {
 
     @Test(timeout = 30_000) fun explanationThenExplicitImplementationUsesOneSessionWithoutAClassifierRoundTrip() = fixture { agent, http, root ->
         val question = "Jelaskan cara membuat parser. Jangan edit file dan jangan build dulu."
-        http.response = { number, _, _ -> when (number) {
-            2 -> write(http, "parser.txt", "authorized implementation")
-            else -> reply(http, "Explanation only; no build was run.")
-        } }
+        val implementation = "Sekarang buat parser.txt sesuai penjelasan tadi, tetap jangan build."
+        http.response = { _, request, _ ->
+            val last = messages(request).last().jsonObject
+            when {
+                http.isTitleRequest(request) -> """{"choices":[{"message":{"content":"Parser"},"finish_reason":"stop"}]}"""
+                last["role"] == JsonPrimitive("user") && last["content"]?.jsonPrimitive?.content?.startsWith(implementation) == true ->
+                    write(http, "parser.txt", "authorized implementation")
+                else -> reply(http, "Explanation only; no build was run.")
+            }
+        }
         chat(agent, http, question)
         val session = agent.currentSessionId
-        assertEquals(1, http.requests.size)
+        assertEquals(1, http.conversationRequests.size)
         assertFalse(root.resolve("parser.txt").exists())
-        chat(agent, http, "Sekarang buat parser.txt sesuai penjelasan tadi, tetap jangan build.")
-        assertEquals(3, http.requests.size) // Explain, authorized tool request, result response.
+        chat(agent, http, implementation)
+        assertEquals(3, http.conversationRequests.size) // Explain, authorized tool request, result response.
         assertEquals(session, agent.currentSessionId)
         assertEquals(1, runBlocking { agent.sessions.count() })
         assertEquals("authorized implementation", root.resolve("parser.txt").readText())
-        assertTrue(messages(http.requests[1]).any { it.jsonObject["role"] == JsonPrimitive("user") &&
+        assertTrue(messages(http.conversationRequests[1]).any { it.jsonObject["role"] == JsonPrimitive("user") &&
             it.jsonObject["content"]!!.jsonPrimitive.content.contains(question) })
     }
 
@@ -69,7 +75,7 @@ class AgentIntentWorkflowTest {
         agent.setMode(AgentMode.REVIEW)
         http.response = { number, _, _ -> if (number == 1) write(http, "keep.txt", "unrequested edit") else reply(http, "Review only") }
         chat(agent, http, "Review keep.txt dan laporkan masalahnya; jangan ubah file.")
-        val tools = http.requests.first()["tools"]!!.jsonArray.map { it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }
+        val tools = http.conversationRequests.first()["tools"]!!.jsonArray.map { it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }
         assertFalse("write_file" in tools)
         assertEquals("original source", root.resolve("keep.txt").readText())
         assertEquals(AgentMode.REVIEW, agent.mode.value)
@@ -84,8 +90,8 @@ class AgentIntentWorkflowTest {
         } else reply(http, "I will explain only.") }
         chat(agent, http, "Update keep.txt")
         assertEquals("user source", root.resolve("keep.txt").readText())
-        assertEquals(2, http.requests.size)
-        val second = messages(http.requests[1])
+        assertEquals(2, http.conversationRequests.size)
+        val second = messages(http.conversationRequests[1])
         assertTrue(second.any { it.jsonObject["role"] == JsonPrimitive("tool") &&
             it.jsonObject["content"]!!.jsonPrimitive.content.contains("USER_STEER_PENDING") })
         val skipped = second.first { it.jsonObject["role"] == JsonPrimitive("tool") }.jsonObject["content"]!!.jsonPrimitive.content
@@ -105,8 +111,8 @@ class AgentIntentWorkflowTest {
         } else reply(http, "Complete") }
         chat(agent, http, "Buat requested.txt")
         assertEquals("authorized source", root.resolve("requested.txt").readText())
-        assertEquals(3, http.requests.size)
-        assertFalse(http.requests.any { it.toString().contains("USER_STEER_PENDING") })
+        assertEquals(3, http.conversationRequests.size)
+        assertFalse(http.conversationRequests.any { it.toString().contains("USER_STEER_PENDING") })
         assertTrue(agent.pendingInputs.value.isEmpty())
         assertEquals(1, runBlocking { agent.sessions.count() })
     }
@@ -137,10 +143,10 @@ class AgentIntentWorkflowTest {
         runBlocking { agent.loadSession(restored) }
         root.resolve("keep.txt").writeText("user source")
         chat(agent, http, "Lanjutkan review saja.")
-        assertEquals(2, http.requests.size) // Existing compaction call and ordinary next response.
+        assertEquals(2, http.conversationRequests.size) // Existing compaction call and ordinary next response.
         assertEquals(session.id, agent.currentSessionId)
         assertEquals("user source", root.resolve("keep.txt").readText())
-        assertTrue(messages(http.requests.last()).any { it == checkpoint })
+        assertTrue(messages(http.conversationRequests.last()).any { it == checkpoint })
     }
 
     private fun fixture(block: (AgentService, ProviderStreamFixture, File) -> Unit) {
