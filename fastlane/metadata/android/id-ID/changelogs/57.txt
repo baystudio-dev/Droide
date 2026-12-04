@@ -1,0 +1,1 @@
+Editor dan terminal memakai keyboard teks biasa dengan koreksi otomatis nonaktif secara bawaan. Pada HP yang terdampak, tangkapan dan rekaman layar kembali berfungsi. Keyboard juga tidak lagi diminta menampilkan baris angka untuk kata sandi. Pilih Normal di Pengaturan → Keyboard & Input untuk mengaktifkan saran kata.

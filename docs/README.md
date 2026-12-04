@@ -82,6 +82,7 @@ Generated build output, backup archives and signing credentials are not reposito
 
 ## Release assets and evidence
 
+- [Droide 1.03.10 screen capture and the coding keyboard](releases/1.03.10.md)
 - [Droide 1.03.9 Android keyboard input in the terminal and editor](releases/1.03.9.md)
 - [Droide 1.03.8 terminal input, project storage and ACP chat](releases/1.03.8.md)
 - [Droide 1.03.7 browser access for CLI chat, Explorer and upgrade guidance](releases/1.03.7.md)
