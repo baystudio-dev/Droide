@@ -42,13 +42,16 @@ class SessionTitleTransportTest {
             http.forceBufferedResponse = true; http.response = { _, _, _ -> reply(http.protocol) }
             agent.chat("pagi bang", http.config, maxTurns = 1)
             assertEquals(1, http.requests.size)
-            agent.chat("Jelaskan aturan skor pertandingan voli", http.config, maxTurns = 1)
+            val topic = "Jelaskan aturan skor pertandingan voli"
+            agent.chat(topic, http.config, maxTurns = 1)
             withTimeout(5000) { agent.sessions.titleRevision.first { it > 0 } }
             val saved = agent.sessions.get(agent.currentSessionId!!)!!
             assertEquals("Skor pertandingan voli", saved.title)
             assertEquals(3, http.requests.size)
-            val utility = http.requests.last()
-            assertEquals(2, utility["messages"]!!.jsonArray.size)
+            val utility = http.requests.single(http::isTitleRequest)
+            val titleMessages = utility.getValue("messages").jsonArray
+            assertEquals(2, titleMessages.size)
+            assertEquals(JsonPrimitive(topic), titleMessages.last().jsonObject["content"])
             assertFalse(utility.containsKey("tools"))
             assertFalse(saved.apiHistory.toString().contains("Write only a short"))
             assertFalse(agent.busy.value)
