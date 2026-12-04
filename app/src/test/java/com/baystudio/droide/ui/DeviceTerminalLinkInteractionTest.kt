@@ -180,8 +180,9 @@ class DeviceTerminalLinkInteractionTest {
             assertEquals(0, info.initialSelStart)
             assertEquals(0, info.initialSelEnd)
             val correctionsOn = mode == CodingKeyboardMode.NORMAL
-            val variation = if (correctionsOn) InputType.TYPE_TEXT_VARIATION_NORMAL else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            val variation = if (correctionsOn) InputType.TYPE_TEXT_VARIATION_NORMAL else InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
             assertEquals(variation, info.inputType and InputType.TYPE_MASK_VARIATION)
+            assertEquals(0, info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
             assertEquals(!correctionsOn, info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
             assertEquals(correctionsOn, info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
             for (letter in "ls -la | wc -l") {
@@ -195,6 +196,13 @@ class DeviceTerminalLinkInteractionTest {
             assertTrue(input.finishComposingText())
         }
         assertEquals("ls -la | wc -lこんにちは🚀".repeat(CodingKeyboardMode.values().size), session.input.joinToString(""))
+    }
+
+    @Test fun terminalPreservesAnExplicitNoLearningRequest() = withTerminal { _, view, _, _ ->
+        assertTrue(view.requestFocus())
+        val info = EditorInfo().apply { imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
+        assertNotNull(view.onCreateInputConnection(info))
+        assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
     }
 
     @Test @Config(sdk = [29, 30, 34, 35])

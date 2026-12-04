@@ -129,6 +129,7 @@ class R62EditorNativeMutationPaneTest {
     fun textKeyboardsCanComposeOverASelectionInEveryMode() {
         mount()
         compose.runOnIdle {
+            assertEquals(InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, editor.inputType and InputType.TYPE_MASK_VARIATION)
             for (mode in CodingKeyboardMode.values()) {
                 editor.applyKeyboardMode(mode)
                 editor.setSelectionOffsets(1, editor.text.length)
@@ -143,8 +144,9 @@ class R62EditorNativeMutationPaneTest {
                 assertEquals(1, info.initialSelStart)
                 assertEquals(editor.text.length, info.initialSelEnd)
                 val correctionsOn = mode == CodingKeyboardMode.NORMAL
-                val variation = if (correctionsOn) InputType.TYPE_TEXT_VARIATION_NORMAL else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                val variation = if (correctionsOn) InputType.TYPE_TEXT_VARIATION_NORMAL else InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
                 assertEquals(variation, info.inputType and InputType.TYPE_MASK_VARIATION)
+                assertEquals(0, info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
                 assertEquals(!correctionsOn, info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
                 assertEquals(correctionsOn, info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
                 assertTrue(input.setComposingText("ni", 1))

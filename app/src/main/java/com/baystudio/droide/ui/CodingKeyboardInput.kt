@@ -20,10 +20,10 @@ import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import com.baystudio.droide.core.CodingKeyboardMode
 
 
-// Some IMEs override NO_SUGGESTIONS on ordinary prose fields. Keep a valid text
-// class for text-only keyboards and language composition, including in the terminal.
+// Match a WebView code editor with completion disabled. Password variations can
+// select a secure keyboard with an extra number row on some devices.
 internal const val CodingTextInputType = InputType.TYPE_CLASS_TEXT or
-    InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
 
 private fun applyCodingKeyboardMetadata(
     info: EditorInfo,
@@ -40,9 +40,8 @@ private fun applyCodingKeyboardMetadata(
     if (multiline && mode == CodingKeyboardMode.COMPACT) {
         info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_ENTER_ACTION
     }
-    // Preserve the original action (Enter/Send) and prohibit fullscreen extraction.
-    info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-        EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+    // Keep the host's action and privacy policy. A coding surface only requests an inline IME.
+    info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
 }
 
 // Restart an active IME once per preference change, never per keystroke/recomposition.
