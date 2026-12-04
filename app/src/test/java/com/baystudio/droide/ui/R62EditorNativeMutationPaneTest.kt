@@ -142,8 +142,11 @@ class R62EditorNativeMutationPaneTest {
                 }
                 assertEquals(1, info.initialSelStart)
                 assertEquals(editor.text.length, info.initialSelEnd)
-                assertEquals(mode.allowsWordCorrections(), info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
-                assertEquals(!mode.allowsWordCorrections(), info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
+                val correctionsOn = mode == CodingKeyboardMode.NORMAL
+                val variation = if (correctionsOn) InputType.TYPE_TEXT_VARIATION_NORMAL else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                assertEquals(variation, info.inputType and InputType.TYPE_MASK_VARIATION)
+                assertEquals(!correctionsOn, info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
+                assertEquals(correctionsOn, info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
                 assertTrue(input.setComposingText("ni", 1))
                 assertTrue(input.setComposingText("に", 1))
                 assertTrue(input.commitText("日本🙂", 1))

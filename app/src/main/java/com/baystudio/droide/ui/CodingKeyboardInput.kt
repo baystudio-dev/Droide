@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.provider.Settings
 import android.text.InputType
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -19,16 +20,23 @@ import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import com.baystudio.droide.core.CodingKeyboardMode
 
 
+// Some IMEs override NO_SUGGESTIONS on ordinary prose fields. Keep a valid text
+// class for text-only keyboards and language composition, including in the terminal.
+internal const val CodingTextInputType = InputType.TYPE_CLASS_TEXT or
+    InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+
 private fun applyCodingKeyboardMetadata(
     info: EditorInfo,
     mode: CodingKeyboardMode,
     multiline: Boolean,
 ) {
-    // Text-only IMEs need a text class even when suggestions are disabled.
-    info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL or
-        (if (mode.allowsWordCorrections()) InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
-        else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) or
-        (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+    val type = if (mode.allowsWordCorrections()) {
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+    } else {
+        info.initialCapsMode = 0
+        CodingTextInputType
+    }
+    info.inputType = type or (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
     if (multiline && mode == CodingKeyboardMode.COMPACT) {
         info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_ENTER_ACTION
     }
@@ -42,6 +50,14 @@ internal class CodingKeyboardController(private val terminal: Boolean = false) {
     var mode: CodingKeyboardMode = CodingKeyboardMode.DEFAULT
         private set
     private var connection: InputConnection? = null
+
+    fun handlePendingTerminalKey(event: KeyEvent): Boolean? =
+        (connection as? NativeTerminalInputConnection)?.handlePendingKey(event)
+
+    fun finishPendingTerminalText(): Boolean {
+        val input = connection as? NativeTerminalInputConnection ?: return true
+        return input.editable.isNullOrEmpty() || input.finishComposingText()
+    }
 
     fun applyMode(view: View, selected: CodingKeyboardMode) {
         if (mode == selected) return

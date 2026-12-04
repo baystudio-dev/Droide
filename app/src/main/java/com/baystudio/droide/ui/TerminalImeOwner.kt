@@ -3,21 +3,36 @@ package com.baystudio.droide.ui
 /** UI-thread owner. A connection never becomes current again after replacement or focus loss. */
 internal class TerminalImeOwner {
     private var current: Any? = null
+    var insertPendingText: (() -> Boolean)? = null
+        private set
+    var onPendingTextChanged: ((() -> Boolean)?) -> Unit = {}
 
-    fun invalidate() { current = null }
+    private fun offer(action: (() -> Boolean)?) {
+        if (insertPendingText === action) return
+        insertPendingText = action
+        onPendingTextChanged(action)
+    }
+
+    fun invalidate() {
+        current = null
+        offer(null)
+    }
 
     fun connect(session: Any, currentSession: () -> Any?, eligible: () -> Boolean): Lease {
         val token = Any()
+        offer(null)
         current = token
         return Lease(
             valid = { current === token && currentSession() === session && eligible() },
-            invalidate = { if (current === token) current = null },
+            invalidate = { if (current === token) invalidate() },
+            offerPendingText = { action -> if (current === token) offer(action) },
         )
     }
 
     class Lease internal constructor(
         private val valid: () -> Boolean,
         private val invalidate: () -> Unit,
+        val offerPendingText: ((() -> Boolean)?) -> Unit,
     ) {
         private var closed = false
         fun isCurrent(): Boolean = !closed && valid()

@@ -27,7 +27,7 @@ import com.termux.view.TerminalViewClient
 internal class DroideNativeTerminalView(context: Context) : FrameLayout(context) {
     val terminalView = TerminalView(context, null)
     private val codingKeyboard = CodingKeyboardController(terminal = true)
-    private val imeOwner = TerminalImeOwner()
+    val imeOwner = TerminalImeOwner()
     private var hadInputFocus = false
     private var released = false
     private var clipboardGeneration = 0L
@@ -158,8 +158,9 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
     fun setTerminalCursorBlinkerState(start: Boolean, onlyIfEnabled: Boolean) =
         terminalView.setTerminalCursorBlinkerState(start, onlyIfEnabled)
     fun onScreenUpdated() = screenUpdates.request()
-    fun inputCodePoint(codePoint: Int, ctrlDown: Boolean, altDown: Boolean) =
-        terminalView.inputCodePoint(codePoint, ctrlDown, altDown)
+    fun inputCodePoint(codePoint: Int, ctrlDown: Boolean, altDown: Boolean) {
+        if (codingKeyboard.finishPendingTerminalText()) terminalView.inputCodePoint(codePoint, ctrlDown, altDown)
+    }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
@@ -251,10 +252,19 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
-        terminalView.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
+        codingKeyboard.handlePendingTerminalKey(event) ?: (terminalView.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event))
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
-        terminalView.onKeyUp(keyCode, event) || super.onKeyUp(keyCode, event)
+        codingKeyboard.handlePendingTerminalKey(event) ?: (terminalView.onKeyUp(keyCode, event) || super.onKeyUp(keyCode, event))
+
+    @Suppress("DEPRECATION")
+    override fun onKeyMultiple(keyCode: Int, repeatCount: Int, event: KeyEvent): Boolean {
+        codingKeyboard.handlePendingTerminalKey(event)?.let { return it }
+        if (keyCode == KeyEvent.KEYCODE_UNKNOWN && event.characters != null && currentSession != null) {
+            return terminalView.onKeyDown(keyCode, event)
+        }
+        return super.onKeyMultiple(keyCode, repeatCount, event)
+    }
 
     override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean =
         terminalView.onKeyPreIme(keyCode, event) || super.onKeyPreIme(keyCode, event)

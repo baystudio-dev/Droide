@@ -179,13 +179,22 @@ class DeviceTerminalLinkInteractionTest {
             assertEquals(mode.name, InputType.TYPE_CLASS_TEXT, info.inputType and InputType.TYPE_MASK_CLASS)
             assertEquals(0, info.initialSelStart)
             assertEquals(0, info.initialSelEnd)
-            assertEquals(mode.allowsWordCorrections(), info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
+            val correctionsOn = mode == CodingKeyboardMode.NORMAL
+            val variation = if (correctionsOn) InputType.TYPE_TEXT_VARIATION_NORMAL else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            assertEquals(variation, info.inputType and InputType.TYPE_MASK_VARIATION)
+            assertEquals(!correctionsOn, info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
+            assertEquals(correctionsOn, info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0)
+            for (letter in "ls -la | wc -l") {
+                val before = session.input.joinToString("")
+                assertTrue(input.commitText(letter.toString(), 1))
+                assertEquals(before + letter, session.input.joinToString(""))
+            }
             assertTrue(input.setComposingText("kon", 1))
             assertTrue(input.setComposingText("こん", 1))
             assertTrue(input.commitText("こんにちは🚀", 1))
             assertTrue(input.finishComposingText())
         }
-        assertEquals("こんにちは🚀".repeat(3), session.input.joinToString(""))
+        assertEquals("ls -la | wc -lこんにちは🚀".repeat(CodingKeyboardMode.values().size), session.input.joinToString(""))
     }
 
     @Test @Config(sdk = [29, 30, 34, 35])
@@ -221,6 +230,20 @@ class DeviceTerminalLinkInteractionTest {
         assertTrue(input.setComposingText("日本", 1))
         assertTrue(input.performEditorAction(EditorInfo.IME_ACTION_DONE))
         assertEquals("日本\r", session.input.joinToString(""))
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun physicalAndAccessoryInputFollowPendingKeyboardText() = withTerminal { _, view, session, _ ->
+        assertTrue(view.requestFocus())
+        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(input.setComposingText("目录", 1))
+        view.sendAccessoryText("/")
+        assertTrue(input.setComposingText("file", 1))
+        assertTrue(view.dispatchKeyEvent(KeyEvent(SystemClock.uptimeMillis(), "-name", -1, 0)))
+        assertTrue(input.setComposingText("123", 1))
+        view.sendAccessoryKey(KeyEvent.KEYCODE_TAB)
+        assertTrue(input.finishComposingText())
+        assertEquals("目录/file-name123\t", session.input.joinToString(""))
     }
 
     @Suppress("DEPRECATION")

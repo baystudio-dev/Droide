@@ -412,12 +412,8 @@ internal class DroideCodeEditor(
         setDisableSoftKbdIfHardKbdAvailable(false)
 
         
-        inputType = InputType.TYPE_CLASS_TEXT or
-            InputType.TYPE_TEXT_VARIATION_NORMAL or
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-            InputType.TYPE_TEXT_FLAG_MULTI_LINE
-
-
+        inputType = CodingTextInputType or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        // In Sora this switch also disables IME selection and composition.
         props.disallowSuggestions = false
         props.adjustToSelectionOnResize = false
         props.useICULibToSelectWords = true

@@ -296,6 +296,33 @@ class TerminalBottomClearanceTest {
         openLastRowUrl(720, 340, 110)
     }
 
+    @Test fun unfinishedWordCanBeInsertedIntoAnInteractiveProgramWithoutEnter() {
+        val session = PtySession()
+        mount(session)
+        val action = compose.onNodeWithText("Insert without Enter")
+        action.assertDoesNotExist()
+        val terminal = surfaces().single()
+        val input = compose.runOnIdle {
+            assertTrue(terminal.requestFocus())
+            requireNotNull(terminal.onCreateInputConnection(EditorInfo())).also {
+                assertTrue(it.setComposingText("x", 1))
+                assertTrue(it.setComposingText("q", 1))
+            }
+        }
+        action.assertExists()
+        compose.onNodeWithText("q").assertDoesNotExist()
+        assertTrue(session.input.isEmpty())
+        action.performTouchInput { click() }
+        compose.runOnIdle {
+            assertTrue(terminal.isFocused)
+            assertEquals("q", session.input.joinToString(""))
+            assertFalse(input.commitText("q", 1))
+            assertTrue(requireNotNull(terminal.onCreateInputConnection(EditorInfo())).commitText("!", 1))
+            assertEquals("q!", session.input.joinToString(""))
+        }
+        action.assertDoesNotExist()
+    }
+
     @Test fun fallbackCommandFieldExposesTextInputAndSendsTheComposedCommandOnce() {
         val session = PipeSession()
         mount(session)
@@ -307,6 +334,8 @@ class TerminalBottomClearanceTest {
             val info = EditorInfo()
             val input = requireNotNull(composeView.onCreateInputConnection(info))
             assertEquals(InputType.TYPE_CLASS_TEXT, info.inputType and InputType.TYPE_MASK_CLASS)
+            assertEquals(InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, info.inputType and InputType.TYPE_MASK_VARIATION)
+            assertTrue(info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
             assertEquals(EditorInfo.IME_ACTION_SEND, info.imeOptions and EditorInfo.IME_MASK_ACTION)
             assertEquals(5, info.initialSelStart)
             assertEquals(5, info.initialSelEnd)

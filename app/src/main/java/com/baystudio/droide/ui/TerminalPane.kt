@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -83,6 +84,7 @@ private fun NativePtyTerminalPane(
     val exitVisible = LocalWorkspaceExitVisible.current
     val presentationGate = remember(session) { WorkspaceNativePresentationGate() }
     var viewRef by remember(session) { mutableStateOf<DroideNativeTerminalView?>(null) }
+    val pendingText = remember(session) { mutableStateOf<(() -> Boolean)?>(null) }
     val geometrySession = session as? NativeTerminalGeometrySession
     val geometry = geometrySession?.geometry?.collectAsState()?.value
     val displayedPty by session.displayedPtySession.collectAsState()
@@ -160,6 +162,7 @@ private fun NativePtyTerminalPane(
             factory = { context ->
                 val view = DroideNativeTerminalView(context)
                 viewRef = view
+                view.imeOwner.onPendingTextChanged = { if (viewRef === view) pendingText.value = it }
                 view.viewportChanged = { owner, size -> geometrySession?.reportViewport(owner, size) }
                 view.copySelection = session::copySelection
                 val viewClient = DroideTerminalViewClient(
@@ -205,6 +208,7 @@ private fun NativePtyTerminalPane(
                 if (viewRef === view) viewRef = null
             },
           )
+          PendingKeyboardTextAction(pendingText)
         }
 
     }
@@ -228,6 +232,7 @@ private fun DevicePtyTerminalPane(
     val presentationGate = remember(session) { WorkspaceNativePresentationGate() }
     val status by session.status.collectAsState()
     var viewRef by remember(session) { mutableStateOf<DeviceTerminalView?>(null) }
+    val pendingText = remember(session) { mutableStateOf<(() -> Boolean)?>(null) }
     val accessoryModifiers = remember(session) { AccessoryModifierController() }
     val accessoryFocusOwner = remember(session) { accessoryInputFocus.owner(AccessoryInputTarget.TERMINAL_DEVICE) }
     DisposableEffect(session) {
@@ -260,6 +265,7 @@ private fun DevicePtyTerminalPane(
             modifier = Modifier.fillMaxSize().terminalBottomTouchClearance(),
             factory = { context ->
                 DeviceTerminalView(context).apply {
+                    imeOwner.onPendingTextChanged = { if (viewRef === this) pendingText.value = it }
                     applyKeyboardMode(codingKeyboardMode)
                     TerminalThemeAuthority.apply(session, theme.terminal)
                     applyTheme(theme.terminal)
@@ -291,8 +297,19 @@ private fun DevicePtyTerminalPane(
                 view.release()
             },
           )
+          PendingKeyboardTextAction(pendingText)
         }
 
+    }
+}
+
+@Composable
+private fun BoxScope.PendingKeyboardTextAction(pendingText: State<(() -> Boolean)?>) {
+    val insert = pendingText.value ?: return
+    // Preserve the terminal's input focus. Expose the action, never the draft (it may be a password).
+    FilledTonalButton(onClick = { insert() }, modifier = Modifier.align(Alignment.TopEnd)
+        .padding(4.dp).focusProperties { canFocus = false }) {
+        Text("Insert without Enter")
     }
 }
 

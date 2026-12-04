@@ -115,6 +115,8 @@ class EditorCompletionViewportTest {
     }
 
     @Test fun hideDisableDetachAndReleaseRemoveViewportObservationAndNeverShowAnEmptyList() = fixture { editor, root, completion ->
+        // This lifecycle test intentionally reopens the popup inside Sora's typing debounce interval.
+        editor.props.cancelCompletionNs = 0
         editor.setText("sy"); editor.setSelection(0, 2)
         awaitPopup(completion)
         assertTrue(completion.observesViewport)

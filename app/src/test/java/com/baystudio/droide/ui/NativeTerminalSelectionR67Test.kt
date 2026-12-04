@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.SystemClock
 import android.text.InputType
 import android.view.ActionMode
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
@@ -15,6 +16,7 @@ import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.DroideSelectionText
+import com.termux.view.TerminalViewClient
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -38,6 +40,8 @@ class NativeTerminalSelectionR67Test {
         val info = EditorInfo()
         val input = requireNotNull(s.view.onCreateInputConnection(info))
         assertEquals(InputType.TYPE_CLASS_TEXT, info.inputType and InputType.TYPE_MASK_CLASS)
+        assertEquals(InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, info.inputType and InputType.TYPE_MASK_VARIATION)
+        assertTrue(info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
         assertEquals(0, info.initialSelStart)
         assertEquals(0, info.initialSelEnd)
         assertTrue(input.setComposingText("é語", 1))
@@ -47,6 +51,33 @@ class NativeTerminalSelectionR67Test {
         val active = requireNotNull(s.view.onCreateInputConnection(EditorInfo()))
         assertTrue(active.commitText("é語", 1))
         assertFalse(input.finishComposingText())
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun nativeTerminalOrdersTextAccessoryAndPhysicalInputOnTheActiveSession() = surface { s ->
+        val seen = StringBuilder()
+        val client = DroideTerminalViewClient(s.view.context, { s.view.terminalView }, inputViewProvider = { s.view })
+        s.view.setTerminalViewClient(object : TerminalViewClient by client {
+            override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
+                assertSame(s.session, session)
+                seen.appendCodePoint(codePoint)
+                return true
+            }
+            override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean {
+                if (e.action != KeyEvent.ACTION_MULTIPLE) return client.onKeyDown(keyCode, e, session)
+                assertSame(s.session, session)
+                seen.append(e.characters)
+                return true
+            }
+        })
+        assertTrue(s.view.requestFocus())
+        val input = requireNotNull(s.view.onCreateInputConnection(EditorInfo()))
+        assertTrue(input.setComposingText("δοκιμή", 1))
+        s.view.inputCodePoint('/'.code, false, false)
+        assertTrue(input.setComposingText("日本", 1))
+        assertTrue(s.view.dispatchKeyEvent(KeyEvent(SystemClock.uptimeMillis(), "-v2🚀", -1, 0)))
+        assertTrue(input.finishComposingText())
+        assertEquals("δοκιμή/日本-v2🚀", seen.toString())
     }
 
     @Test fun nativeCopyUsesRenderedCoordinatesWithoutTheMenusExtraTrim() = surface { s ->

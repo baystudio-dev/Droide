@@ -10,6 +10,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -157,13 +159,12 @@ class NativeTerminalInputConnectionR61Test {
     }
 
     @Test
-    fun baseBatchBoundariesNeitherFlushCompositionNorDuplicateCommits() {
-        // BaseInputConnection reports batching unsupported. Do not assert invented buffering.
-        assertFalse(connection.beginBatchEdit())
-        assertFalse(connection.beginBatchEdit())
+    fun nestedImeBatchesNeitherFlushCompositionNorDuplicateCommits() {
+        assertTrue(connection.beginBatchEdit())
+        assertTrue(connection.beginBatchEdit())
         assertTrue(connection.setComposingText("dr", 1))
         assertTrue(connection.setComposingText("draft", 1))
-        assertFalse(connection.endBatchEdit())
+        assertTrue(connection.endBatchEdit())
         assertLocalText("draft")
 
         assertTrue(connection.commitText("final", 1))
@@ -173,6 +174,52 @@ class NativeTerminalInputConnectionR61Test {
         assertFalse(connection.endBatchEdit())
         assertCommits("final")
         assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun insertActionIsBoundToItsDraftSessionAndNeverSendsAnEnter() {
+        assertNull(owner.insertPendingText)
+        assertTrue(connection.setComposingText("old", 1))
+        val cancelled = requireNotNull(owner.insertPendingText)
+        assertTrue(connection.setComposingText("", 1))
+        assertTrue(connection.setComposingText("new", 1))
+        assertFalse(cancelled())
+        val stale = requireNotNull(owner.insertPendingText)
+        val previous = connection
+        connection = connect()
+        assertNull(owner.insertPendingText)
+        assertTrue(connection.setComposingText("λ", 1))
+        val active = requireNotNull(owner.insertPendingText)
+        assertFalse(stale())
+        previous.closeConnection()
+        assertSame(active, owner.insertPendingText)
+        assertTrue(active())
+        assertNull(owner.insertPendingText)
+        assertFalse(active())
+        assertFalse(connection.commitText("λ", 1))
+        assertCommits("λ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun textKeyboardCanReadItsActiveDraftButNeverACommandAlreadySentToTheShell() {
+        val request = ExtractedTextRequest().apply { token = 23 }
+        fun snapshot() = requireNotNull(connection.getExtractedText(request, InputConnection.GET_EXTRACTED_TEXT_MONITOR))
+        assertEquals("", snapshot().text.toString())
+        assertTrue(connection.commitText("echo previous command", 1))
+        assertTrue(connection.setComposingText("naïve語", 1))
+        assertTrue(connection.setSelection(2, 4))
+        val active = snapshot()
+        assertEquals("naïve語", active.text.toString())
+        assertEquals(2, active.selectionStart)
+        assertEquals(4, active.selectionEnd)
+        assertTrue(connection.finishComposingText())
+        assertEquals("", snapshot().text.toString())
+        assertEquals(0, snapshot().selectionStart)
+        assertCommits("echo previous command", "naïve語")
+        connection.closeConnection()
+        assertNull(connection.getExtractedText(request, 0))
+        assertFalse(connection.beginBatchEdit())
     }
 
     @Test
@@ -350,6 +397,70 @@ class NativeTerminalInputConnectionR61Test {
         assertSame(down, keys[0])
         assertSame(up, keys[1])
         assertEquals(listOf("text:echo composed", "key:0:66", "key:1:66"), deliveryOrder)
+    }
+
+    @Test
+    fun mixedTextAndKeyInputDeliversTheWordBeforeItsSeparatorExactlyOnce() {
+        for (key in listOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_F5, KeyEvent.KEYCODE_ESCAPE)) {
+            deliveryOrder.clear()
+            assertTrue(connection.setComposingText("ap", 1))
+            assertTrue(connection.setComposingText("apt", 1))
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, key)
+            assertTrue(connection.sendKeyEvent(down))
+            assertTrue(connection.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP)))
+            assertTrue(connection.finishComposingText())
+            assertEquals(listOf("text:apt", "key:0:$key", "key:1:$key"), deliveryOrder)
+        }
+    }
+
+    @Test
+    fun mixedCharacterEventsCommitInOrderWithoutDuplicatingOrResurrectingCancelledText() {
+        assertTrue(connection.setComposingText("cancel", 1))
+        assertTrue(connection.setComposingText("", 1))
+        assertTrue(connection.setComposingText("文件", 1))
+        @Suppress("DEPRECATION")
+        val characters = KeyEvent(30L, " -- 'a b' | λ🚀", KeyCharacterMap.VIRTUAL_KEYBOARD, KeyEvent.FLAG_SOFT_KEYBOARD)
+        assertTrue(connection.sendKeyEvent(characters))
+        assertTrue(connection.finishComposingText())
+        assertEquals(listOf("text:文件", "key:2:0"), deliveryOrder)
+        assertSame(characters, keys.single())
+    }
+
+    @Test
+    fun rawDeleteEditsTheLocalCandidateAndLeavesPreviouslyTypedTerminalTextAlone() {
+        assertTrue(connection.commitText("keep ", 1))
+        assertTrue(connection.setComposingText("a🙂b", 1))
+        assertTrue(connection.setSelection(3, 3))
+        fun tap(key: Int) {
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, key)
+            assertTrue(connection.sendKeyEvent(down))
+            assertTrue(connection.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP)))
+        }
+        tap(KeyEvent.KEYCODE_DEL)
+        assertEquals("ab", editable().toString())
+        tap(KeyEvent.KEYCODE_FORWARD_DEL)
+        assertEquals("a", editable().toString())
+        assertTrue(keys.isEmpty())
+        assertCommits("keep ")
+        assertTrue(connection.finishComposingText())
+        assertCommits("keep ", "a")
+        tap(KeyEvent.KEYCODE_DEL)
+        assertEquals(listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP), keys.map { it.action })
+        assertTrue(keys.all { it.keyCode == KeyEvent.KEYCODE_DEL })
+    }
+
+    @Test
+    fun modifierAndSystemKeysLeaveLanguageCompositionPending() {
+        assertTrue(connection.setComposingText("に", 1))
+        for (key in listOf(KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_BACK)) {
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, key)
+            assertTrue(connection.sendKeyEvent(down))
+            assertTrue(connection.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP)))
+        }
+        assertTrue(commits.isEmpty())
+        assertTrue(connection.commitText("日本", 1))
+        assertCommits("日本")
     }
 
     @Test

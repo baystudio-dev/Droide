@@ -78,7 +78,7 @@ class DeviceTerminalView @JvmOverloads constructor(
     private var terminalBackgroundColor = Color.BLACK
     internal var accessoryModifiers: AccessoryModifierController? = null
     private val codingKeyboard = CodingKeyboardController(terminal = true)
-    private val imeOwner = TerminalImeOwner()
+    internal val imeOwner = TerminalImeOwner()
     private val mousePress = TerminalMousePress()
     private var lastMouseColumn = 1
     private var lastMouseRow = 1
@@ -376,6 +376,7 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     @Suppress("DEPRECATION")
     override fun onKeyMultiple(keyCode: Int, repeatCount: Int, event: KeyEvent): Boolean {
+        codingKeyboard.handlePendingTerminalKey(event)?.let { return it }
         if (keyCode == KeyEvent.KEYCODE_UNKNOWN && session != null && event.characters != null) {
             writeImeText(TerminalImeProtocol.normalizeCommittedText(event.characters))
             return true
@@ -384,6 +385,7 @@ class DeviceTerminalView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        codingKeyboard.handlePendingTerminalKey(event)?.let { return it }
         val terminal = model ?: return super.onKeyDown(keyCode, event)
         if (selection != null) clearSelection()
         if (event.isSystem && keyCode != KeyEvent.KEYCODE_ESCAPE) return super.onKeyDown(keyCode, event)
@@ -429,6 +431,9 @@ class DeviceTerminalView @JvmOverloads constructor(
         accessory?.consumeArmed()
         return true
     }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        codingKeyboard.handlePendingTerminalKey(event) ?: super.onKeyUp(keyCode, event)
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.consumeHorizontalTerminalWheel { button ->
@@ -547,7 +552,7 @@ class DeviceTerminalView @JvmOverloads constructor(
     }
 
     internal fun sendAccessoryText(text: String) {
-        if (text.isEmpty()) return
+        if (text.isEmpty() || !codingKeyboard.finishPendingTerminalText()) return
         writeImeText(text)
         requestFocus()
     }
