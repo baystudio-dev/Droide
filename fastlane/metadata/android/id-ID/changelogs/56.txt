@@ -1,0 +1,1 @@
+Input keyboard Android di kedua terminal diperbaiki untuk perintah shell, Unicode, dan program yang membaca satu tombol. Jika keyboard masih menahan teks, ketuk Insert without Enter untuk mengirimnya sekali. Saran kata dan koreksi otomatis dinonaktifkan secara bawaan di editor dan terminal. Untuk mengaktifkannya, pilih Normal di Settings → Keyboard & Input.

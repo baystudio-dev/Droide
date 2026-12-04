@@ -1,0 +1,1 @@
+Improved Android keyboard input in both terminals for shell commands, Unicode and single-key prompts. If your keyboard holds a word, tap Insert without Enter to send it once. Word suggestions and autocorrect are off by default in the editor and terminal. To enable them, select Normal in Settings → Keyboard & Input.
