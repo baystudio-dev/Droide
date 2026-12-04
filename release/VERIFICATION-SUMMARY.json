@@ -1,0 +1,101 @@
+{
+  "package": "com.baystudio.droide",
+  "versionName": "1.03.8",
+  "versionCode": 55,
+  "minimumSdk": 29,
+  "targetSdk": 36,
+  "commit": "fa0080faaa2b68f1050dca7a7f3c6e42bc8232ac",
+  "sourceTree": "bfb7bbfc55e8d9bb42ecaf119b1f8bdccda12f31",
+  "sourceFilesVerified": 6006,
+  "testedCandidateCommit": "cbd32d68cd178af88dd60adbf9e2a82f0824e0de",
+  "sourceChangesSinceCandidate": "Release version metadata, documentation, store metadata and source receipt. One existing Stop/resume paragraph moved to the ACP workflow section of the bundled guide to fit the 5,000 UTF-16-unit per-section limit. Application code matches the tested candidate.",
+  "productionApk": "Droide-1.03.8-release.apk",
+  "productionApkBytes": 24989458,
+  "productionApkSha256": "d900b7c05caf01dcf74fbc11a1614433d04c7297c0d0a41f1f2fbe9f049736d5",
+  "sourceZip": "Droide-1.03.8-Official-Source.zip",
+  "sourceZipSha256": "b812c2c5a2e79b0eb080321aca3044331fe489cd4315178c3d29c4c3d4199394",
+  "releaseCertificateSha256": "0cc1c5885fea5c5779eb4b3ddcce2a8518b7c207cab7dd7606e94c4d27ccb7ac",
+  "signatureSchemes": [
+    "v1",
+    "v2",
+    "v3"
+  ],
+  "alignmentKiB": 16,
+  "sameAndroidPermissionsAs1037": true,
+  "independentUnsignedRawApksByteIdentical": true,
+  "rawUnsignedApkSha256": "52ee47e810fd6fefbecd42ca145ceb254b6c6f531497ccd7f737eb870c76baca",
+  "normalizedUnsignedApkSha256": "d38052e6f7bc6d4682e3b4ac54106001a229ba3c609b12499bee91edde846303",
+  "signedReconstructionByteIdentical": true,
+  "nativeLibrariesVerified": 8,
+  "ubuntuRootfsInApk": false,
+  "builds": [
+    {
+      "commit": "fa0080faaa2b68f1050dca7a7f3c6e42bc8232ac",
+      "url": "https://github.com/baystudio-dev/Droide/actions/runs/47269193314",
+      "runId": 47269193314,
+      "attempt": 1,
+      "branch": "verify/1.03.8",
+      "jobs": {
+        "jvm-regressions": "success",
+        "release": "success"
+      },
+      "suites": 17,
+      "hostTests": {
+        "tests": 136,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "unsignedSha256": "52ee47e810fd6fefbecd42ca145ceb254b6c6f531497ccd7f737eb870c76baca",
+      "nativeLibrariesVerified": 8,
+      "artifactDigests": {
+        "droide-host-regression-reports": "sha256:dc6c013f0a2b976785c3f41e3f7beea379d84cbbbfb6ac850f31f15f7571e96b",
+        "droide-fdroid-source-release": "sha256:38d88d1d778200b7ef08f36a18fb4ada30e8945f635eb8b34e7cf51c4b13feff"
+      }
+    },
+    {
+      "commit": "fa0080faaa2b68f1050dca7a7f3c6e42bc8232ac",
+      "url": "https://github.com/baystudio-dev/Droide/actions/runs/47269539382",
+      "runId": 47269539382,
+      "attempt": 1,
+      "branch": "release/1.03.8",
+      "jobs": {
+        "jvm-regressions": "success",
+        "release": "success"
+      },
+      "suites": 17,
+      "hostTests": {
+        "tests": 136,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "unsignedSha256": "52ee47e810fd6fefbecd42ca145ceb254b6c6f531497ccd7f737eb870c76baca",
+      "nativeLibrariesVerified": 8,
+      "artifactDigests": {
+        "droide-fdroid-source-release": "sha256:5d807f09bc7912eadb5691cc1e1940b2e43817d465aba98a146a3e6d6f022727",
+        "droide-host-regression-reports": "sha256:0515cbf1f4ab24275d71ae96a8fcbcf71fd4066c72d17e1b314ef7e27c123e72"
+      }
+    }
+  ],
+  "bundledHandbookTestsPassed": 14,
+  "androidUpdate": {
+    "commit": "fa0080faaa2b68f1050dca7a7f3c6e42bc8232ac",
+    "apkSha256": "d900b7c05caf01dcf74fbc11a1614433d04c7297c0d0a41f1f2fbe9f049736d5",
+    "previousApkSha256": "eff8d74071dbafe8f6b6d54756d32f966b79d594e77c98ac43792cdee3dc2faa",
+    "api": 29,
+    "architecture": "x86_64",
+    "from": "1.03.7",
+    "to": "1.03.8",
+    "versionCodes": [
+      54,
+      55
+    ],
+    "originalInstallTimePreserved": true,
+    "uidPreserved": true,
+    "privateFileContentsPreserved": true,
+    "installedApkDigestsVerified": true,
+    "oldAndNewActivityStarted": true
+  },
+  "androidUpdateWorkflow": "https://github.com/baystudio-dev/Droide/actions/runs/47276684695"
+}
