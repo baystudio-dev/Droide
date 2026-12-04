@@ -1,0 +1,234 @@
+{
+  "package": "com.baystudio.droide",
+  "versionName": "1.03.10",
+  "versionCode": 57,
+  "minimumSdk": 29,
+  "targetSdk": 36,
+  "commit": "81a745e3dd3020dc203b251d277fab206d873eec",
+  "sourceTree": "de7ea95260f2cd134bac361b559d452d30f13bd4",
+  "sourceFilesVerified": 6012,
+  "testedCandidateCommit": "ee33f5d3a30747793ab62f8b564cfc769c1e30fd",
+  "sourceChangesSinceCandidate": "Release version, documentation, store metadata and source file hashes. The application and native sources match the tested keyboard fix.",
+  "productionApk": "Droide-1.03.10-release.apk",
+  "productionApkBytes": 24993554,
+  "productionApkSha256": "1c92f980fc56c56ea2471da8386192a6fca7db3295ed61ffeff2a6a4ca60bcb8",
+  "sourceZip": "Droide-1.03.10-Official-Source.zip",
+  "sourceZipSha256": "d1f0d5d21320c80c60f97413034759abdd6a436f194bb73ed0c67b751cba2fe8",
+  "releaseCertificateSha256": "0cc1c5885fea5c5779eb4b3ddcce2a8518b7c207cab7dd7606e94c4d27ccb7ac",
+  "signatureSchemes": [
+    "v1",
+    "v2",
+    "v3"
+  ],
+  "alignmentKiB": 16,
+  "sameAndroidPermissionsAsPreviousRelease": true,
+  "ubuntuRootfsInApk": false,
+  "independentUnsignedRawApksByteIdentical": true,
+  "signedReconstructionByteIdentical": true,
+  "rawUnsignedApkSha256": "4aaa6c090cbe1949a46af83dee1a4b23c605a7fdf309ea5df8f80334ee775ed5",
+  "normalizedUnsignedApkSha256": "a81e9704b21ec1100a0bf4279ef604ba33b035220e60293cc8e4cfd3dfebd394",
+  "nativeLibrariesVerified": 8,
+  "builds": [
+    {
+      "commit": "81a745e3dd3020dc203b251d277fab206d873eec",
+      "url": "https://github.com/baystudio-dev/Droide/actions/runs/47328118849",
+      "runId": 47328118849,
+      "attempt": 1,
+      "branch": "release/1.03.10",
+      "jobs": {
+        "jvm-regressions": "success",
+        "release": "success"
+      },
+      "jobAttempts": {
+        "jvm-regressions": 1,
+        "release": 1
+      },
+      "suites": 17,
+      "hostTests": {
+        "tests": 136,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "unsignedSha256": "4aaa6c090cbe1949a46af83dee1a4b23c605a7fdf309ea5df8f80334ee775ed5",
+      "nativeLibrariesVerified": 8,
+      "artifactDigests": {
+        "droide-host-regression-reports": "sha256:262b7b6787f1165a8b06c905927b7408852e9fa9bdef9adc5a00d820ff3a4b7b",
+        "droide-fdroid-source-release": "sha256:7c593b030d943cd43615a7955f7d39393a3cfc9688e02699b9b385adc7138439"
+      }
+    }
+  ],
+  "additionalIndependentBuild": {
+    "commit": "81a745e3dd3020dc203b251d277fab206d873eec",
+    "unsignedSha256": "4aaa6c090cbe1949a46af83dee1a4b23c605a7fdf309ea5df8f80334ee775ed5",
+    "apkBytes": 24848847,
+    "nativeLibraries": 8,
+    "mappingSha256": "6f3ae1ad7f45c1b1558e3315151279f580a8761422560c796fbaffbe1ae7634e",
+    "sourceZipSha256": "d1f0d5d21320c80c60f97413034759abdd6a436f194bb73ed0c67b751cba2fe8"
+  },
+  "signedReconstructionFromGitHub": [
+    {
+      "lane": "release",
+      "run": "https://github.com/baystudio-dev/Droide/actions/runs/47328118849",
+      "commit": "81a745e3dd3020dc203b251d277fab206d873eec",
+      "rawUnsignedSha256": "4aaa6c090cbe1949a46af83dee1a4b23c605a7fdf309ea5df8f80334ee775ed5",
+      "signedApkSha256": "1c92f980fc56c56ea2471da8386192a6fca7db3295ed61ffeff2a6a4ca60bcb8",
+      "byteIdenticalToUpstream": true
+    }
+  ],
+  "keyboardVerification": {
+    "testedCommit": "ee33f5d3a30747793ab62f8b564cfc769c1e30fd",
+    "executions": 280,
+    "failures": 0,
+    "byAndroidApi": {
+      "android-29": 82,
+      "android-30": 36,
+      "android-34": 37,
+      "android-35": 125
+    },
+    "preferenceChecks": 22,
+    "previouslyFailingRegressionCases": 5,
+    "keyboardChecks": {
+      "system": "Android 10 AOSP x86_64 emulator",
+      "keyboards": [
+        "AOSP LatinIME",
+        "HeliBoard 4.2"
+      ],
+      "terminalCommand": "pwd in a real /system/bin/sh PTY",
+      "screenRecording": [
+        {
+          "surface": "editor",
+          "keyboard": "open",
+          "codec_name": "h264",
+          "width": 480,
+          "height": 848,
+          "duration": "13.118167",
+          "sha256": "623926bd14861d281d6c15548650587b3b9a1d8b845fd2ab8c6108c8d2b8017e"
+        },
+        {
+          "surface": "editor",
+          "keyboard": "closed",
+          "codec_name": "h264",
+          "width": 480,
+          "height": 848,
+          "duration": "13.148422",
+          "sha256": "4b56f4891a1f75bca165053b8f69b860f932ee866f79eab1ebdfb56e3097458f"
+        },
+        {
+          "surface": "terminal",
+          "keyboard": "open",
+          "codec_name": "h264",
+          "width": 480,
+          "height": 848,
+          "duration": "12.288122",
+          "sha256": "53294e690b18bd56f036a38720db64bc316bee11dc3feb68c01f87a4022d73b8"
+        },
+        {
+          "surface": "terminal",
+          "keyboard": "closed",
+          "codec_name": "h264",
+          "width": 480,
+          "height": 848,
+          "duration": "12.133033",
+          "sha256": "c3a529de07da65cff52a24a164b601e38f448c5b030145243c69fad97d65ba6f"
+        }
+      ],
+      "phoneValidation": "Maintainer reported successful on-device testing before release."
+    },
+    "passingRuns": {
+      "29": [
+        {
+          "suiteLog": "fixed-29.log",
+          "tests": 82
+        }
+      ],
+      "30": [
+        {
+          "suiteLog": "fixed-30.log",
+          "tests": 36
+        }
+      ],
+      "34": [
+        {
+          "suiteLog": "fixed-34.log",
+          "tests": 37
+        }
+      ],
+      "35": [
+        {
+          "suiteLog": "api35-AccessoryInputFocusControllerTest.log",
+          "tests": 3
+        },
+        {
+          "suiteLog": "api35-CaptureKeyboardProfileTest.log",
+          "tests": 1
+        },
+        {
+          "suiteLog": "api35-DeviceTerminalLinkInteractionTest.log",
+          "tests": 26
+        },
+        {
+          "suiteLog": "api35-EditorCompletionViewportTest.log",
+          "tests": 4
+        },
+        {
+          "suiteLog": "api35-LiveNativeInputTest.log",
+          "tests": 1
+        },
+        {
+          "suiteLog": "api35-LivePtyInputTest.log",
+          "tests": 1
+        },
+        {
+          "suiteLog": "api35-NativeTerminalImeFocusR61Test.log",
+          "tests": 3
+        },
+        {
+          "suiteLog": "api35-NativeTerminalInputConnectionR61Test.log",
+          "tests": 29
+        },
+        {
+          "suiteLog": "api35-NativeTerminalSelectionR67Test.log",
+          "tests": 14
+        },
+        {
+          "suiteLog": "api35-R62EditorNativeMutationPaneTest.log",
+          "tests": 12
+        },
+        {
+          "suiteLog": "api35-TerminalBottomClearanceTest.log",
+          "tests": 9
+        },
+        {
+          "suiteLog": "api35-TerminalImeOwnerR61Test.log",
+          "tests": 22
+        }
+      ]
+    },
+    "testIsolation": "API 35 suites were re-run in individual JVMs. The initial shared-JVM run had 13 failures; all 125 tests passed when run per suite."
+  },
+  "androidUpdate": {
+    "commit": "81a745e3dd3020dc203b251d277fab206d873eec",
+    "apkSha256": "1c92f980fc56c56ea2471da8386192a6fca7db3295ed61ffeff2a6a4ca60bcb8",
+    "previousApkSha256": "12c21312fa5b077986b32a1df115c0ec9a4df633fabea5e3fbd77c4128876c2a",
+    "api": 29,
+    "architecture": "x86_64",
+    "from": "1.03.9",
+    "to": "1.03.10",
+    "versionCodes": [
+      56,
+      57
+    ],
+    "originalInstallTimePreserved": true,
+    "uidPreserved": true,
+    "privateFileContentsPreserved": true,
+    "installedApkDigestsVerified": true,
+    "oldAndNewActivityStarted": true
+  },
+  "androidUpdateWorkflow": "https://github.com/baystudio-dev/Droide/actions/runs/47333321052",
+  "signedApkChecks": {
+    "signingAndReproducibility": 9,
+    "nativeBindings": 5,
+    "failures": 0
+  }
+}
