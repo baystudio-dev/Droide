@@ -462,7 +462,7 @@ For built-in conversations, `/compact` invokes the existing context compaction a
 **Drafts, Stop and attachments**
 Typing during a run can select Send/queue/steer behavior instead of Stop. Use the actual action label or run-options Stop control. Stop does not undo completed tool effects; a separately detached job can have its own lifetime. The attachment + stays beside the scrolling model/reasoning controls. A picked image is not proof that the model received usable pixels; check media/import and vision capability results. To retain a managed chat attachment as a project asset, use the advertised `save_media_to_project` operation; a preview or expiring chat copy is not the permanent project file.
 
-In external CLI chat, **Stop** gives the CLI up to three seconds to finish the current ACP request. A confirmed stop keeps the live session available for your next message. If the CLI does not respond, Droide keeps the received text in chat and attempts to reopen the same session on your next message when the adapter supports it. A message marked as stopped before sending can be sent again explicitly.
+See `agent_workflow` for ACP Stop and resume.
 
 For read/permission failures inspect the matching rule and current mode. A Deny rule, expired owner or missing tool cannot be bypassed by quoting this guide. See `integrations` for MCP/browser-specific failures and `editor` for version-bound saves.
 
@@ -667,6 +667,8 @@ An external agent may edit a review workspace before changes are published to th
 Active tools may cover files, shell, language services, build/test/run, Git, browser/research, media, MCP, and delegated tasks. Use only the current session's advertised tools and permissions. ACP connects an external agent to chat; interactive Terminal use does not require that protocol.
 
 **Agent sessions** opens **Droide History / Plugin History** with search/filter controls. Interrupted sessions may require a safe new-session/recovery route. Deleting a saved conversation does not delete the CLI's history or project files. While running, inspect the current Send/queue/Stop label; stopping does not undo completed writes.
+
+In external CLI chat, **Stop** gives the CLI up to three seconds to finish the current ACP request. A confirmed stop keeps the live session available for your next message. If the CLI does not respond, Droide keeps the received text in chat and attempts to reopen the same session on your next message when the adapter supports it. A message marked as stopped before sending can be sent again explicitly.
 
 **Composer and context**
 The attachment + stays fixed beside scrolling model/reasoning/mode controls. `/mcp`, `/plugins` and `/skills` open local management. Skill tags (`/skill/name` or `@skill/name`) insert a reference without sending; see `skills`. Mentions grant no permissions. `/compact` compacts built-in context, not every CLI. Context occupancy differs from cumulative billing. See `troubleshooting_agent` for provider/context/history failures and `integrations` for MCP/browser scopes.
