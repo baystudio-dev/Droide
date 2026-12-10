@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextRange
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -52,6 +53,7 @@ class TerminalCommandHistoryUiR73Test {
     }
     private val first = Session()
     private var active by mutableStateOf<ITerminalSession>(first)
+    private var terminalVisible by mutableStateOf(true)
     private var view: View? = null
     private var density = 1f
 
@@ -65,9 +67,12 @@ class TerminalCommandHistoryUiR73Test {
             SideEffect { view = host; density = scale }
             DroideTheme { Box(Modifier.fillMaxSize()) {
                 val focus = remember { AccessoryInputFocusController() }
-                TerminalPane(active, TerminalManager.Profile.LOCAL_QEMU, theme = theme,
-                    accessoryInputFocus = focus, accessoryKeysExpanded = true,
-                    onAccessoryKeysExpandedChange = {})
+                val drafts = remember { PipeTerminalDrafts() }
+                if (terminalVisible) {
+                    TerminalPane(active, TerminalManager.Profile.LOCAL_QEMU, theme = theme,
+                        accessoryInputFocus = focus, accessoryKeysExpanded = true,
+                        pipeDrafts = drafts, onAccessoryKeysExpandedChange = {})
+                }
             } }
         }
         focusInput()
@@ -104,6 +109,62 @@ class TerminalCommandHistoryUiR73Test {
         tapArrow("Down arrow"); assertEquals("echo 日本語 🙂", value())
         tapArrow("Down arrow"); assertEquals("unsent 🙂 draft", value())
         assertEquals(listOf("echo first", "echo 日本語 🙂"), first.commands)
+    }
+
+    @Test fun switchingTabsKeepsEachDraftAndASubmittedCommandStaysCleared() {
+        mount()
+        command().performTextReplacement("echo first")
+        val second = Session()
+        compose.runOnIdle { active = second }
+        focusInput()
+        assertEquals("", value())
+        command().performTextReplacement("echo second")
+        compose.runOnIdle { active = first }
+        focusInput()
+        assertEquals("echo first", value())
+        command().performImeAction()
+        compose.runOnIdle { active = second }
+        focusInput()
+        assertEquals("echo second", value())
+        compose.runOnIdle { active = first }
+        focusInput()
+        assertEquals("", value())
+        assertEquals(listOf("echo first"), first.commands)
+        assertTrue(second.commands.isEmpty())
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun hidingThePaneRetainsTheUnsentCommandAndCaret() {
+        mount()
+        command().performTextReplacement("echo 一二")
+        val selection = TextRange(5)
+        command().performTextInputSelection(selection)
+        compose.runOnIdle { terminalVisible = false }
+        command().assertDoesNotExist()
+        compose.runOnIdle { terminalVisible = true }
+        assertEquals("echo 一二", value())
+        assertEquals(selection, command().fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        assertTrue(first.commands.isEmpty())
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun accessoryKeysMoveAndDeleteAtCharacterBoundaries() {
+        mount()
+        command().performTextReplacement("A🚀e\u0301")
+        tapArrow("Delete backward")
+        assertEquals("A🚀", value())
+        tapArrow("Left arrow")
+        tapArrow("Slash")
+        assertEquals("A/🚀", value())
+        tapArrow("Right arrow")
+        tapArrow("Delete backward")
+        assertEquals("A/", value())
+
+        command().performTextReplacement("abcdef")
+        command().performTextInputSelection(TextRange(4, 2))
+        tapArrow("Left arrow")
+        tapArrow("Slash")
+        assertEquals("ab/cdef", value())
     }
 
     @Test fun failedSubmissionRetainsDraftAndDoesNotEnterHistory() {

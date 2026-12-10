@@ -342,17 +342,20 @@ fun AgentPane(
         }
     }
 
-    fun compactContext(fromCommand: Boolean = false) {
+    fun compactContext(submittedCommand: SubmittedComposerDraft? = null) {
         val compactSessionId = agent.currentSessionId
         if (usingExternalAgent || !configured || compactSessionId == null || busy || preflightBusy || compactionActivity?.running == true) {
-            if (fromCommand) uiState.submissionError.value = "Open an idle Agent conversation before compacting context."
+            if (submittedCommand != null) uiState.submissionError.value = "Open an idle Agent conversation before compacting context."
             return
         }
         val selectedProvider = providerId
         val selectedModel = model
         val selectedReasoning = reasoningEffort
         fun ownsSession() = uiState.backendId.value == "droide" && agent.currentSessionId == compactSessionId
-        if (fromCommand) { input = ""; uiState.submissionError.value = null }
+        if (submittedCommand != null) {
+            uiState.clearAcceptedComposerDraft(submittedCommand)
+            uiState.submissionError.value = null
+        }
         scope.launchUiCatching(onError = { if (ownsSession()) onUiError("Could not compact context: ${it.message ?: it::class.java.simpleName}") }) {
             if (ownsSession()) {
                 val config = localLlamaModels.resolveAgentConfig(selectedProvider, selectedModel, selectedReasoning)
@@ -363,6 +366,7 @@ fun AgentPane(
 
     fun send() {
         if (mediaImporting || mediaPickerPending) return
+        val submittedDraft = uiState.snapshotComposerDraft()
         val localAction = when (draftCommand()) {
             AgentComposerCommand.MCP -> onManageMcp
             AgentComposerCommand.PLUGINS -> onManagePlugins
@@ -374,13 +378,13 @@ fun AgentPane(
         }
         if (localAction != null) {
             localAction()
-            input = ""
+            uiState.clearAcceptedComposerDraft(submittedDraft)
             uiState.submissionError.value = null
             return
         }
         if (!usingExternalAgent && !preferenceRead.state.ready) return
         if (mediaImporting || mediaPickerPending || input.isBlank() && attachedContexts.isEmpty()) return
-        val submittedInput = input
+        val submittedInput = submittedDraft.text
         val submittedAttachments = attachedContexts
         val text = try {
             composeAgentPrompt(submittedInput, submittedAttachments)
@@ -412,7 +416,7 @@ fun AgentPane(
                     accepted = externalController.submitDurably(host, plugin.spec, text, selectedMode, selectedDelivery, media, mediaToken.ownerId) {
                         uiState.isCurrentMediaDraft(mediaToken) && attachedContexts == submittedAttachments
                     }
-                    if (accepted && uiState.isCurrentMediaDraft(mediaToken) && input == submittedInput) input = ""
+                    if (accepted && uiState.isCurrentMediaDraft(mediaToken)) uiState.clearAcceptedComposerDraft(submittedDraft)
                 } finally {
                     uiState.finishMediaSubmission(mediaToken, accepted)
                 }
@@ -431,7 +435,7 @@ fun AgentPane(
         }
         if (agentPreflightJob?.isCompleted == false) return
         if (isCompactContextCommand(submittedInput, submittedAttachments.isNotEmpty(), usingExternalAgent)) {
-            compactContext(fromCommand = true)
+            compactContext(submittedDraft)
             return
         }
         // Preserve the human Send time across delayed provider preparation and admission.
@@ -465,7 +469,7 @@ fun AgentPane(
                         requestAdmittedAtNanos = requestAdmittedAtNanos,
                         onAccepted = {
                             if (agent.currentSessionId == submittedSession || submittedSession == null) {
-                                if (input == submittedInput) input = ""
+                                if (uiState.isCurrentMediaDraft(mediaToken)) uiState.clearAcceptedComposerDraft(submittedDraft)
                                 uiState.finishMediaSubmission(mediaToken, accepted = true)
                             }
                         },
@@ -1056,6 +1060,7 @@ fun AgentPane(
                                 AgentMentionCatalog.load(agent.workDir, agent.mcpPluginSource(), SkillManagement.personalRoot(ctx))
                             } },
                             onValueChange = { candidate ->
+                                if (uiState.exitDraftsFrozen.value) return@AgentComposerInput false
                                 if (composerFocused) onComposerFocusChanged(true)
                                 if (candidate.length > AgentService.MAX_USER_MESSAGE_CHARS) {
                                     uiState.submissionError.value = AGENT_DRAFT_LIMIT_ERROR
@@ -1074,6 +1079,8 @@ fun AgentPane(
                                 "Ask ${selectedPlugin?.spec?.displayName ?: "agent"}…" else "Ask Droide…",
                             maxHeight = composerInputMaxHeight,
                             dense = denseComposer,
+                            draftGeneration = uiState.composerInputGeneration,
+                            textReset = uiState.composerTextReset,
                             trailingControl = primaryControl,
                         )
                         Spacer(Modifier.height(if (denseComposer) 2.dp else 4.dp))

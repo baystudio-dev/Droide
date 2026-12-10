@@ -94,7 +94,9 @@ internal class AccessoryInputFocusController {
 
 
 @Stable
-internal class AccessoryModifierController {
+internal class AccessoryModifierController(
+    private val prepareChange: () -> Boolean = { true },
+) {
     private val policy = AccessoryModifierPolicy()
     private var snapshot by mutableStateOf(policy.snapshot)
     val ctrl: AccessoryModifierMode get() = snapshot.ctrl
@@ -102,12 +104,11 @@ internal class AccessoryModifierController {
     val shift: AccessoryModifierMode get() = snapshot.shift
 
     fun mode(modifier: AccessoryModifier): AccessoryModifierMode = snapshot.mode(modifier)
-    fun tap(modifier: AccessoryModifier) { policy.tap(modifier); snapshot = policy.snapshot }
-    fun tapAt(modifier: AccessoryModifier, uptimeMillis: Long, minTimeMillis: Long, timeoutMillis: Long) {
+    fun tap(modifier: AccessoryModifier) = changeModifier { policy.tap(modifier) }
+    fun tapAt(modifier: AccessoryModifier, uptimeMillis: Long, minTimeMillis: Long, timeoutMillis: Long) = changeModifier {
         policy.tapAt(modifier, uptimeMillis, minTimeMillis, timeoutMillis)
-        snapshot = policy.snapshot
     }
-    fun lock(modifier: AccessoryModifier) { policy.lock(modifier); snapshot = policy.snapshot }
+    fun lock(modifier: AccessoryModifier) = changeModifier { policy.lock(modifier) }
     fun isActive(modifier: AccessoryModifier): Boolean = mode(modifier) != AccessoryModifierMode.OFF
     fun hasCtrlOrAlt(): Boolean = isActive(AccessoryModifier.CTRL) || isActive(AccessoryModifier.ALT)
 
@@ -121,6 +122,12 @@ internal class AccessoryModifierController {
 
     fun consumeArmed() { policy.consumeArmed(); snapshot = policy.snapshot }
     fun clear() { policy.clear(); snapshot = policy.snapshot }
+
+    private inline fun changeModifier(change: () -> Unit) {
+        if (!prepareChange()) return
+        change()
+        snapshot = policy.snapshot
+    }
 }
 
 

@@ -1,3 +1,4 @@
+// Modified by Droide to delegate single-tap focus and preserve hardware key input.
 package com.termux.view;
 
 import android.annotation.SuppressLint;
@@ -113,7 +114,7 @@ public final class TerminalView extends View {
                     stopTextSelectionMode();
                     return true;
                 }
-                requestFocus();
+                if (mClient.shouldRequestFocusOnSingleTap()) requestFocus();
                 mClient.onSingleTapUp(event);
                 return true;
             }
@@ -331,6 +332,7 @@ public final class TerminalView extends View {
             void sendTextToTerminal(CharSequence text) {
                 stopTextSelectionMode();
                 final int textLengthInChars = text.length();
+                if (textLengthInChars > 0) mCombiningAccent = 0;
                 for (int i = 0; i < textLengthInChars; i++) {
                     char firstChar = text.charAt(i);
                     int codePoint;
@@ -710,7 +712,11 @@ public final class TerminalView extends View {
         } else if (event.isSystem() && (!mClient.shouldBackButtonBeMappedToEscape() || keyCode != KeyEvent.KEYCODE_BACK)) {
             return super.onKeyDown(keyCode, event);
         } else if (event.getAction() == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-            mTermSession.write(event.getCharacters());
+            String characters = event.getCharacters();
+            if (characters == null || characters.isEmpty()) return false;
+            mCombiningAccent = 0;
+            mTermSession.write(characters);
+            mClient.onKeySequenceSent();
             return true;
         }
 
@@ -725,6 +731,12 @@ public final class TerminalView extends View {
         if (event.isAltPressed() || leftAltDown) keyMod |= KeyHandler.KEYMOD_ALT;
         if (shiftDown) keyMod |= KeyHandler.KEYMOD_SHIFT;
         if (event.isNumLockOn()) keyMod |= KeyHandler.KEYMOD_NUM_LOCK;
+        if (!event.isFunctionPressed() && mCombiningAccent != 0 && keyCode == KeyEvent.KEYCODE_DEL &&
+            (keyMod & ~KeyHandler.KEYMOD_NUM_LOCK) == 0) {
+            mCombiningAccent = 0;
+            invalidate();
+            return true;
+        }
         // https://github.com/termux/termux-app/issues/731
         if (!event.isFunctionPressed() && handleKeyCode(keyCode, keyMod)) {
             if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCode() took key event");
@@ -752,16 +764,18 @@ public final class TerminalView extends View {
         }
 
         int oldCombiningAccent = mCombiningAccent;
+        int accent = controlDown || leftAltDown ? 0 : oldCombiningAccent;
         if ((result & KeyCharacterMap.COMBINING_ACCENT) != 0) {
             // If entered combining accent previously, write it out:
-            if (mCombiningAccent != 0)
-                inputCodePoint(mCombiningAccent, controlDown, leftAltDown);
+            if (accent != 0)
+                inputCodePoint(accent, controlDown, leftAltDown);
             mCombiningAccent = result & KeyCharacterMap.COMBINING_ACCENT_MASK;
         } else {
-            if (mCombiningAccent != 0) {
-                int combinedChar = KeyCharacterMap.getDeadChar(mCombiningAccent, result);
+            mCombiningAccent = 0;
+            if (accent != 0) {
+                int combinedChar = KeyCharacterMap.getDeadChar(accent, result);
                 if (combinedChar > 0) result = combinedChar;
-                mCombiningAccent = 0;
+                else inputCodePoint(accent, controlDown, leftAltDown);
             }
             inputCodePoint(result, controlDown, leftAltDown);
         }
@@ -842,7 +856,9 @@ public final class TerminalView extends View {
         TerminalEmulator term = mTermSession.getEmulator();
         String code = KeyHandler.getCode(keyCode, keyMod, term.isCursorKeysApplicationMode(), term.isKeypadApplicationMode());
         if (code == null) return false;
+        mCombiningAccent = 0;
         mTermSession.write(code);
+        mClient.onKeySequenceSent();
         return true;
     }
 

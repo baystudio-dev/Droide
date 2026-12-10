@@ -288,6 +288,7 @@ internal fun IdeScreen(
         }
     }
     val terminalSnapshot by terminalManager.snapshot.collectAsState()
+    val pipeDrafts = remember(terminalManager) { PipeTerminalDrafts() }
     val activeSession = terminalSnapshot.activeTab?.session
     val mode by agent.mode.collectAsState(); val mcpHealth by agent.mcpHealth.collectAsState()
     val browserDialog by (if (viewingAgentTab) agentBrowser else userBrowser).pendingDialog.collectAsState()
@@ -808,7 +809,11 @@ internal fun IdeScreen(
                 browserPlacement.updateRoot(Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())))
             }.onPreviewKeyEvent { composeEvent ->
                 val event = composeEvent.nativeKeyEvent
-                if (browserExpanded || !hardwareShortcuts || event.action != AndroidKeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                if (browserExpanded || event.action != AndroidKeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                workbenchView.terminalShortcutPreview(event, accessoryInputFocus.activeTarget)?.let {
+                    return@onPreviewKeyEvent it
+                }
+                if (!hardwareShortcuts) return@onPreviewKeyEvent false
                 val ctrl = event.hasModifiers(AndroidKeyEvent.META_CTRL_ON)
                 val shift = event.hasModifiers(AndroidKeyEvent.META_SHIFT_ON)
                 val ctrlShift = event.hasModifiers(AndroidKeyEvent.META_CTRL_ON or AndroidKeyEvent.META_SHIFT_ON)
@@ -1181,6 +1186,7 @@ internal fun IdeScreen(
                     terminalSnapshot.activeTab?.let { selected ->
                         TerminalPane(
                             session = selected.session,
+                            pipeDrafts = pipeDrafts,
                             profile = selected.profile,
                             onOpenLinux = if (linuxSetupJob?.isActive != true && !ubuntuPreparation.preparing && terminalManager.canCreateTab) {
                                 { openLinuxTerminal() }

@@ -898,8 +898,22 @@ internal class DroideCodeEditor(
     }
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
         acceptsMutations && super.onKeyUp(keyCode, event)
-    override fun onKeyMultiple(keyCode: Int, repeatCount: Int, event: KeyEvent): Boolean =
-        acceptsMutations && super.onKeyMultiple(keyCode, repeatCount, event)
+    @Suppress("DEPRECATION")
+    override fun onKeyMultiple(keyCode: Int, repeatCount: Int, event: KeyEvent): Boolean {
+        if (!acceptsMutations) return false
+        if (super.onKeyMultiple(keyCode, repeatCount, event)) return true
+        val characters = event.characters
+        if (!codingKeyboard.mode.requestsRawInput() || !isEditable || keyCode != KeyEvent.KEYCODE_UNKNOWN ||
+            event.action != KeyEvent.ACTION_MULTIPLE || !event.hasNoModifiers() ||
+            characters.isNullOrEmpty() || '\u0000' in characters) return false
+        // Legacy IMEs may deliver composed Unicode as one literal key event (including
+        // supplementary characters), rather than one key code per letter.
+        val input = retainedInputConnection
+        if (input != null) return input.commitText(characters, 1)
+        commitText(characters, false, false)
+        notifyIMEExternalCursorChange()
+        return true
+    }
     override fun onDragEvent(event: DragEvent): Boolean =
         acceptsMutations && super.onDragEvent(event)
 }

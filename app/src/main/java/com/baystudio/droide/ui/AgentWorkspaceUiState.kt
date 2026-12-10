@@ -1,6 +1,8 @@
 package com.baystudio.droide.ui
 
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.baystudio.droide.core.ExitDraftAttachment
 import com.baystudio.droide.core.ExitDraftRecord
@@ -20,6 +22,8 @@ import com.baystudio.droide.core.SqlitePluginConversationHistory
 
 /** Captured before opening a picker; a returned URI never decides its own conversation. */
 internal data class AgentMediaDraftToken(val root: File, val ownerId: String, val generation: Long)
+
+internal data class SubmittedComposerDraft(val text: String, val generation: Long, val edit: Long)
 
 /** Retained presentation/admission state; it contains no Activity, View, or UI callback. */
 class AgentWorkspaceUiState internal constructor(
@@ -51,7 +55,14 @@ class AgentWorkspaceUiState internal constructor(
     }
     private val composerDrafts = AgentComposerDrafts(exitDraftStore?.named("composer"), scope) { exitDraftError.value = it }
     private var restoringComposer = false
-    internal val input = observedDraftState("")
+    // A keyboard may finish composition while its old field is being disposed.
+    // Keep its identity across first session admission and across attachment uploads.
+    private val composerGeneration = mutableLongStateOf(0L)
+    internal val composerInputGeneration: LongState get() = composerGeneration
+    private val acceptedTextReset = mutableLongStateOf(0L)
+    internal val composerTextReset: LongState get() = acceptedTextReset
+    private var composerEdit = 0L
+    internal val input = observedDraftState("") { composerEdit++ }
     internal val attachments = observedDraftState<List<AgentAttachedContext>>(emptyList())
     internal val mediaImporting = mutableStateOf(false)
     internal val mediaPickerPending = mutableStateOf(false)
@@ -99,7 +110,17 @@ class AgentWorkspaceUiState internal constructor(
         }
     }
 
-    private fun <T> observedDraftState(initial: T): MutableState<T> {
+    internal fun snapshotComposerDraft() = SubmittedComposerDraft(input.value, composerGeneration.longValue, composerEdit)
+
+    internal fun clearAcceptedComposerDraft(submitted: SubmittedComposerDraft) {
+        if (exiting || !scope.isActive || submitted.text.isEmpty() ||
+            submitted.generation != composerGeneration.longValue || submitted.edit != composerEdit) return
+        // Fence late callbacks before clearing. Keep the field focused for the next prompt.
+        acceptedTextReset.longValue++
+        input.value = ""
+    }
+
+    private fun <T> observedDraftState(initial: T, onChange: (() -> Unit)? = null): MutableState<T> {
         val state = mutableStateOf(initial)
         return object : MutableState<T> by state {
             override var value: T
@@ -107,6 +128,7 @@ class AgentWorkspaceUiState internal constructor(
                 set(value) {
                     if (value == state.value) return
                     state.value = value
+                    onChange?.invoke()
                     if (!restoringComposer && !exiting) saveComposer()
                 }
             override fun component2(): (T) -> Unit = { value = it }
@@ -123,6 +145,7 @@ class AgentWorkspaceUiState internal constructor(
     }
 
     private fun restoreComposer(record: ExitDraftRecord?) {
+        composerGeneration.longValue++
         restoringComposer = true
         try {
             input.value = record?.text.orEmpty()
@@ -142,6 +165,7 @@ class AgentWorkspaceUiState internal constructor(
     }
 
     internal suspend fun preserveDraftsForExit(nativePending: List<com.baystudio.droide.core.AgentPendingInput> = emptyList()) {
+        if (!exiting) composerGeneration.longValue++
         exiting = true
         exitDraftsFrozen.value = true
         exitDraftLoadJob?.join()
@@ -218,6 +242,7 @@ class AgentWorkspaceUiState internal constructor(
         }
         // Exact text only. Keep the current backend/session; switching could start plugin setup.
         // The archive copy stays available until the user explicitly confirms deleting it.
+        composerGeneration.longValue++
         input.value = record.text
         exitDraftError.value = null
         exitDraftNotice.value = if (record.text.length > com.baystudio.droide.core.AgentService.MAX_USER_MESSAGE_CHARS)
@@ -342,6 +367,7 @@ class AgentWorkspaceUiState internal constructor(
     }
 
     internal fun discardMediaDraft() {
+        composerGeneration.longValue++
         val oldRoot = mediaRoot
         val oldOwner = mediaOwnerId
         cancelMediaImport()
@@ -423,6 +449,7 @@ class AgentWorkspaceUiState internal constructor(
 
     override fun close() {
         if (exitDraftStore == null) discardMediaDraft() else if (closeCheckpoint == null) {
+            composerGeneration.longValue++
             cancelMediaImport()
             // Only this final bounded disk operation may outlive runtime cancellation.
             // A replacement waits for it before loading the same project's drafts.

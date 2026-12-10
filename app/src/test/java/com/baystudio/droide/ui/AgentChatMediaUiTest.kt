@@ -172,15 +172,18 @@ class AgentChatMediaUiTest {
         val ref = import()
         state.attachments.value = listOf(AgentAttachedContext(ref.name, "sample content", media = ref))
         val token = state.mediaDraftToken()
+        val keyboardGeneration = state.composerInputGeneration.longValue
         state.pendingMediaPicker = token
         val visible = mutableStateOf(true)
         mount { if (visible.value) AgentDraftMediaRow(state.attachments.value, false, null, root, state::removeMediaAttachment) else Text("Editor") }
         compose.runOnIdle { visible.value = false }
         compose.runOnIdle { visible.value = true; state.bindMediaConversation(root, key) }
+        assertEquals(keyboardGeneration, state.composerInputGeneration.longValue)
         assertTrue(state.isCurrentMediaDraft(token))
         assertEquals(listOf(ref), state.attachments.value.mapNotNull { it.media })
         compose.onNodeWithText("example.txt").assertIsDisplayed()
         compose.runOnIdle { state.bindMediaConversation(root, AgentChatConversationKey("codex", "p-other")) }
+        assertNotEquals(keyboardGeneration, state.composerInputGeneration.longValue)
         assertFalse(state.isCurrentMediaDraft(token))
         assertTrue(state.attachments.value.isEmpty())
         importPickedAgentMedia(app, state, android.net.Uri.parse("content://unavailable/old-result"))
@@ -188,20 +191,50 @@ class AgentChatMediaUiTest {
         assertFalse(state.mediaImporting.value)
     }
 
+    @Test fun acceptedSendClearsOnlyTheSameUneditedDraft() {
+        val native = AgentChatConversationKey("droide", "s-send")
+        val external = AgentChatConversationKey("codex", "s-next")
+        state.bindMediaConversation(root, native)
+        state.input.value = "same"
+        val beforeEdit = state.snapshotComposerDraft()
+        val reset = state.composerTextReset.longValue
+        state.input.value = "next"
+        state.input.value = "same"
+        state.clearAcceptedComposerDraft(beforeEdit)
+        assertEquals("same", state.input.value)
+        assertEquals(reset, state.composerTextReset.longValue)
+
+        val beforeSwitch = state.snapshotComposerDraft()
+        state.bindMediaConversation(root, external)
+        state.input.value = "same"
+        state.clearAcceptedComposerDraft(beforeSwitch)
+        assertEquals("same", state.input.value)
+        val current = state.snapshotComposerDraft()
+        state.clearAcceptedComposerDraft(current)
+        assertEquals("", state.input.value)
+        assertEquals(reset + 1, state.composerTextReset.longValue)
+        state.clearAcceptedComposerDraft(current)
+        assertEquals(reset + 1, state.composerTextReset.longValue)
+    }
+
     @Test fun firstSessionCreationPreservesPendingAdmissionAndSuccessRotatesItsOwner() {
         state.bindMediaConversation(root, AgentChatConversationKey("droide", null))
         val ref = import()
         state.attachments.value = listOf(AgentAttachedContext(ref.name, "sample", media = ref))
         val token = state.mediaDraftToken()
+        val keyboardGeneration = state.composerInputGeneration.longValue
         state.beginMediaSubmission(token)
         state.bindMediaConversation(root, AgentChatConversationKey("droide", "s-created"))
         assertTrue(state.isCurrentMediaDraft(token))
         assertEquals(1, state.attachments.value.size)
         state.finishMediaSubmission(token, accepted = true)
+        assertEquals(keyboardGeneration, state.composerInputGeneration.longValue)
         assertFalse(state.isCurrentMediaDraft(token))
         assertTrue(state.attachments.value.isEmpty())
         assertNotEquals(token.ownerId, state.mediaDraftToken().ownerId)
         assertNotNull("The service, not the UI, transfers/releases accepted media", ChatMediaStore(root).file(ref))
+        state.discardMediaDraft()
+        assertNotEquals(keyboardGeneration, state.composerInputGeneration.longValue)
     }
 
     @Test fun videoAndBinaryFilesAreNeverMistakenForTextContext() {

@@ -77,11 +77,11 @@
       "origin": "third_party/termux/terminal-view-v0.118.0-sources.jar!/com/termux/view/TerminalRenderer.java"
     },
     "third_party/termux/source-build/view/java/com/termux/view/TerminalView.java": {
-      "sha256": "04ca7b03cd225bd6c7b54fe7377b239f6b6ce3724d6c5acc5491ec8dab28d59e",
+      "sha256": "006d0b4899b4ddabe12eebfdc2479d7105b6babe236b63029443b5d10f212a59",
       "origin": "third_party/termux/terminal-view-v0.118.0-sources.jar!/com/termux/view/TerminalView.java"
     },
     "third_party/termux/source-build/view/java/com/termux/view/TerminalViewClient.java": {
-      "sha256": "8f8e647e734e7a888104511979f00084e2e5fc0a887ebbd56c601fd4c314a795",
+      "sha256": "1c8e2ba2bb1818eba544814b02a18514db0e1ad6797f095fca0f2903d97de1e1",
       "origin": "third_party/termux/terminal-view-v0.118.0-sources.jar!/com/termux/view/TerminalViewClient.java"
     },
     "third_party/termux/source-build/view/java/com/termux/view/textselection/CursorController.java": {

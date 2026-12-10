@@ -31,6 +31,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
     private var hadInputFocus = false
     private var released = false
     private var clipboardGeneration = 0L
+    private var touchClipboardGeneration = -1L
     private val middleMousePaste = NativeTerminalMiddleMousePaste()
     private val mousePress = TerminalMousePress()
     private var geometryReady = false
@@ -45,6 +46,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
     }
     var inputFocusChanged: ((Boolean) -> Unit)? = null
     var copySelection: ((TerminalSession, String) -> Boolean)? = null
+    var pasteClipboard: ((TerminalSession, () -> Boolean) -> Unit)? = null
     private var focusObserver: ViewTreeObserver? = null
     private val screenUpdates = TerminalUiUpdateDispatcher(
         schedule = { action ->
@@ -89,6 +91,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
     }
 
     override fun onDetachedFromWindow() {
+        cancelKeyboardActivation()
         clipboardGeneration++
         mousePress.clear()
         imeOwner.invalidate()
@@ -105,14 +108,23 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) { imeOwner.invalidate(); clipboardGeneration++ }
+        if (visibility != VISIBLE) {
+            cancelKeyboardActivation()
+            imeOwner.invalidate()
+            clipboardGeneration++
+        }
         terminalView.setTerminalCursorBlinkerState(isAttachedToWindow && visibility == VISIBLE, true)
         updateGeometryPresentation()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (!isShown) { imeOwner.invalidate(); clipboardGeneration++ } else restartActiveInput()
+        if (isShown) restartActiveInput()
+        else {
+            cancelKeyboardActivation()
+            imeOwner.invalidate()
+            clipboardGeneration++
+        }
         updateGeometryPresentation()
     }
 
@@ -127,6 +139,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
 
     fun release() {
         released = true
+        cancelKeyboardActivation()
         mousePress.clear()
         clipboardGeneration++
         resizeRetry.lifecycle(null)
@@ -136,12 +149,14 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
         terminalView.setTerminalCursorBlinkerState(false, false)
         inputFocusChanged = null
         copySelection = null
+        pasteClipboard = null
     }
 
     val currentSession: TerminalSession? get() = terminalView.currentSession
 
     fun attachSession(session: TerminalSession): Boolean {
         if (currentSession === session) return false
+        cancelKeyboardActivation()
         mousePress.clear()
         clipboardGeneration++
         imeOwner.invalidate()
@@ -152,14 +167,24 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
         reportViewport()
         return changed
     }
-    fun setTerminalViewClient(client: TerminalViewClient) = terminalView.setTerminalViewClient(client)
+    fun setTerminalViewClient(client: TerminalViewClient) {
+        cancelKeyboardActivation()
+        terminalView.setTerminalViewClient(client)
+    }
+
+    private fun cancelKeyboardActivation() =
+        (terminalView.mClient as? DroideTerminalViewClient)?.cancelKeyboardActivation()
     fun setTextSize(size: Int) { terminalView.setTextSize(size); reportViewport() }
     fun setTerminalCursorBlinkerRate(rate: Int) = terminalView.setTerminalCursorBlinkerRate(rate)
     fun setTerminalCursorBlinkerState(start: Boolean, onlyIfEnabled: Boolean) =
         terminalView.setTerminalCursorBlinkerState(start, onlyIfEnabled)
     fun onScreenUpdated() = screenUpdates.request()
-    fun inputCodePoint(codePoint: Int, ctrlDown: Boolean, altDown: Boolean) {
-        if (codingKeyboard.finishPendingTerminalText()) terminalView.inputCodePoint(codePoint, ctrlDown, altDown)
+    fun prepareAccessoryModifierChange(): Boolean = codingKeyboard.prepareTerminalExternalInput()
+
+    fun inputCodePoint(codePoint: Int, ctrlDown: Boolean = false, altDown: Boolean = false) {
+        if (!codingKeyboard.prepareTerminalExternalInput()) return
+        val character = if (terminalView.mClient?.readShiftKey() == true) Character.toUpperCase(codePoint) else codePoint
+        terminalView.inputCodePoint(character, ctrlDown, altDown)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -228,9 +253,9 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
             !released && isAttachedToWindow && isShown && isFocused && hasWindowFocus() && windowVisibility == VISIBLE
         }
         val connection = NativeTerminalInputConnection.create(this, lease,
-            commitToTerminal = { upstream.commitText(it, 1) },
+            commitToTerminal = { upstream.commitText(TerminalImeProtocol.normalizeCommittedText(it), 1) },
             dispatchToTerminal = { event ->
-                when (event.action) {
+                handleTerminalPasteKey(event, ::pasteFromClipboard) || when (event.action) {
                     KeyEvent.ACTION_DOWN, KeyEvent.ACTION_MULTIPLE -> terminalView.onKeyDown(event.keyCode, event)
                     KeyEvent.ACTION_UP -> terminalView.onKeyUp(event.keyCode, event)
                     else -> false
@@ -313,15 +338,29 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
         !released && isAttachedToWindow && isShown && hasWindowFocus() && windowVisibility == VISIBLE &&
             terminalView.parent === this && terminalView.isShown && currentSession === session
 
-    private fun routeMiddleMousePaste(event: MotionEvent): Boolean =
-        middleMousePaste.handle(event, terminalView.isSelectingText) {
-            val session = currentSession
-            if (session != null && clipboardViewIsCurrent(session) && terminalView.mEmulator != null) {
-                // Never use TerminalView's direct emulator.paste path: the owner admits one safe paste.
-                codingKeyboard.forgetTerminalReplay()
-                session.onPasteTextFromClipboard()
-            }
+    fun prepareForTextSelection(): Boolean {
+        val session = currentSession ?: return false
+        fun current() = touchClipboardGeneration == clipboardGeneration && clipboardViewIsCurrent(session)
+        // Termux moves focus to its child when opening selection. Finish the user's word first.
+        return current() && codingKeyboard.prepareTerminalExternalInput() && current()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        handleTerminalPasteKey(event, ::pasteFromClipboard) || super.dispatchKeyEvent(event)
+
+    private fun pasteFromClipboard() {
+        val session = currentSession ?: return
+        val emulator = terminalView.mEmulator ?: return
+        val generation = clipboardGeneration
+        fun current() = generation == clipboardGeneration && clipboardViewIsCurrent(session) &&
+            terminalView.mEmulator === emulator
+        if (current()) pasteClipboard?.invoke(session) {
+            current() && codingKeyboard.prepareTerminalExternalInput() && current()
         }
+    }
+
+    private fun routeMiddleMousePaste(event: MotionEvent): Boolean =
+        middleMousePaste.handle(event, terminalView.isSelectingText, ::pasteFromClipboard)
 
     private fun routeHorizontalWheel(event: MotionEvent): Boolean = event.consumeHorizontalTerminalWheel { button ->
         val emulator = terminalView.mEmulator
@@ -332,7 +371,10 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) codingKeyboard.forgetTerminalReplay()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchClipboardGeneration = clipboardGeneration
+            codingKeyboard.forgetTerminalReplay()
+        }
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             val tracking = terminalView.mEmulator?.isMouseTrackingActive == true && !terminalView.isSelectingText
             val button = mousePress.buttonFor(event, tracking)

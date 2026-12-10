@@ -43,7 +43,8 @@ internal open class NativeTerminalInputConnection protected constructor(
     private var wordSource = WordSource.TEXT
     private val fromSoftKeys get() = wordSource == WordSource.SOFT_KEYS || wordSource == WordSource.BATCHED_SOFT_KEYS
     private var wordOverflow = false
-    private var separatedDraft: String? = null
+    private data class SeparatedDraft(val text: String, val separator: Char)
+    private var separatedDraft: SeparatedDraft? = null
 
     companion object {
         private const val MAX_RECLAIM_UNITS = 128
@@ -63,10 +64,15 @@ internal open class NativeTerminalInputConnection protected constructor(
     ) : NativeTerminalInputConnection(target, lease, commit, dispatch) {
         override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean {
             val length = editable?.length ?: return false
-            if (length == 0 && reclaimSentRegion(start, end)) return commitText(text, newCursorPosition)
-            if (start !in 0..length || end !in 0..length) return false
+            val reclaimed = reclaimSentRegion(start, end, length)
+            if (!reclaimed && (start !in 0..length || end !in 0..length)) return false
+            val insertion = if (reclaimed) reclaimedSuffix(text) else text
             forgetSentWord()
-            return edit { super.replaceText(start, end, text, newCursorPosition, textAttribute) && flushEditable() }
+            if (insertion == null) return false
+            return edit {
+                super.replaceText(if (reclaimed) 0 else start, if (reclaimed) length else end,
+                    insertion, newCursorPosition, textAttribute) && flushEditable()
+            }
         }
     }
 
@@ -103,21 +109,23 @@ internal open class NativeTerminalInputConnection protected constructor(
         val separated = separatedDraft
         separatedDraft = null
         if (newCursorPosition == 1 && separated != null && draft.isEmpty() &&
-            (text.contentEquals(separated) || text.isWordAndSpace(separated))) {
+            (text.contentEquals(separated.text) || text.separatorAfter(separated.text) == separated.separator)) {
             return true
         }
         // A PTY cannot undo bytes consumed by an interactive program. Only the unsent
         // suffix of a reclaimed range is editable. Reject attempts to rewrite the head.
-        if (wordSource == WordSource.RECLAIMED && text.isNotEmpty() && !text.startsWith(sentWord)) {
+        val rawSeparator = if (newCursorPosition == 1 && draft.isEmpty() && fromSoftKeys)
+            text.separatorAfter(sentWord) else null
+        val rawFinalization = rawSeparator != null &&
+            (wordSource == WordSource.BATCHED_SOFT_KEYS || (acceptUnmarkedRawReplay && rawSeparator == ' '))
+        val insertion = when {
+            wordSource == WordSource.RECLAIMED -> reclaimedSuffix(text)
+            rawFinalization -> text.subSequence(sentWord.length, text.length)
+            else -> text
+        }
+        if (insertion == null) {
             forgetSentWord()
             return false
-        }
-        val rawFinalization = newCursorPosition == 1 && draft.isEmpty() && fromSoftKeys &&
-            (wordSource == WordSource.BATCHED_SOFT_KEYS || acceptUnmarkedRawReplay) && text.isWordAndSpace(sentWord)
-        val insertion = when {
-            wordSource == WordSource.RECLAIMED && text.isNotEmpty() -> text.subSequence(sentWord.length, text.length)
-            rawFinalization -> " "
-            else -> text
         }
         val extendWord = newCursorPosition == 1 && wordSource == WordSource.TEXT && draft.isEmpty() &&
             literal && text.isBoundedToken()
@@ -138,8 +146,8 @@ internal open class NativeTerminalInputConnection protected constructor(
         if (text == null || !lease.isCurrent()) return false
         separatedDraft = null
         if (wordSource == WordSource.RECLAIMED && text.isNotEmpty()) {
-            if (!text.startsWith(sentWord)) return false
-            return super.setComposingText(text.subSequence(sentWord.length, text.length), newCursorPosition)
+            val suffix = reclaimedSuffix(text) ?: return false
+            return super.setComposingText(suffix, newCursorPosition)
         }
         forgetSentWord()
         return super.setComposingText(text, newCursorPosition)
@@ -147,24 +155,30 @@ internal open class NativeTerminalInputConnection protected constructor(
 
     override fun setComposingRegion(start: Int, end: Int): Boolean {
         val draft = editable ?: return false
-        if (draft.isEmpty() && reclaimSentRegion(start, end)) return true
-        forgetSentWord()
+        if (reclaimSentRegion(start, end, draft.length)) {
+            return draft.isEmpty() || super.setComposingRegion(0, draft.length)
+        }
         if (start !in 0..draft.length || end !in 0..draft.length) return false
+        forgetSentWord()
         return super.setComposingRegion(start, end)
     }
 
-    protected fun reclaimSentRegion(start: Int, end: Int): Boolean {
-        if (sentWord.isEmpty() || minOf(start, end) != 0 || maxOf(start, end) != sentWord.length ||
+    protected fun reclaimSentRegion(start: Int, end: Int, draftLength: Int): Boolean {
+        if (sentWord.isEmpty() || minOf(start, end) != 0 || maxOf(start, end) != sentWord.length + draftLength ||
+            (draftLength != 0 && wordSource != WordSource.RECLAIMED) ||
             !literalInputAllowed()) return false
         wordSource = WordSource.RECLAIMED
         separatedDraft = null
         return true
     }
 
-    override fun setSelection(start: Int, end: Int): Boolean {
-        forgetSentWord()
-        return edit { super.setSelection(start, end) }
+    protected fun reclaimedSuffix(text: CharSequence): CharSequence? = when {
+        text.isEmpty() -> text
+        text.startsWith(sentWord) -> text.subSequence(sentWord.length, text.length)
+        else -> null
     }
+
+    override fun setSelection(start: Int, end: Int): Boolean = edit { super.setSelection(start, end) }
 
     private fun isTokenCharacter(codePoint: Int) =
         Character.isValidCodePoint(codePoint) && codePoint !in 0xD800..0xDFFF &&
@@ -181,8 +195,18 @@ internal open class NativeTerminalInputConnection protected constructor(
         return true
     }
 
-    private fun CharSequence.isWordAndSpace(word: CharSequence): Boolean =
-        word.isNotEmpty() && length == word.length + 1 && last() == ' ' && startsWith(word)
+    private fun CharSequence.separatorAfter(word: CharSequence): Char? {
+        if (word.isEmpty() || !startsWith(word)) return null
+        return when (length - word.length) {
+            1 -> when (val separator = last()) {
+                '\n', '\r' -> '\r'
+                ' ' -> separator
+                else -> null
+            }
+            2 -> if (this[word.length] == '\r' && last() == '\n') '\r' else null
+            else -> null
+        }
+    }
 
     private fun appendSentText(text: CharSequence) {
         if (wordOverflow) return
@@ -215,34 +239,50 @@ internal open class NativeTerminalInputConnection protected constructor(
         selectionEnd = Selection.getSelectionEnd(draft)
     }
 
-    override fun performEditorAction(actionCode: Int): Boolean {
-        if (!finishComposingText()) return false
-        return sendPair(KeyEvent.KEYCODE_ENTER)
+    override fun performEditorAction(actionCode: Int): Boolean = sendPair(KeyEvent.KEYCODE_ENTER)
+
+    override fun performContextMenuAction(id: Int): Boolean {
+        if (!lease.isCurrent()) return false
+        return when (id) {
+            android.R.id.paste, android.R.id.pasteAsPlainText -> sendPair(KeyEvent.KEYCODE_PASTE)
+            else -> super.performContextMenuAction(id)
+        }
     }
 
     private fun insertWithoutEnter(): Boolean {
         if (editable.isNullOrEmpty() || !finishComposingText()) return false
-        // The keyboard may still try to commit the word after this explicit insertion.
-        if (lease.isCurrent()) {
-            closeConnection()
-            target.context.getSystemService(InputMethodManager::class.java)?.restartInput(target)
-        }
+        retireInput()
         return true
+    }
+
+    fun prepareForExternalInput(): Boolean {
+        if (!editable.isNullOrEmpty()) return insertWithoutEnter()
+        // Reclaimed composition may still belong to the IME after its local suffix is emptied.
+        if (wordSource == WordSource.RECLAIMED || separatedDraft != null) retireInput() else forgetSentWord()
+        return true
+    }
+
+    private fun retireInput() {
+        // Fence a final commit that may still be queued on the old connection.
+        if (!lease.isCurrent()) return
+        closeConnection()
+        target.context.getSystemService(InputMethodManager::class.java)?.restartInput(target)
     }
 
     override fun sendKeyEvent(event: KeyEvent): Boolean {
         if (!lease.isCurrent()) return false
+        if (event.isPasteKey()) return lease.deliver { dispatchToTerminal(event) }
         val draft = editable ?: return false
         if (event.action == KeyEvent.ACTION_UP) {
             return handlePendingKey(event) ?: lease.deliver { dispatchToTerminal(event) }
         }
+        if (event.editsDraft(draft)) return handlePendingKey(event) ?: false
         val plainSoftKey = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
             event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD && event.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0 &&
             event.hasNoModifiers() && literalInputAllowed()
         val codePoint = if (plainSoftKey) event.unicodeChar else 0
         val literalKey = draft.isEmpty() && isTokenCharacter(codePoint)
-        val wordBeforeSpace = if (batchDepth > 0 && plainSoftKey && event.keyCode == KeyEvent.KEYCODE_SPACE &&
-            draft.length in 1..MAX_RECLAIM_UNITS) draft.toString() else null
+        val separated = if (batchDepth > 0 && plainSoftKey) draftBeforeSeparator(draft, event.keyCode) else null
         if (!literalKey || !fromSoftKeys) {
             forgetSentWord()
             if (literalKey) {
@@ -259,7 +299,7 @@ internal open class NativeTerminalInputConnection protected constructor(
             if (literalKey) {
                 appendSentText(String(Character.toChars(codePoint)))
             }
-            separatedDraft = wordBeforeSpace
+            separatedDraft = separated
         } else {
             forgetSentWord()
         }
@@ -269,12 +309,12 @@ internal open class NativeTerminalInputConnection protected constructor(
     // A null result lets the caller deliver the original event normally.
     fun handlePendingKey(event: KeyEvent): Boolean? {
         val draft = editable ?: return null
-        if (event.action != KeyEvent.ACTION_UP && !dispatchingImeKey) forgetSentWord()
+        if (event.isPasteKey()) return null
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) {
             val backward = code == KeyEvent.KEYCODE_DEL
             val wasLocal = if (backward) localBackspaceDown else localForwardDeleteDown
-            val local = event.action == KeyEvent.ACTION_DOWN && event.hasNoModifiers() && draft.isNotEmpty()
+            val local = event.editsDraft(draft)
             if (backward) localBackspaceDown = local else localForwardDeleteDown = local
             if (local) {
                 return edit {
@@ -284,10 +324,29 @@ internal open class NativeTerminalInputConnection protected constructor(
             }
             if (wasLocal && event.action == KeyEvent.ACTION_UP) return true
         }
+        if (event.action != KeyEvent.ACTION_UP && !dispatchingImeKey) forgetSentWord()
         // A keyboard can send the word as composition and its separator as a KeyEvent.
         // Preserve their order without submitting every intermediate language conversion.
         if (draft.isNotEmpty() && event.followsText() && (!finishComposingText() || !lease.isCurrent())) return false
         return null
+    }
+
+    private fun KeyEvent.editsDraft(draft: Editable): Boolean =
+        action == KeyEvent.ACTION_DOWN && hasNoModifiers() && draft.isNotEmpty() &&
+            (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL)
+
+    private fun KeyEvent.isPasteKey(): Boolean = keyCode == KeyEvent.KEYCODE_PASTE && hasNoModifiers()
+
+    private fun draftBeforeSeparator(draft: Editable, keyCode: Int): SeparatedDraft? {
+        val separator = when (keyCode) {
+            KeyEvent.KEYCODE_SPACE -> ' '
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> '\r'
+            else -> return null
+        }
+        val prefix = if (wordSource == WordSource.RECLAIMED || wordSource == WordSource.BATCHED_SOFT_KEYS)
+            sentWord else ""
+        if (prefix.length + draft.length !in 1..MAX_RECLAIM_UNITS) return null
+        return SeparatedDraft(prefix.toString() + draft, separator)
     }
 
     private fun KeyEvent.followsText(): Boolean {
@@ -327,16 +386,18 @@ internal open class NativeTerminalInputConnection protected constructor(
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
         if (beforeLength < 0 || afterLength < 0 || !lease.isCurrent()) return false
-        forgetSentWord()
+        if (beforeLength == 0 && afterLength == 0) return true
         // Pending local composition belongs to Android's editable, not the PTY.
         if (!editable.isNullOrEmpty()) return super.deleteSurroundingText(beforeLength, afterLength)
+        forgetSentWord()
         return deleteTerminalKeys(beforeLength, afterLength)
     }
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
         if (beforeLength < 0 || afterLength < 0 || !lease.isCurrent()) return false
-        forgetSentWord()
+        if (beforeLength == 0 && afterLength == 0) return true
         if (!editable.isNullOrEmpty()) return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+        forgetSentWord()
         return deleteTerminalKeys(beforeLength, afterLength)
     }
 

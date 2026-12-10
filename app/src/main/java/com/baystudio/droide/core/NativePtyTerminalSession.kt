@@ -41,6 +41,11 @@ interface NativePtySessionHandle : ITerminalSession, TerminalMetadataSession, Te
     fun setBellListener(listener: (() -> Unit)?)
     /** Fresh bounded text for explicit capture, called on the terminal's main Looper. */
     fun captureTranscript(): String
+    fun pasteFromClipboard(session: TermuxSession, prepareInput: () -> Boolean) {
+        if (session === nativePtySession && prepareInput() && session === nativePtySession) {
+            session.onPasteTextFromClipboard()
+        }
+    }
     fun copySelection(owner: TermuxSession, text: String): Boolean = false
 }
 
@@ -200,33 +205,7 @@ class NativePtyTerminalSession(
             copySelection(session, text)
         }
 
-        override fun onPasteTextFromClipboard(session: TermuxSession) {
-            if (destroyed.get() || session !== nativePtySession || !ApplicationWorkAdmission.isOpen) {
-                showInputNotice("Terminal changed or closed; the whole paste was rejected")
-                return
-            }
-            val text = try {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    ?: error("Clipboard unavailable")
-                val clip = clipboard.primaryClip
-                if (clip == null || clip.itemCount == 0) return
-                clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
-                showInputNotice("Paste failed; clipboard text could not be read")
-                return
-            }
-            val transaction = pasteTransactions[session]
-            val emulator = session.emulator
-            if (transaction == null || emulator == null) {
-                showInputNotice("Terminal is unavailable; the whole paste was rejected")
-                return
-            }
-            transaction.paste(text, isCurrent = {
-                !destroyed.get() && ApplicationWorkAdmission.isOpen && session === nativePtySession &&
-                    session.emulator === emulator && pasteTransactions[session] === transaction
-            }, produce = emulator::paste)
-        }
+        override fun onPasteTextFromClipboard(session: TermuxSession) = pasteFromClipboard(session) { true }
 
         override fun onBell(session: TermuxSession) { if (!destroyed.get()) bellListener?.invoke() }
         override fun onColorsChanged(session: TermuxSession) { if (!destroyed.get()) screenUpdateListener?.invoke() }
@@ -696,6 +675,35 @@ class NativePtyTerminalSession(
             Log.w("DroideTerminal", "Native PTY ${correlation.value}: ${NativePtyCleanupReceipt.STOP_NOTICE}")
             transcriptHandler.post { appendLine(NativePtyCleanupReceipt.STOP_NOTICE) }
         }
+    }
+
+    override fun pasteFromClipboard(session: TermuxSession, prepareInput: () -> Boolean) {
+        if (destroyed.get() || session !== nativePtySession || !ApplicationWorkAdmission.isOpen) {
+            showInputNotice("Terminal changed or closed; the whole paste was rejected")
+            return
+        }
+        val text = try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: error("Clipboard unavailable")
+            val clip = clipboard.primaryClip
+            if (clip == null || clip.itemCount == 0) return
+            clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            showInputNotice("Paste failed; clipboard text could not be read")
+            return
+        }
+        if (text.isEmpty()) return
+        val transaction = pasteTransactions[session]
+        val emulator = session.emulator
+        if (transaction == null || emulator == null) {
+            showInputNotice("Terminal is unavailable; the whole paste was rejected")
+            return
+        }
+        fun current() = !destroyed.get() && ApplicationWorkAdmission.isOpen && session === nativePtySession &&
+            session.emulator === emulator && pasteTransactions[session] === transaction
+        if (!current() || !prepareInput()) return
+        transaction.paste(text, isCurrent = ::current, produce = emulator::paste)
     }
 
     override fun copySelection(owner: TermuxSession, text: String): Boolean {

@@ -2,6 +2,8 @@ package com.baystudio.droide.ui
 
 import android.app.Activity
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
 import android.os.SystemClock
@@ -66,6 +68,47 @@ class DeviceTerminalLinkInteractionTest {
             View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 480, 300)
         return view
+    }
+
+    @Test @Config(sdk = [29, 35])
+    fun dedicatedPasteOrdersPendingCompositionAndDeliversOneClipboardItem() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        val root = FrameLayout(controller.get()).also { controller.get().setContentView(it) }
+        val session = Session()
+        val view = mount(root, session)
+        controller.windowFocusChanged(true)
+        try {
+            assertTrue(view.requestFocus())
+            val clipboard = view.context.getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText("directory", " /tmp"))
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE)
+            val up = KeyEvent.changeAction(down, KeyEvent.ACTION_UP)
+            val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+            assertTrue(input.setComposingText("cd", 1))
+            assertTrue(input.sendKeyEvent(down))
+            input.sendKeyEvent(up)
+            assertFalse(input.commitText("cd", 1))
+            assertEquals("cd /tmp", session.input.joinToString(""))
+
+            session.input.clear()
+            assertTrue(view.dispatchKeyEvent(down))
+            assertTrue(view.dispatchKeyEvent(KeyEvent.changeTimeRepeat(down, down.eventTime + 10, 1)))
+            assertTrue(view.dispatchKeyEvent(up))
+            assertEquals(" /tmp", session.input.joinToString(""))
+
+            for (action in listOf(android.R.id.paste, android.R.id.pasteAsPlainText)) {
+                session.input.clear()
+                val active = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+                assertTrue(active.setComposingText("cd", 1))
+                assertTrue(active.performContextMenuAction(action))
+                assertFalse(active.performContextMenuAction(action))
+                assertEquals("cd /tmp", session.input.joinToString(""))
+            }
+        } finally {
+            view.release()
+            root.removeAllViews()
+            controller.pause().stop().destroy()
+        }
     }
 
     private fun tapUrl(view: DeviceTerminalView, session: Session, inTopMargin: Boolean = false) {
@@ -243,11 +286,30 @@ class DeviceTerminalLinkInteractionTest {
         }) { _, view, _, ime ->
             assertFalse(view.hasWindowFocus())
             assertTrue(view.performClick())
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
             assertFalse(shadowOf(ime).isSoftInputVisible)
             restoreWindowFocus()
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
             assertTrue(view.isFocused)
             assertTrue(shadowOf(ime).isSoftInputVisible)
+        }
+    }
+
+    @Test fun aHiddenTerminalDropsItsWaitingKeyboardActivation() {
+        lateinit var restoreWindowFocus: () -> Unit
+        withTerminal(beforeActivation = { activity ->
+            activity.windowFocusChanged(false)
+            restoreWindowFocus = { activity.windowFocusChanged(true) }
+        }) { _, view, _, ime ->
+            val gate = WorkspaceNativePresentationGate()
+            assertTrue(view.performClick())
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
+            gate.update(view, presented = false)
+            gate.update(view, presented = true)
+            assertTrue(view.requestFocus())
+            restoreWindowFocus()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+            assertFalse(shadowOf(ime).isSoftInputVisible)
         }
     }
 
@@ -287,28 +349,40 @@ class DeviceTerminalLinkInteractionTest {
     }
 
     @Suppress("DEPRECATION")
-    @Test fun physicalAndAccessoryInputFollowPendingKeyboardText() = withTerminal { _, view, session, _ ->
+    @Test @Config(sdk = [29, 35])
+    fun physicalAndAccessoryInputFollowPendingKeyboardText() = withTerminal { _, view, session, _ ->
         assertTrue(view.requestFocus())
-        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
-        assertTrue(input.setComposingText("目录", 1))
+        val previous = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(previous.setComposingText("目录", 1))
         view.sendAccessoryText("/")
+        assertFalse(previous.commitText("目录", 1))
+        val physicalKey = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_K)
+        assertTrue(view.rootView.dispatchKeyEvent(physicalKey))
+        view.rootView.dispatchKeyEvent(KeyEvent.changeAction(physicalKey, KeyEvent.ACTION_UP))
+        assertEquals("目录/k", session.input.joinToString(""))
+
+        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
         assertTrue(input.setComposingText("file", 1))
         assertTrue(view.dispatchKeyEvent(KeyEvent(SystemClock.uptimeMillis(), "-name", -1, 0)))
         assertTrue(input.setComposingText("123", 1))
         view.sendAccessoryKey(KeyEvent.KEYCODE_TAB)
         assertTrue(input.finishComposingText())
-        assertEquals("目录/file-name123\t", session.input.joinToString(""))
+        assertEquals("目录/kfile-name123\t", session.input.joinToString(""))
     }
 
-    @Test fun accessoryTextAndTerminalTouchesEndTheImeReplayCandidate() = withTerminal { _, view, session, _ ->
+    @Test @Config(sdk = [29, 35])
+    fun accessoryTextAndTerminalTouchesEndTheImeReplayCandidate() = withTerminal { _, view, session, _ ->
         assertTrue(view.requestFocus())
-        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
-        assertTrue(input.commitText("a", 1))
-        assertTrue(input.setComposingRegion(0, 1))
+        val previous = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(previous.commitText("a", 1))
+        assertTrue(previous.setComposingRegion(0, 1))
         view.sendAccessoryText("/")
-        assertFalse(input.setComposingRegion(0, 1))
-        assertTrue(input.commitText("a ", 1))
+        assertFalse(previous.setComposingRegion(0, 1))
+        assertFalse(previous.commitText("a ", 1))
+        assertEquals("a/", session.input.joinToString(""))
 
+        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(input.commitText("next ", 1))
         assertTrue(input.commitText("b", 1))
         assertTrue(input.setComposingRegion(0, 1))
         val now = SystemClock.uptimeMillis()
@@ -316,7 +390,7 @@ class DeviceTerminalLinkInteractionTest {
         try { assertTrue(view.onTouchEvent(touch)) } finally { touch.recycle() }
         assertFalse(input.setComposingRegion(0, 1))
         assertTrue(input.commitText("b ", 1))
-        assertEquals("a/a bb ", session.input.joinToString(""))
+        assertEquals("a/next bb ", session.input.joinToString(""))
     }
 
     @Test fun aControlModifiedCommitIsNotReclaimedAsPreviouslySentLiteralText() = withTerminal { _, view, session, _ ->

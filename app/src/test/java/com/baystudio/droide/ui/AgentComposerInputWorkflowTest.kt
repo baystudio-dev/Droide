@@ -1,14 +1,19 @@
 package com.baystudio.droide.ui
 
 import android.app.Application
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -30,6 +35,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AgentComposerInputWorkflowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var host: View
+    private val generation = mutableLongStateOf(0L)
+    private val reset = mutableLongStateOf(0L)
     private val draft = mutableStateOf("")
     private var loads = 0
     private var commandCalls = 0
@@ -40,6 +48,7 @@ class AgentComposerInputWorkflowTest {
 
     private fun mount(limit: Int = 64_000) {
         compose.setContent {
+            host = LocalView.current
             DroideTheme { Surface(color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.BottomCenter) {
                     AgentComposerInput(
@@ -48,7 +57,7 @@ class AgentComposerInputWorkflowTest {
                         onValueChange = { text -> if (text.length > limit) false else { draft.value = text; true } },
                         onCommandSelected = { selected = AgentComposerShortcuts.command(draft.value, false); commandCalls++; draft.value = "" },
                         onFocusChanged = {}, placeholder = "Ask Droide…", maxHeight = 96.dp, dense = true,
-                        trailingControl = {},
+                        trailingControl = {}, draftGeneration = generation, textReset = reset,
                     )
                 }
             } }
@@ -98,4 +107,56 @@ class AgentComposerInputWorkflowTest {
         compose.onNode(hasSetTextAction()).assertIsFocused()
         compose.runOnIdle { assertEquals("/skill/review-code ", draft.value); assertEquals(0, commandCalls); assertEquals(1, loads) }
     }
+    @Test fun acceptedSendRetiresThePreviousKeyboardAndKeepsTheComposerFocused() {
+        mount()
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick()
+        lateinit var old: InputConnection
+        compose.runOnIdle {
+            old = requireNotNull(host.onCreateInputConnection(EditorInfo()))
+            assertTrue(old.setComposingText("draft", 1))
+        }
+        compose.runOnIdle {
+            assertEquals("draft", draft.value)
+            reset.longValue++
+            draft.value = ""
+            old.finishComposingText()
+        }
+        field.assertIsFocused()
+        compose.runOnIdle {
+            assertEquals("", draft.value)
+            old.commitText("old text", 1)
+        }
+        compose.runOnIdle {
+            assertEquals("", draft.value)
+            val next = requireNotNull(host.onCreateInputConnection(EditorInfo()))
+            assertTrue(next.commitText("next instruction", 1))
+        }
+        compose.runOnIdle { assertEquals("next instruction", draft.value) }
+    }
+
+    private fun switchWhileComposing(nextDraft: String) {
+        mount()
+        compose.onNode(hasSetTextAction()).performClick()
+        lateinit var previous: InputConnection
+        compose.runOnIdle {
+            previous = requireNotNull(host.onCreateInputConnection(EditorInfo()))
+            assertTrue(previous.setComposingText("draft", 1))
+        }
+        compose.runOnIdle {
+            assertEquals("draft", draft.value)
+            generation.longValue++
+            draft.value = nextDraft
+        }
+        compose.runOnIdle {
+            assertEquals(nextDraft, draft.value)
+            assertFalse(previous.commitText("old keyboard", 1))
+        }
+        compose.runOnIdle { assertEquals(nextDraft, draft.value) }
+    }
+
+    @Test fun emptyConversationRejectsThePreviousKeyboardsLastCommit() = switchWhileComposing("")
+
+    @Test fun identicalDraftsInDifferentConversationsOwnDifferentInputConnections() = switchWhileComposing("draft")
+
 }

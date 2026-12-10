@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -17,8 +20,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.core.AgentMentionTarget
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 
 /** Owns cursor/IME state and temporary suggestions; the workspace still owns the draft. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun AgentComposerInput(
     value: String,
@@ -31,8 +36,19 @@ internal fun AgentComposerInput(
     placeholder: String,
     maxHeight: Dp,
     dense: Boolean,
+    draftGeneration: LongState,
+    textReset: LongState,
     trailingControl: @Composable () -> Unit,
-) {
+) = key(catalogKey, draftGeneration.longValue) {
+    val generation = draftGeneration.longValue
+    val reset = textReset.longValue
+    // Restart the platform input session after Send while retaining BasicTextField's focus.
+    val interceptor = remember(textReset, reset) {
+        PlatformTextInputInterceptor { request, next ->
+            if (textReset.longValue != reset) awaitCancellation()
+            next.startInputMethod(request)
+        }
+    }
     var savedValue by rememberSaveable(catalogKey, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(value, TextRange(value.length)))
     }
@@ -55,25 +71,30 @@ internal fun AgentComposerInput(
     Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            BasicTextField(
-                enabled = LocalWorkspacePresented.current,
-                value = field,
-                onValueChange = { candidate ->
-                    if (onValueChange(candidate.text)) { savedValue = candidate; dismissed = null }
-                },
-                singleLine = false, minLines = 1, maxLines = 10,
-                modifier = Modifier.weight(1f).heightIn(min = if (dense) 24.dp else 27.dp, max = maxHeight)
-                    .clipToBounds().onFocusChanged { focused = it.isFocused; onFocusChanged(it.isFocused) }
-                    .padding(horizontal = 2.dp, vertical = 4.dp),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = DroideColors.Text),
-                cursorBrush = SolidColor(DroideColors.Text),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxWidth()) {
-                        if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = DroideColors.Muted)
-                        inner()
-                    }
-                },
-            )
+            InterceptPlatformTextInput(interceptor) {
+                BasicTextField(
+                    enabled = LocalWorkspacePresented.current,
+                    value = field,
+                    onValueChange = { candidate ->
+                        if (generation == draftGeneration.longValue && reset == textReset.longValue && onValueChange(candidate.text)) {
+                            savedValue = candidate
+                            dismissed = null
+                        }
+                    },
+                    singleLine = false, minLines = 1, maxLines = 10,
+                    modifier = Modifier.weight(1f).heightIn(min = if (dense) 24.dp else 27.dp, max = maxHeight)
+                        .clipToBounds().onFocusChanged { focused = it.isFocused; onFocusChanged(it.isFocused) }
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = DroideColors.Text),
+                    cursorBrush = SolidColor(DroideColors.Text),
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxWidth()) {
+                            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = DroideColors.Muted)
+                            inner()
+                        }
+                    },
+                )
+            }
             trailingControl()
         }
         val active = query?.takeIf { focused && it != dismissed }
@@ -84,7 +105,7 @@ internal fun AgentComposerInput(
                 status ?: "No matching skill, plugin or MCP server. Use /skills, /plugins or /mcp." else null,
             onDismiss = { dismissed = active },
             onSelect = { choice ->
-                if (active != null) {
+                if (active != null && generation == draftGeneration.longValue && reset == textReset.longValue) {
                     val (next, caret) = AgentComposerShortcuts.insert(value, active, choice)
                     if (onValueChange(next)) {
                         savedValue = TextFieldValue(next, TextRange(caret))

@@ -106,6 +106,13 @@ class NativeTerminalInputConnectionR61Test {
         tapSoftKey(KeyEvent.KEYCODE_T)
     }
 
+    private fun reclaimAptWithPendingI() {
+        assertTrue(connection.commitText("apt", 1))
+        assertTrue(connection.setComposingRegion(0, 3))
+        assertTrue(connection.setComposingText("apti", 1))
+        assertEquals("i", editable().toString())
+    }
+
     /** Keep an uncommitted buffer while testing BaseInputConnection's non-composing selection. */
     private fun pendingTextWithoutComposition(text: String) {
         assertTrue(connection.setComposingText(text, 1))
@@ -465,6 +472,31 @@ class NativeTerminalInputConnectionR61Test {
     }
 
     @Test
+    fun textProfileKeepsTextualEnterWithoutReplayingRawKeysInTheSameBatch() {
+        for (enter in listOf("\n", "\r", "\r\n")) {
+            assertTrue(connection.beginBatchEdit())
+            typeSoftApt()
+            assertTrue(connection.commitText("apt$enter", 1))
+            assertFalse(connection.endBatchEdit())
+
+            assertCommits(enter)
+            assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T)
+            commits.clear()
+            keys.clear()
+        }
+    }
+
+    @Test
+    fun classicProfilePreservesLiteralPastedEnterOutsideTheRawKeyBatch() {
+        connection.acceptUnmarkedRawReplay = true
+        typeSoftApt()
+        assertTrue(connection.commitText("apt\n", 1))
+
+        assertCommits("apt\n")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T)
+    }
+
+    @Test
     fun textProfilePreservesPastedTextWhenTheRawKeysBelongedToAnEarlierBatch() {
         assertTrue(connection.beginBatchEdit())
         typeSoftApt()
@@ -596,6 +628,97 @@ class NativeTerminalInputConnectionR61Test {
 
         assertCommits("a", "p", "t", " ")
         assertTrue(keys.isEmpty())
+    }
+
+    @Test @Config(sdk = [34, 35])
+    fun wholeRangeReplacementCanEditOnlyTheSuffixOfAReclaimedWord() {
+        reclaimAptWithPendingI()
+        assertTrue(connection.replaceText(0, 4, "aptitude ", 1, null))
+        assertFalse(connection.replaceText(0, 8, "changed ", 1, null))
+
+        assertCommits("apt", "itude ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun localAndRejectedImeEditsDoNotLoseTheReclaimedPrefix() {
+        val edits = listOf<() -> Unit>(
+            { assertTrue(connection.setSelection(1, 1)) },
+            { assertTrue(connection.deleteSurroundingText(0, 0)) },
+            { assertTrue(connection.deleteSurroundingTextInCodePoints(0, 0)) },
+            { assertFalse(connection.setComposingRegion(8, 9)) },
+        )
+        for (edit in edits) {
+            reclaimAptWithPendingI()
+            edit()
+            assertTrue(connection.commitText("apti ", 1))
+            assertCommits("apt", "i ")
+            commits.clear()
+        }
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun backspaceRemovesOnlyTheUnsentSuffixOfAReclaimedWord() {
+        reclaimAptWithPendingI()
+        tapSoftKey(KeyEvent.KEYCODE_DEL)
+        assertEquals("", editable().toString())
+        assertTrue(connection.commitText("apt ", 1))
+
+        assertCommits("apt", " ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun reclaimedDraftFinalizationRecognizesItsFullWordAfterSoftSpaceOrEnter() {
+        for ((key, separator) in listOf(KeyEvent.KEYCODE_SPACE to " ", KeyEvent.KEYCODE_ENTER to "\n",
+            KeyEvent.KEYCODE_NUMPAD_ENTER to "\r\n")) {
+            assertTrue(connection.beginBatchEdit())
+            reclaimAptWithPendingI()
+            tapSoftKey(key)
+            assertTrue(connection.commitText("apti$separator", 1))
+            assertFalse(connection.endBatchEdit())
+
+            assertCommits("apt", "i")
+            assertPairs(key)
+            commits.clear()
+            keys.clear()
+        }
+    }
+
+    @Test
+    fun lateTextAfterAnEditorActionDoesNotSubmitTheCommandAgain() {
+        assertTrue(connection.beginBatchEdit())
+        assertTrue(connection.setComposingText("pwd", 1))
+        assertTrue(connection.performEditorAction(EditorInfo.IME_ACTION_DONE))
+        assertTrue(connection.commitText("pwd\n", 1))
+        assertFalse(connection.endBatchEdit())
+        assertCommits("pwd")
+        assertPairs(KeyEvent.KEYCODE_ENTER)
+
+        tapSoftKey(KeyEvent.KEYCODE_ENTER)
+        assertPairs(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ENTER)
+    }
+
+    @Test
+    fun pasteKeyLetsThePasteHandlerRetireAnImeOwnedDraft() {
+        reclaimAptWithPendingI()
+        tapSoftKey(KeyEvent.KEYCODE_PASTE)
+        assertPairs(KeyEvent.KEYCODE_PASTE)
+        assertCommits("apt")
+        assertTrue(connection.prepareForExternalInput())
+        assertCommits("apt", "i")
+        assertFalse(connection.commitText("apti", 1))
+    }
+
+    @Test
+    fun pasteRetiresAReclaimedRegionEvenWithoutAnUnsentSuffix() {
+        assertTrue(connection.commitText("apt", 1))
+        assertTrue(connection.setComposingRegion(0, 3))
+        assertEquals("", editable().toString())
+        assertTrue(connection.prepareForExternalInput())
+        assertFalse(connection.commitText("apt ", 1))
+        assertCommits("apt")
     }
 
     @Test

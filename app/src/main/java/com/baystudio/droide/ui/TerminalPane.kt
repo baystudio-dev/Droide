@@ -1,5 +1,6 @@
 package com.baystudio.droide.ui
 
+import android.icu.text.BreakIterator
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 
@@ -41,8 +42,30 @@ import com.baystudio.droide.core.TerminalSession
 import com.baystudio.droide.core.TerminalCommandHistory
 import com.baystudio.droide.core.TerminalCommandDraft
 import kotlinx.coroutines.launch
+import java.util.WeakHashMap
 
  
+/** A live pipe session owns its input across tab and layout switches. The visible
+ * field still uses Android saved state, including its selection, across recreation. */
+internal class PipeTerminalDrafts {
+    private val fields = WeakHashMap<ITerminalSession, MutableState<TextFieldValue>>()
+
+    @Composable
+    fun field(session: ITerminalSession): MutableState<TextFieldValue> {
+        val field = rememberSaveable(session, stateSaver = TextFieldValue.Saver) {
+            fields[session] ?: mutableStateOf(TextFieldValue())
+        }
+        DisposableEffect(session, field) {
+            fields[session] = field
+            onDispose {
+                val value = field.value
+                if (value.composition != null) field.value = value.copy(composition = null)
+            }
+        }
+        return field
+    }
+}
+
 @Composable
 internal fun TerminalPane(
     session: ITerminalSession,
@@ -54,6 +77,7 @@ internal fun TerminalPane(
     accessoryKeysExpanded: Boolean,
     typingFocusMode: Boolean = false,
     codingKeyboardMode: CodingKeyboardMode = CodingKeyboardMode.DEFAULT,
+    pipeDrafts: PipeTerminalDrafts = remember { PipeTerminalDrafts() },
     onAccessoryKeysExpandedChange: (Boolean) -> Unit,
 ) {
     // A native view's IME client/focus callbacks capture its session-specific owners.
@@ -62,7 +86,7 @@ internal fun TerminalPane(
         when (session) {
             is NativePtySessionHandle -> NativePtyTerminalPane(session, profile, onOpenLinux, theme, accessoryKeysComfortable, accessoryInputFocus, accessoryKeysExpanded, typingFocusMode, codingKeyboardMode, onAccessoryKeysExpandedChange)
             is DevicePtySessionHandle -> DevicePtyTerminalPane(session, profile, onOpenLinux, theme, accessoryKeysComfortable, accessoryInputFocus, accessoryKeysExpanded, typingFocusMode, codingKeyboardMode, onAccessoryKeysExpandedChange)
-            else -> PipeTerminalPane(session, profile, onOpenLinux, accessoryKeysComfortable, accessoryInputFocus, accessoryKeysExpanded, typingFocusMode, codingKeyboardMode, onAccessoryKeysExpandedChange)
+            else -> PipeTerminalPane(session, pipeDrafts, profile, onOpenLinux, accessoryKeysComfortable, accessoryInputFocus, accessoryKeysExpanded, typingFocusMode, codingKeyboardMode, onAccessoryKeysExpandedChange)
         }
     }
 }
@@ -90,7 +114,9 @@ private fun NativePtyTerminalPane(
     val displayedPty by session.displayedPtySession.collectAsState()
     // Reading this flow triggers rebinding; the live getter avoids a stale composition target.
     displayedPty
-    val accessoryModifiers = remember(session) { AccessoryModifierController() }
+    val accessoryModifiers = remember(session) {
+        AccessoryModifierController { viewRef?.prepareAccessoryModifierChange() ?: true }
+    }
     val accessoryFocusOwner = remember(session) { accessoryInputFocus.owner(AccessoryInputTarget.TERMINAL_NATIVE) }
     DisposableEffect(session) {
         session.setScreenUpdateListener {
@@ -131,13 +157,7 @@ private fun NativePtyTerminalPane(
         onInsertText = { text ->
             val view = viewRef
             if (view != null) {
-                text.codePoints().forEach { codePoint ->
-                    view.inputCodePoint(
-                        codePoint,
-                        accessoryModifiers.isActive(AccessoryModifier.CTRL),
-                        accessoryModifiers.isActive(AccessoryModifier.ALT),
-                    )
-                }
+                text.codePoints().forEach { codePoint -> view.inputCodePoint(codePoint) }
                 view.requestFocus()
             } else {
                 session.writeRaw(text)
@@ -145,7 +165,7 @@ private fun NativePtyTerminalPane(
         },
         onKeyCode = { keyCode, forcedMetaState ->
             viewRef?.let { view ->
-                dispatchAccessoryKey(view, keyCode, accessoryModifiers.androidMetaState(forcedMetaState))
+                dispatchAccessoryKey(view, keyCode, forcedMetaState)
                 view.requestFocus()
             }
         },
@@ -165,6 +185,7 @@ private fun NativePtyTerminalPane(
                 view.imeOwner.onPendingTextChanged = { if (viewRef === view) pendingText.value = it }
                 view.viewportChanged = { owner, size -> geometrySession?.reportViewport(owner, size) }
                 view.copySelection = session::copySelection
+                view.pasteClipboard = session::pasteFromClipboard
                 val viewClient = DroideTerminalViewClient(
                     context, { view.terminalView.takeIf { viewRef === view } }, NativeTerminalTextSize.DEFAULT_SP, accessoryModifiers,
                     inputViewProvider = { view.takeIf { viewRef === view } },
@@ -233,7 +254,9 @@ private fun DevicePtyTerminalPane(
     val status by session.status.collectAsState()
     var viewRef by remember(session) { mutableStateOf<DeviceTerminalView?>(null) }
     val pendingText = remember(session) { mutableStateOf<(() -> Boolean)?>(null) }
-    val accessoryModifiers = remember(session) { AccessoryModifierController() }
+    val accessoryModifiers = remember(session) {
+        AccessoryModifierController { viewRef?.prepareAccessoryModifierChange() ?: true }
+    }
     val accessoryFocusOwner = remember(session) { accessoryInputFocus.owner(AccessoryInputTarget.TERMINAL_DEVICE) }
     DisposableEffect(session) {
         onDispose {
@@ -316,6 +339,7 @@ private fun BoxScope.PendingKeyboardTextAction(pendingText: State<(() -> Boolean
 @Composable
 private fun PipeTerminalPane(
     session: ITerminalSession,
+    pipeDrafts: PipeTerminalDrafts,
     profile: TerminalManager.Profile,
     onOpenLinux: (() -> Unit)?,
     accessoryKeysComfortable: Boolean,
@@ -326,9 +350,9 @@ private fun PipeTerminalPane(
     onAccessoryKeysExpandedChange: (Boolean) -> Unit,
 ) {
     val output by session.output.collectAsState()
-    var cmd by rememberSaveable(session, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    var cmd by pipeDrafts.field(session)
+    val characters = remember { BreakIterator.getCharacterInstance() }
     val commandHistory = remember(session) { (session as? TerminalSession)?.commandHistory ?: TerminalCommandHistory() }
-    var inputFocused by remember(session) { mutableStateOf(false) }
     val accessoryModifiers = remember(session) { AccessoryModifierController() }
     val accessoryFocusOwner = remember(session) { accessoryInputFocus.owner(AccessoryInputTarget.TERMINAL_FALLBACK) }
     val scrollState = key(session) { rememberScrollState() }
@@ -378,10 +402,6 @@ private fun PipeTerminalPane(
             scrollToLatest()
         }
     }
-    LaunchedEffect(inputFocused) {
-        accessoryInputFocus.onFocusChanged(accessoryFocusOwner, inputFocused)
-        if (!inputFocused) accessoryModifiers.clear()
-    }
     DisposableEffect(session) {
         onDispose {
             commandHistory.endBrowsing()
@@ -430,18 +450,29 @@ private fun PipeTerminalPane(
                 TerminalCommandDraft(cmd.text, cmd.selection.start, cmd.selection.end)))
             KeyEvent.KEYCODE_DPAD_DOWN -> recall(commandHistory.next())
             KeyEvent.KEYCODE_TAB -> insertText("\t")
-            KeyEvent.KEYCODE_DPAD_LEFT -> cmd = cmd.copy(selection = TextRange((cmd.selection.min - 1).coerceAtLeast(0)))
-            KeyEvent.KEYCODE_DPAD_RIGHT -> cmd = cmd.copy(selection = TextRange((cmd.selection.max + 1).coerceAtMost(cmd.text.length)))
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val left = keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                val edge = if (left) cmd.selection.min else cmd.selection.max
+                characters.setText(cmd.text)
+                val next = when {
+                    !cmd.selection.collapsed && characters.isBoundary(edge) -> edge
+                    left -> characters.preceding(edge).coerceAtLeast(0)
+                    else -> characters.following(edge).takeUnless { it == BreakIterator.DONE } ?: cmd.text.length
+                }
+                cmd = cmd.copy(selection = TextRange(next))
+            }
             KeyEvent.KEYCODE_MOVE_HOME -> cmd = cmd.copy(selection = TextRange(0))
             KeyEvent.KEYCODE_MOVE_END -> cmd = cmd.copy(selection = TextRange(cmd.text.length))
             KeyEvent.KEYCODE_DEL -> {
                 commandHistory.endBrowsing()
-                val start = cmd.selection.min
-                val end = cmd.selection.max
-                when {
-                    start != end -> cmd = TextFieldValue(cmd.text.removeRange(start, end), TextRange(start))
-                    start > 0 -> cmd = TextFieldValue(cmd.text.removeRange(start - 1, start), TextRange(start - 1))
-                }
+                characters.setText(cmd.text)
+                val left = cmd.selection.min
+                val right = cmd.selection.max
+                val start = if (cmd.selection.collapsed || !characters.isBoundary(left)) {
+                    characters.preceding(left).coerceAtLeast(0)
+                } else left
+                val end = if (characters.isBoundary(right)) right else characters.following(right)
+                if (start < end) cmd = TextFieldValue(cmd.text.removeRange(start, end), TextRange(start))
             }
             KeyEvent.KEYCODE_PAGE_UP -> scope.launch { scrollState.animateScrollTo((scrollState.value - 240).coerceAtLeast(0)) }
             KeyEvent.KEYCODE_PAGE_DOWN -> scope.launch { scrollState.animateScrollTo((scrollState.value + 240).coerceAtMost(scrollState.maxValue)) }
@@ -485,7 +516,10 @@ private fun PipeTerminalPane(
                         if (it.text != cmd.text) commandHistory.endBrowsing()
                         cmd = it
                     },
-                    modifier = Modifier.weight(1f).onFocusChanged { inputFocused = it.isFocused },
+                    modifier = Modifier.weight(1f).onFocusChanged {
+                        accessoryInputFocus.onFocusChanged(accessoryFocusOwner, it.isFocused)
+                        if (!it.isFocused) accessoryModifiers.clear()
+                    },
                     placeholder = { Text("command") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(

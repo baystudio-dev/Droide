@@ -21,6 +21,7 @@ internal class DroideTerminalViewClient(
     private val onGeometryChanged: () -> Unit = {},
 ) : TerminalViewClient {
     private var textSizeSp = initialTextSizeSp
+    private val keyboardActivation = TerminalKeyboardActivation()
     // Confirmed single taps can arrive after a view has been replaced. A mutable
     // Compose reference must never redirect an old gesture to the new terminal.
     private val originatingView = requireNotNull(viewProvider()) { "Terminal view must exist before its client" }
@@ -41,7 +42,7 @@ internal class DroideTerminalViewClient(
 
     override fun onSingleTapUp(e: MotionEvent) {
         val terminal = currentView()?.takeIf {
-            it.isAttachedToWindow && it.isShown && it.windowVisibility == View.VISIBLE && it.hasWindowFocus()
+            it.isAttachedToWindow && it.isShown && it.windowVisibility == View.VISIBLE
         } ?: return
         if (e.x >= 0 && e.y >= 0 && e.x < terminal.width && e.y < terminal.height) {
             val emulator = terminal.mEmulator
@@ -57,7 +58,8 @@ internal class DroideTerminalViewClient(
                 } finally { oneRowBelow.recycle() }
                 if (insideRow) {
                     TerminalLinks.atCell(emulator, cell[0], cell[1])?.let { url ->
-                        TerminalLinkOpener.open(context, url)
+                        keyboardActivation.cancel()
+                        if (terminal.hasWindowFocus()) TerminalLinkOpener.open(context, url)
                         return
                     }
                 }
@@ -65,12 +67,15 @@ internal class DroideTerminalViewClient(
         }
         inputViewProvider()?.let { view ->
             val session = terminal.currentSession
-            view.requestTerminalKeyboard(e) {
+            keyboardActivation.activate(view, e) {
                 currentView() === terminal && inputViewProvider() === view && terminal.currentSession === session
             }
         }
     }
 
+    fun cancelKeyboardActivation() = keyboardActivation.cancel()
+
+    override fun shouldRequestFocusOnSingleTap(): Boolean = false
     override fun shouldBackButtonBeMappedToEscape(): Boolean = false
     // DroideNativeTerminalView applies the user's valid IME profile after connection creation.
     override fun shouldEnforceCharBasedInput(): Boolean = false
@@ -86,11 +91,13 @@ internal class DroideTerminalViewClient(
         if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) onCommandInput()
         return false
     }
-    override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean {
-        accessoryModifiers?.consumeArmed()
-        return false
+    override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean = false
+    override fun onKeySequenceSent() { accessoryModifiers?.consumeArmed() }
+    override fun onLongPress(event: MotionEvent): Boolean {
+        val terminal = currentView() ?: return true
+        val container = terminal.parent as? DroideNativeTerminalView ?: return false
+        return !terminal.isSelectingText && !container.prepareForTextSelection()
     }
-    override fun onLongPress(event: MotionEvent): Boolean = false
     override fun readControlKey(): Boolean = accessoryModifiers?.isActive(AccessoryModifier.CTRL) == true
     override fun readAltKey(): Boolean = accessoryModifiers?.isActive(AccessoryModifier.ALT) == true
     override fun readShiftKey(): Boolean = accessoryModifiers?.isActive(AccessoryModifier.SHIFT) == true

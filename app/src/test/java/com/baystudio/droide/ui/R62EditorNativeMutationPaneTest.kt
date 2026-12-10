@@ -18,12 +18,23 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.junit.runners.model.FrameworkMethod
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.internal.bytecode.InstrumentationConfiguration
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Actual EditorPane/Sora/authority wiring. Authored; requires restored Android test dependencies. */
-@RunWith(RobolectricTestRunner::class)
+/** JVM native libraries belong to a class loader. Share only the Android-free JNI
+ * entry points so every SDK sandbox performs the real filesystem operation. */
+class EditorFilePublicationTestRunner(test: Class<*>) : RobolectricTestRunner(test) {
+    override fun createClassLoaderConfig(method: FrameworkMethod): InstrumentationConfiguration =
+        InstrumentationConfiguration.Builder(super.createClassLoaderConfig(method))
+            .doNotAcquireClass(NativeFilePublication::class.java.name)
+            .build()
+}
+
+/** Actual EditorPane/Sora/authority wiring. */
+@RunWith(EditorFilePublicationTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class R62EditorNativeMutationPaneTest {
@@ -78,6 +89,133 @@ class R62EditorNativeMutationPaneTest {
         authority.replaceText("a.txt", expected, text, "Agent edit")
     }
     @After fun cleanUp() { scope.cancel(); terminal?.dispose(false) }
+
+    @Test @Config(sdk = [29, 35])
+    fun repeatedImeRegionBalancesOnlyItsOwnBatchAndLeavesFileUsable() {
+        mount()
+        compose.runOnIdle {
+            editor.setSelectionOffsets(3)
+            val input = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+            assertTrue(input.commitText("!", 1))
+            assertTrue(input.beginBatchEdit())
+            assertTrue(input.setComposingRegion(0, 3))
+            assertTrue(input.setComposingRegion(3, 0))
+            assertTrue(input.finishComposingText())
+            assertTrue(input.finishComposingText())
+            assertTrue(editor.text.isInBatchEdit)
+            input.endBatchEdit()
+            assertFalse(editor.text.isInBatchEdit)
+            val saves = EditorSaveCoordinator(state, FileRepository(sourceFile.parentFile!!), bridge)
+            val report = runBlocking { saves.saveDocument(document) }
+            report.continuationFailure()?.let { (path, cause) -> throw AssertionError("Save failed for $path", cause) }
+            assertEquals(listOf("a.txt"), report.savedPaths)
+            assertEquals("abc!", sourceFile.readText())
+            assertTrue(replace(snapshot().version, "agent") is WorkspaceDocumentMutationResult.Applied)
+            assertEquals("agent", document.content)
+        }
+    }
+
+    @Test @Config(sdk = [29, 35])
+    fun imeDeletesWholeCodePointsOutsideTheSelectionAndComposition() {
+        mount()
+        compose.runOnIdle {
+            editor.setSelectionOffsets(0, 3)
+            val input = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+            assertTrue(input.commitText("A🙂文x🚀B", 1))
+            editor.setSelectionOffsets(4, 5)
+            assertTrue(input.setComposingRegion(3, 5))
+            assertTrue(input.deleteSurroundingTextInCodePoints(1, 1))
+            assertEquals("A文xB", document.content)
+            assertEquals("x", input.getSelectedText(0).toString())
+            assertTrue(editor.hasComposingText())
+            assertTrue(input.commitText("語", 1))
+            assertEquals("A語B", document.content)
+            assertFalse(editor.text.isInBatchEdit)
+            assertFalse(input.deleteSurroundingTextInCodePoints(-1, 0))
+
+            editor.setSelectionOffsets(0, editor.text.length)
+            assertTrue(input.commitText("e\u0301", 1))
+            assertTrue(input.deleteSurroundingTextInCodePoints(1, 0))
+            assertEquals("e", editor.text.toString())
+            editor.setSelectionOffsets(0, editor.text.length)
+            assertTrue(input.commitText("a\uDE42b", 1))
+            editor.setSelectionOffsets(2)
+            assertTrue(input.deleteSurroundingTextInCodePoints(1, 1))
+            assertEquals("a\uDE42b", editor.text.toString())
+        }
+    }
+
+    @Test @Config(sdk = [29, 35])
+    fun imeCommitPositionsAreRelativeToTheReplacement() {
+        mount()
+        compose.runOnIdle {
+            val input = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+            editor.setSelectionOffsets(1, 2)
+            assertTrue(input.commitText("語", 0))
+            assertEquals(1, editor.cursor.left)
+            assertTrue(input.commitText("X", 1))
+            assertEquals("aX語c", document.content)
+            assertTrue(input.setComposingRegion(1, 3))
+            assertTrue(input.setSelection(4, 4))
+            assertTrue(input.commitText("文", 2))
+            assertEquals("a文c", document.content)
+            assertEquals(3, editor.cursor.left)
+            assertTrue(input.commitText("\n", 0))
+            assertTrue(input.commitText("!", 1))
+            assertEquals("a文c!\n", document.content)
+            assertTrue(input.commitText("z", Int.MIN_VALUE))
+            assertEquals(0, editor.cursor.left)
+            assertTrue(input.setComposingText("ni", 0))
+            assertEquals(0, editor.cursor.left)
+            assertTrue(input.setComposingText("日本", 1))
+            assertEquals(2, editor.cursor.left)
+            assertTrue(input.setComposingText("", 0))
+            assertEquals(0, editor.cursor.left)
+            assertFalse(editor.hasComposingText())
+        }
+    }
+
+    @Test @Config(sdk = [34, 35])
+    fun attributedRegionAndReplacementUseTheSameCaretAndBatchRules() {
+        mount()
+        compose.runOnIdle {
+            val input = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+            input.beginBatchEdit()
+            assertTrue(input.setComposingRegion(0, 1, null))
+            assertTrue(input.setComposingRegion(1, 3, null))
+            assertTrue(input.replaceText(0, 1, "文", 0, null))
+            assertTrue(editor.text.isInBatchEdit)
+            input.endBatchEdit()
+            assertFalse(editor.text.isInBatchEdit)
+            assertEquals(0, editor.cursor.left)
+            assertTrue(input.commitText("語", 0, null))
+            assertEquals("語文bc", document.content)
+            assertEquals(0, editor.cursor.left)
+            assertTrue(input.replaceText(Int.MAX_VALUE, 1, "X", 1, null))
+            assertEquals("語X", document.content)
+            assertFalse(input.replaceText(-1, 1, "late", 1, null))
+            assertTrue(input.replaceText(1, 2, "\n", 1, null))
+            assertTrue(input.commitText("!", 1))
+            assertEquals("語\n!", document.content)
+        }
+    }
+
+    @Test @Config(sdk = [29, 35])
+    @Suppress("DEPRECATION")
+    fun classicMultipleCharacterKeyReplacesTheSelectionOnce() {
+        mount()
+        compose.runOnIdle {
+            editor.applyKeyboardMode(CodingKeyboardMode.CLASSIC)
+            editor.requestFocus()
+            assertNotNull(editor.onCreateInputConnection(EditorInfo()))
+            editor.setSelectionOffsets(0, 3)
+            val key = KeyEvent(123L, "東京🙂", android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, KeyEvent.FLAG_SOFT_KEYBOARD)
+            assertTrue(editor.rootView.dispatchKeyEvent(key))
+            assertEquals("東京🙂", document.content)
+            editor.undo()
+            assertEquals("abc", document.content)
+        }
+    }
 
     @Test fun appliedReturnsWithNativeModelAndImmediateCaptureSynchronized() {
         mount()

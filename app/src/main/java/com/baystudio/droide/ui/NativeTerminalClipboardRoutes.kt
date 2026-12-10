@@ -3,10 +3,25 @@ package com.baystudio.droide.ui
 import android.graphics.Rect
 import android.view.ActionMode
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+
+/** Android's dedicated Paste key is distinct from Ctrl+V, which belongs to the terminal program. */
+internal inline fun View.handleTerminalPasteKey(event: KeyEvent, paste: () -> Unit): Boolean {
+    if (event.keyCode != KeyEvent.KEYCODE_PASTE || !event.hasNoModifiers() ||
+        !isEnabled || !isAttachedToWindow || !isShown || !hasFocus() || !hasWindowFocus()) return false
+    return when (event.action) {
+        KeyEvent.ACTION_DOWN -> {
+            if (event.repeatCount == 0) paste()
+            true
+        }
+        KeyEvent.ACTION_UP -> true
+        else -> false
+    }
+}
 
 /** Keeps native selection geometry and adds explicit actions for the complete link target. */
 internal class NativeTerminalSelectionCallback(

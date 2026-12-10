@@ -42,7 +42,7 @@ class AgentFontReadabilityTest {
         compose.setContent { CompositionLocalProvider(LocalDensity provides Density(1f, scale)) { DroideTheme {
             Column(Modifier.fillMaxWidth()) {
                 AgentComposerInput("Draft", "font", emptyList(), { emptyList() }, { true }, {}, {},
-                    "Ask Droide", 120.dp, false, {})
+                    "Ask Droide", 120.dp, false, remember { mutableLongStateOf(0L) }, remember { mutableLongStateOf(0L) }) {}
                 AgentUserMessage("User message", emptyList(), File("."))
                 AgentPublicTextContent("Native answer", AgentTextPresentation.ANSWER, "answer", emptyList())
                 AgentPublicTextContent("CLI answer", AgentTextPresentation.RESPONSE, "cli", emptyList())
@@ -64,7 +64,7 @@ class AgentFontReadabilityTest {
         var presented by mutableStateOf(true)
         compose.setContent { CompositionLocalProvider(LocalWorkspacePresented provides presented) { DroideTheme {
             AgentComposerInput("", "placeholder", emptyList(), { emptyList() }, { true }, {}, {},
-                "Ask Droide", 120.dp, false, {})
+                "Ask Droide", 120.dp, false, remember { mutableLongStateOf(0L) }, remember { mutableLongStateOf(0L) }) {}
         } } }
         assertEquals(16.sp, layout(compose.onNodeWithText("Ask Droide", useUnmergedTree = true)).layoutInput.style.fontSize)
         compose.onNode(hasSetTextAction()).performClick().assertIsFocused()

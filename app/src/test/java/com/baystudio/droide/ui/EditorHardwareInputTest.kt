@@ -65,6 +65,14 @@ class EditorHardwareInputTest {
     }
 
     private fun type(editor: DroideCodeEditor, key: Int) {
+        // Sora lays out setText() on a worker. Advancing the simulated UI clock
+        // alone cannot make the native view editable on a busy test host.
+        val deadline = System.nanoTime() + Duration.ofSeconds(3).toNanos()
+        while (!editor.isEditable && System.nanoTime() < deadline) {
+            Thread.sleep(5)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        }
+        assertTrue("Layout must be ready for a hardware key", editor.isEditable)
         assertTrue(editor.hasFocus())
         val now = SystemClock.uptimeMillis()
         val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0, 0, 27, 0, 0, InputDevice.SOURCE_KEYBOARD)

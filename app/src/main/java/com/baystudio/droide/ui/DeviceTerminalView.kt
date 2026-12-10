@@ -78,6 +78,7 @@ class DeviceTerminalView @JvmOverloads constructor(
     private var terminalBackgroundColor = Color.BLACK
     internal var accessoryModifiers: AccessoryModifierController? = null
     private val codingKeyboard = CodingKeyboardController(terminal = true)
+    private val keyboardActivation = TerminalKeyboardActivation()
     internal val imeOwner = TerminalImeOwner()
     private val mousePress = TerminalMousePress()
     private var lastMouseColumn = 1
@@ -202,6 +203,7 @@ class DeviceTerminalView @JvmOverloads constructor(
             return
         }
         screenGeneration++
+        keyboardActivation.cancel()
         invalidateInput()
         actionMode?.finish()
         actionMode = null
@@ -227,6 +229,7 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         screenGeneration++
+        keyboardActivation.cancel()
         invalidateInput()
         screenUpdates.detach()
         removeCallbacks(cursorBlink)
@@ -238,7 +241,10 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) invalidateInput()
+        if (visibility != VISIBLE) {
+            keyboardActivation.cancel()
+            invalidateInput()
+        }
         removeCallbacks(cursorBlink)
         if (isAttachedToWindow && visibility == VISIBLE) post(cursorBlink)
     }
@@ -256,7 +262,11 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (isShown) restartActiveInput() else invalidateInput()
+        if (isShown) restartActiveInput()
+        else {
+            keyboardActivation.cancel()
+            invalidateInput()
+        }
     }
 
     private fun restartActiveInput() {
@@ -267,6 +277,7 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     fun release() {
         screenGeneration++
+        keyboardActivation.cancel()
         invalidateInput()
         screenUpdates.detach()
         removeCallbacks(cursorBlink)
@@ -375,6 +386,9 @@ class DeviceTerminalView @JvmOverloads constructor(
         return connection
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        handleTerminalPasteKey(event, ::pasteFromClipboard) || super.dispatchKeyEvent(event)
+
     @Suppress("DEPRECATION")
     override fun onKeyMultiple(keyCode: Int, repeatCount: Int, event: KeyEvent): Boolean {
         codingKeyboard.handlePendingTerminalKey(event)?.let { return it }
@@ -401,15 +415,18 @@ class DeviceTerminalView @JvmOverloads constructor(
         if (shift) modifiers = modifiers or KeyHandler.KEYMOD_SHIFT
         if (event.isNumLockOn) modifiers = modifiers or KeyHandler.KEYMOD_NUM_LOCK
 
-        if (pendingAccent != 0 && keyCode == KeyEvent.KEYCODE_DEL && (modifiers and KeyHandler.KEYMOD_NUM_LOCK.inv()) == 0) {
-            pendingAccent = 0
-            return true
-        }
-        terminal.keySequence(keyCode, modifiers)?.let {
-            pendingAccent = 0
-            writeText(it)
-            accessory?.consumeArmed()
-            return true
+        // Leave Function-modified arrows to Android's hardware key map fallback.
+        if (!event.isFunctionPressed) {
+            if (pendingAccent != 0 && keyCode == KeyEvent.KEYCODE_DEL && (modifiers and KeyHandler.KEYMOD_NUM_LOCK.inv()) == 0) {
+                pendingAccent = 0
+                return true
+            }
+            terminal.keySequence(keyCode, modifiers)?.let {
+                pendingAccent = 0
+                writeText(it)
+                accessory?.consumeArmed()
+                return true
+            }
         }
 
         var effectiveMetaState = event.metaState and KeyEvent.META_CTRL_MASK.inv()
@@ -543,27 +560,27 @@ class DeviceTerminalView @JvmOverloads constructor(
         if (accessory != null && (accessory.hasCtrlOrAlt() || accessory.isActive(AccessoryModifier.SHIFT))) {
             text.codePoints().forEach { codePoint ->
                 writeCodePoint(
-                    codePoint,
+                    if (accessory.isActive(AccessoryModifier.SHIFT)) Character.toUpperCase(codePoint) else codePoint,
                     accessory.isActive(AccessoryModifier.CTRL),
                     accessory.isActive(AccessoryModifier.ALT),
                 )
+                accessory.consumeArmed()
             }
-            accessory.consumeArmed()
         } else {
             writeText(text)
         }
     }
 
+    internal fun prepareAccessoryModifierChange(): Boolean = codingKeyboard.prepareTerminalExternalInput()
+
     internal fun sendAccessoryText(text: String) {
-        if (text.isEmpty() || !codingKeyboard.finishPendingTerminalText()) return
+        if (text.isEmpty() || !codingKeyboard.prepareTerminalExternalInput()) return
         writeImeText(text)
         requestFocus()
     }
 
     internal fun sendAccessoryKey(keyCode: Int, forcedMetaState: Int = 0) {
-        val accessory = accessoryModifiers
-        dispatchAccessoryKey(this, keyCode, accessory?.androidMetaState(forcedMetaState) ?: forcedMetaState)
-        accessory?.consumeArmed()
+        dispatchAccessoryKey(this, keyCode, forcedMetaState)
         requestFocus()
     }
 
@@ -605,23 +622,24 @@ class DeviceTerminalView @JvmOverloads constructor(
 
     private fun requestTerminalFocus(pointer: MotionEvent? = null) {
         val generation = screenGeneration
-        requestTerminalKeyboard(pointer) { generation == screenGeneration && canActivateTerminal() }
+        keyboardActivation.activate(this, pointer) { generation == screenGeneration && canActivateTerminal() }
     }
 
     private fun pasteFromClipboard() {
         val target = model ?: return
         val generation = screenGeneration
+        fun current() = generation == screenGeneration && target === model && canActivateTerminal() && hasWindowFocus()
+        if (!current()) return
         runUiCatching(onError = { Toast.makeText(context, "Paste failed: ${it.message ?: "clipboard unavailable"}", Toast.LENGTH_SHORT).show() }) {
             val manager = clipboard ?: error("Clipboard unavailable")
             val clip = manager.primaryClip ?: return@runUiCatching
             if (clip.itemCount == 0) return@runUiCatching
             val text = clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
             if (text.isNotEmpty()) {
-                if (generation != screenGeneration || target !== model || !isAttachedToWindow || !isShown) {
+                if (!current() || !codingKeyboard.prepareTerminalExternalInput() || !current()) {
                     Toast.makeText(context, "Terminal changed; the whole paste was rejected", Toast.LENGTH_LONG).show()
-                } else {
-                    codingKeyboard.forgetTerminalReplay()
-                    if (target.paste(text)) followLiveCursorForInput()
+                } else if (target.paste(text)) {
+                    followLiveCursorForInput()
                 }
             }
         }

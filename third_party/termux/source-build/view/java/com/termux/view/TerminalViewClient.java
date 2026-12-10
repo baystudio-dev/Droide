@@ -1,3 +1,4 @@
+// Modified by Droide with single-tap focus and sent-key callbacks.
 package com.termux.view;
 
 import android.view.KeyEvent;
@@ -28,6 +29,9 @@ public interface TerminalViewClient {
      */
     void onSingleTapUp(MotionEvent e);
 
+    /** Let a container that owns terminal input keep its focus during normal taps. */
+    default boolean shouldRequestFocusOnSingleTap() { return true; }
+
     boolean shouldBackButtonBeMappedToEscape();
 
     boolean shouldEnforceCharBasedInput();
@@ -45,6 +49,9 @@ public interface TerminalViewClient {
     boolean onKeyDown(int keyCode, KeyEvent e, TerminalSession session);
 
     boolean onKeyUp(int keyCode, KeyEvent e);
+
+    /** A special key or a raw character event has written bytes to the terminal. */
+    default void onKeySequenceSent() {}
 
     boolean onLongPress(MotionEvent event);
 

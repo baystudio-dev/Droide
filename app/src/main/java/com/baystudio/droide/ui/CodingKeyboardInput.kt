@@ -2,12 +2,14 @@ package com.baystudio.droide.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.IBinder
 import android.provider.Settings
 import android.text.InputType
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -59,11 +61,8 @@ internal class CodingKeyboardController(private val terminal: Boolean = false) {
         (connection as? NativeTerminalInputConnection)?.forgetSentWord()
     }
 
-    fun finishPendingTerminalText(): Boolean {
-        val input = connection as? NativeTerminalInputConnection ?: return true
-        input.forgetSentWord()
-        return input.editable.isNullOrEmpty() || input.finishComposingText()
-    }
+    fun prepareTerminalExternalInput(): Boolean =
+        (connection as? NativeTerminalInputConnection)?.prepareForExternalInput() ?: true
 
     fun applyMode(view: View, selected: CodingKeyboardMode) {
         if (mode == selected) return
@@ -108,22 +107,83 @@ internal fun View.mouseUsesPhysicalKeyboardOnly(event: MotionEvent): Boolean {
     }
 }
 
-/** Focus first so the IME, when requested, is connected to this terminal. */
-internal fun View.requestTerminalKeyboard(pointer: MotionEvent? = null, isCurrent: () -> Boolean) {
-    val token = windowToken ?: return
-    fun presented() = isEnabled && isShown && isFocusable && windowVisibility == View.VISIBLE &&
-        windowToken === token && isCurrent()
-    if (!presented() || !requestFocus()) return
-    if (pointer != null && mouseUsesPhysicalKeyboardOnly(pointer)) return
-    val manager = context.getSystemService(InputMethodManager::class.java) ?: return
-    fun canShow() = isFocused && hasWindowFocus() && presented() && onCheckIsTextEditor()
-    post {
-        if (canShow() && manager.showSoftInput(this, 0)) return@post
-        // Focus and the served input connection can settle after the next traversal.
-        postOnAnimation {
-            if (canShow() && !manager.showSoftInput(this, 0) && manager.isActive(this)) {
-                ViewCompat.getWindowInsetsController(this)?.show(WindowInsetsCompat.Type.ime())
-            }
+/** An explicit tap may arrive while the window is regaining focus. Keep it bounded to that input owner. */
+internal class TerminalKeyboardActivation : ViewTreeObserver.OnWindowFocusChangeListener,
+    ViewTreeObserver.OnGlobalFocusChangeListener, View.OnAttachStateChangeListener {
+    private data class Request(
+        val view: View,
+        val window: IBinder,
+        val observer: ViewTreeObserver,
+        val isCurrent: () -> Boolean,
+    ) {
+        fun isPresented() = view.isAttachedToWindow && view.isEnabled && view.isShown &&
+            view.isFocusable && view.windowVisibility == View.VISIBLE && view.windowToken === window && isCurrent()
+    }
+
+    private var request: Request? = null
+    private val show = Runnable { showKeyboard(retry = false) }
+    private val retry = Runnable { showKeyboard(retry = true) }
+    private val expire = Runnable { cancel() }
+
+    fun activate(view: View, pointer: MotionEvent? = null, isCurrent: () -> Boolean) {
+        cancel()
+        val window = view.windowToken ?: return
+        val pending = Request(view, window, view.viewTreeObserver, isCurrent)
+        if (!pending.isPresented() || !view.requestFocus()) return
+        if (pointer != null && view.mouseUsesPhysicalKeyboardOnly(pointer)) return
+        if (!view.onCheckIsTextEditor() || !pending.observer.isAlive) return
+        request = pending
+        pending.observer.addOnWindowFocusChangeListener(this)
+        pending.observer.addOnGlobalFocusChangeListener(this)
+        view.addOnAttachStateChangeListener(this)
+        view.post(show)
+        view.postDelayed(expire, 500L)
+    }
+
+    private fun showKeyboard(retry: Boolean) {
+        val pending = request ?: return
+        val view = pending.view
+        if (!pending.isPresented() || !view.isFocused || !view.onCheckIsTextEditor()) {
+            cancel()
+            return
+        }
+        if (!view.hasWindowFocus()) return
+        val manager = view.context.getSystemService(InputMethodManager::class.java)
+        if (manager == null || manager.showSoftInput(view, 0)) {
+            cancel()
+        } else if (retry) {
+            if (manager.isActive(view)) ViewCompat.getWindowInsetsController(view)?.show(WindowInsetsCompat.Type.ime())
+            cancel()
+        } else {
+            view.postOnAnimation(this.retry)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        val view = request?.view ?: return
+        view.removeCallbacks(show)
+        view.removeCallbacks(retry)
+        if (hasFocus) view.post(show)
+    }
+
+    override fun onGlobalFocusChanged(oldFocus: View?, newFocus: View?) {
+        val view = request?.view ?: return
+        if (oldFocus === view && newFocus !== view) cancel()
+    }
+
+    override fun onViewAttachedToWindow(view: View) = Unit
+    override fun onViewDetachedFromWindow(view: View) = cancel()
+
+    fun cancel() {
+        val pending = request ?: return
+        request = null
+        pending.view.removeCallbacks(show)
+        pending.view.removeCallbacks(retry)
+        pending.view.removeCallbacks(expire)
+        pending.view.removeOnAttachStateChangeListener(this)
+        if (pending.observer.isAlive) {
+            pending.observer.removeOnWindowFocusChangeListener(this)
+            pending.observer.removeOnGlobalFocusChangeListener(this)
         }
     }
 }
