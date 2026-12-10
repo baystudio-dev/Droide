@@ -25,8 +25,10 @@ import org.robolectric.shadows.ShadowContentResolver
 
 /** Opaque Downloads-style IDs. Only the test provider ever maps them to filesystem paths. */
 internal class OpenWithFileProvider(private val root: File) : ContentProvider() {
-    val source = Uri.parse("content://droide.openwith.test/document/237")
-    val copy = Uri.parse("content://droide.openwith.test/document/238")
+    // Each provider represents different documents. The app can recover the same URI across tasks.
+    private val documentId = java.util.UUID.randomUUID().toString()
+    val source = Uri.parse("content://droide.openwith.test/document/$documentId")
+    val copy = Uri.parse("content://droide.openwith.test/document/$documentId-copy")
     val original = File(root, "source")
     val destination = File(root, "copy")
     var displayName = "AGENTS.md"
@@ -145,7 +147,7 @@ class ExternalDocumentTest {
         }
     }
 
-    @Test fun binaryAndOversizeInputAreNeverEditableAndNamesAreOnlyLabels() = runBlocking {
+    @Test fun binaryAndTruncatedInputAreNeverEditableAndNamesAreOnlyLabels() = runBlocking {
         val selected = ExternalDocument.from(intent("application/octet-stream"))!!
         provider.displayName = "../../untrusted.md"
         provider.original.writeBytes(byteArrayOf(97, 0, 98))
@@ -157,10 +159,78 @@ class ExternalDocumentTest {
         val invalid = selected.open(context, temp.newFolder(), null, false)
         assertThrows(CharacterCodingException::class.java) { invalid.encoding!!.read(invalid.original) }
         provider.size = Long.MAX_VALUE
-        val calls = provider.modes.size
-        try { selected.open(context, temp.newFolder(), null, false); fail("Oversize file was admitted") }
-        catch (_: IllegalArgumentException) {}
-        assertEquals(calls, provider.modes.size)
+        try { selected.open(context, temp.newFolder(), null, false); fail("Incomplete input reported as huge was admitted") }
+        catch (expected: IllegalStateException) { assertTrue(expected.message.orEmpty().contains("interrupted")) }
+    }
+
+    @Test fun largeDeclaredAndUnknownLengthLogsReturnTheSameReadOnlyPrefixFromASingleOpen() = runBlocking {
+        provider.displayName = "build.log"
+        val block = "0123456789abcdef".repeat(3) + " – ready\r\n"
+        provider.original.bufferedWriter().use { out ->
+            val batch = block.repeat(1024)
+            repeat(380) { out.write(batch) }
+        }
+        assertTrue(provider.original.length() > EditorLargeFilePolicy.MAX_EDITABLE_BYTES)
+        val request = ExternalDocument.from(intent("text/plain").addFlags(grant))!!
+        for (size in listOf(provider.original.length(), -1L)) {
+            provider.size = size
+            provider.modes.clear()
+            val stage = temp.newFolder()
+            val opened = request.open(context, stage, "text/plain", false)
+            assertEquals(ExternalDocument.Kind.TEXT_PREVIEW, opened.kind)
+            assertFalse(opened.writable)
+            assertNull(opened.encoding)
+            assertEquals(List(EditorLargeFilePolicy.PREVIEW_LINES) { block.trimEnd() }, opened.preview!!.lines())
+            assertTrue(stage.listFiles()!!.isEmpty())
+            assertEquals(listOf("r"), provider.modes)
+        }
+    }
+
+    @Test fun reclaimingTheViewBeforeTheFirstCheckpointPreservesItsExactBaselineAndAnIndependentTask() = runBlocking {
+        val bom = byteArrayOf(-1, -2)
+        val initial = "saved\r\n本文"
+        val bytes = bom + initial.toByteArray(Charsets.UTF_16LE)
+        provider.original.writeBytes(bytes)
+        val request = ExternalDocument.from(intent("text/plain"))!!
+        fun lease() = ExternalDocumentSession.acquire(context, request.uri, java.util.UUID.randomUUID().toString(), false)
+        val first = lease()
+        try {
+            val opened = request.open(context, first.newReadDirectory(), "text/plain", false)
+            assertTrue(opened.original.delete())
+            first.freezeCopy(opened, initial, "edited", dirty = true)
+            assertArrayEquals(bytes, first.baseline.readBytes())
+            assertArrayEquals(bom + "edited".toByteArray(Charsets.UTF_16LE), first.copyInput.readBytes())
+            first.checkpoint(opened, initial, "edited twice")
+            assertEquals("edited", opened.encoding!!.read(first.copyInput))
+            assertEquals("edited twice", opened.encoding.read(first.draft))
+            val independent = lease()
+            try { assertNotEquals(first.id, independent.id); assertFalse(independent.draft.exists()) }
+            finally { independent.release() }
+        } finally { first.release() }
+        val restored = lease()
+        try {
+            assertEquals(first.id, restored.id)
+            assertArrayEquals(bytes, restored.baseline.readBytes())
+            assertArrayEquals(bytes, provider.original.readBytes())
+            restored.forgetCopy()
+            restored.forgetDraft()
+        } finally { restored.release() }
+    }
+
+    @Test fun previewBoundsSingleLinesAndAcceptsAnIncompleteCodePointAtThePrefixBoundary() {
+        val prefix = 256 * 1024
+        val data = ByteArray(prefix + 8) { 'a'.code.toByte() }
+        data[prefix - 1] = 0xe2.toByte()
+        data[prefix] = 0x82.toByte()
+        data[prefix + 1] = 0xac.toByte()
+        val input = data.inputStream()
+        assertEquals("a".repeat(2000) + "…", ExternalDocument.TextEncoding.preview(input, data.size.toLong()) {})
+        assertEquals(8, input.available())
+        val utf16 = byteArrayOf(-1, -2) + "\r\n\r\n測試🙂\r\n".toByteArray(Charsets.UTF_16LE)
+        assertEquals("\n\n測試🙂\n", ExternalDocument.TextEncoding.preview(utf16.inputStream(), utf16.size.toLong()) {})
+        assertThrows(BinaryFileException::class.java) {
+            ExternalDocument.TextEncoding.preview(byteArrayOf(65, 0, 66).inputStream(), 3) {}
+        }
     }
 
     @Test fun opaquePreviewUsesTheAdvertisedMediaTypeAndDoesNotOfferEditing() = runBlocking {

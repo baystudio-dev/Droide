@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import com.baystudio.droide.core.ExternalDocument
 import com.baystudio.droide.core.OpenWithFileProvider
 import com.baystudio.droide.ExternalDocumentActivity
+import com.baystudio.droide.ExternalDocumentModel
 import com.baystudio.droide.DroideApplication
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -97,6 +98,7 @@ class ExternalDocumentActivityTest {
             waitFor { editor(screen.get().window.decorView) != null }
             compose.onNodeWithText("Edit a copy").performClick()
             compose.onNodeWithText("Save a copy…").performClick()
+            waitFor { shadowOf(app).peekNextStartedActivity() != null }
             val picker = shadowOf(app).nextStartedActivity
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.action)
             assertEquals("text/markdown", picker.type)
@@ -173,8 +175,12 @@ class ExternalDocumentActivityTest {
         compose.runOnIdle { editor(first.get().window.decorView)!!.text.insert(0, 0, "retained ") }
         val state = Bundle()
         first.pause().saveInstanceState(state).stop()
-        val saved = File(app.cacheDir, "external-documents/${state.getString("session")}/draft")
-        waitFor { saved.isFile && saved.readText().startsWith("retained ") }
+        val owner = androidx.lifecycle.ViewModelProvider(first.get())[ExternalDocumentModel::class.java]
+        val root = File(owner.getApplication<android.app.Application>().noBackupFilesDir, "external-document-drafts")
+        waitFor {
+            root.walkTopDown().any { it.parentFile?.name == state.getString("session") && it.name == "draft" &&
+                it.isFile && it.readText().startsWith("retained ") }
+        }
         provider.original.writeText("changed in another app")
         // A newly created Activity and ViewModel, with only Android's saved instance state.
         val reopened = Robolectric.buildActivity(ExternalDocumentActivity::class.java, incoming()).setup(state)

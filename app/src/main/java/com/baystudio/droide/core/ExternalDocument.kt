@@ -29,10 +29,10 @@ import kotlin.coroutines.coroutineContext
 internal class ExternalDocument private constructor(
     val uri: Uri, val editRequested: Boolean, private val offeredWrite: Boolean,
 ) {
-    enum class Kind { TEXT, PDF, DOCX, IMAGE }
+    enum class Kind { TEXT, TEXT_PREVIEW, PDF, DOCX, IMAGE }
 
     data class Opened(val name: String, val kind: Kind, val original: File, val writable: Boolean,
-        val encoding: TextEncoding?, val mimeType: String)
+        val encoding: TextEncoding?, val mimeType: String, val preview: String? = null)
 
     class TextEncoding(private val charset: Charset, private val prefix: ByteArray) {
         fun read(file: File): String = file.inputStream().buffered().use { input ->
@@ -60,11 +60,49 @@ internal class ExternalDocument private constructor(
         companion object {
             fun detect(file: File): TextEncoding {
                 val prefix = file.inputStream().use { intArrayOf(it.read(), it.read(), it.read()) }
+                return detect(prefix)
+            }
+
+            private fun detect(prefix: IntArray): TextEncoding {
                 return when {
                     prefix[0] == 0xff && prefix[1] == 0xfe -> TextEncoding(Charsets.UTF_16LE, byteArrayOf(-1, -2))
                     prefix[0] == 0xfe && prefix[1] == 0xff -> TextEncoding(Charsets.UTF_16BE, byteArrayOf(-2, -1))
                     prefix.contentEquals(intArrayOf(0xef, 0xbb, 0xbf)) -> TextEncoding(Charsets.UTF_8, byteArrayOf(-17, -69, -65))
                     else -> TextEncoding(Charsets.UTF_8, byteArrayOf())
+                }
+            }
+            /** Read at most 256 KiB, including when a log is one unbroken line or comes from a remote pipe. */
+            fun preview(input: InputStream, expectedSize: Long?, checkActive: () -> Unit): String {
+                val bytes = ByteArray(256 * 1024)
+                var used = 0
+                while (used < bytes.size) {
+                    checkActive()
+                    val n = input.read(bytes, used, minOf(16 * 1024, bytes.size - used))
+                    if (n < 0) break
+                    check(n > 0) { "The file manager returned an empty read" }
+                    used += n
+                }
+                check(used == bytes.size || expectedSize == null || used.toLong() >= expectedSize) {
+                    "The file changed or its download was interrupted. Reopen the document."
+                }
+                val encoding = detect(IntArray(3) { i -> if (i < used) bytes[i].toInt() and 255 else -1 })
+                val chars = java.nio.CharBuffer.allocate(used)
+                val data = java.nio.ByteBuffer.wrap(bytes, encoding.prefix.size, used - encoding.prefix.size)
+                val result = encoding.charset.newDecoder().decode(data, chars, used < bytes.size)
+                if (result.isError) result.throwException()
+                chars.flip()
+                val sample = chars.toString()
+                EditorTextAdmission.requireNoNul(sample)
+                // lineSequence handles LF, CRLF and CR; the editor supplies the line-number gutter.
+                return buildString {
+                    for ((index, line) in sample.lineSequence().take(EditorLargeFilePolicy.PREVIEW_LINES).withIndex()) {
+                        if (length >= 64 * 1024) break
+                        if (index > 0) append('\n')
+                        var count = minOf(line.length, 2_000, 64 * 1024 - length)
+                        if (count > 0 && count < line.length && line[count - 1].isHighSurrogate()) count--
+                        append(line, 0, count)
+                        if (count < line.length && length < 64 * 1024) append('…')
+                    }
                 }
             }
         }
@@ -73,7 +111,7 @@ internal class ExternalDocument private constructor(
     suspend fun open(context: Context, cache: File, mimeHint: String?, recover: Boolean): Opened {
         val resolver = context.contentResolver
         val original = File(cache, "original")
-        // Only the framework-restored instance can reuse its private snapshot after process death.
+        // Recovery only points to a private immutable baseline paired with this document's dirty draft.
         val useSnapshot = recover && original.isFile
         val raw = if (!useSnapshot && uri.scheme == ContentResolver.SCHEME_FILE) publicFile(context) else null
         if (!useSnapshot && raw == null) {
@@ -104,38 +142,51 @@ internal class ExternalDocument private constructor(
             type in IMAGE_TYPES || ext in IMAGE_EXTENSIONS -> Kind.IMAGE
             else -> Kind.TEXT
         }
-        val limit = if (kind == Kind.TEXT) EditorLargeFilePolicy.MAX_EDITABLE_BYTES else DocumentPreviewPolicy.MAX_FILE_BYTES
-        if (!useSnapshot) {
-            require((metadata?.second ?: 0) <= limit) { "File exceeds the ${EditorLargeFilePolicy.formatBytes(limit)} opening limit" }
-            val job = coroutineContext
-            val temp = File.createTempFile("opening-", ".tmp", cache)
-            try {
-                val source = if (raw != null) AnchoredWorkspaceFiles(raw.root).use { it.openRead(raw.relative) }
-                    else resolver.openInputStream(uri) ?: error("The file manager did not provide a readable file")
-                source.use { input -> temp.outputStream().use { out ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 4)
-                    var total = 0L
-                    while (true) {
-                        job.ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        check(count > 0) { "The file manager returned an empty read" }
-                        total += count
-                        require(total <= limit) { "File exceeds the ${EditorLargeFilePolicy.formatBytes(limit)} opening limit" }
-                        out.write(buffer, 0, count)
-                    }
-                    metadata?.second?.takeIf { it > 0 }?.let { expected ->
-                        check(total == expected) { "The file changed or its download was interrupted. Reopen the document." }
-                    }
-                } }
-                job.ensureActive()
-                Files.move(temp.toPath(), original.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            } finally { temp.delete() }
-        }
         val mimeType = type?.takeUnless { it == "*/*" || it == "application/octet-stream" } ?: when (ext) {
             "md", "markdown" -> "text/markdown"
             "yaml", "yml" -> "application/yaml"
             else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "text/plain"
+        }
+        val limit = if (kind == Kind.TEXT) EditorLargeFilePolicy.MAX_EDITABLE_BYTES else DocumentPreviewPolicy.MAX_FILE_BYTES
+        if (!useSnapshot) {
+            val size = metadata?.second?.takeIf { it >= 0 }
+            val job = coroutineContext
+            fun preview(input: InputStream) = Opened(name, Kind.TEXT_PREVIEW, original, false, null, mimeType,
+                TextEncoding.preview(input, size) { job.ensureActive() })
+            if (kind != Kind.TEXT) require(size == null || size <= limit) {
+                "File exceeds the ${EditorLargeFilePolicy.formatBytes(limit)} opening limit"
+            }
+            val source = if (raw != null) AnchoredWorkspaceFiles(raw.root).use { it.openRead(raw.relative) }
+                else resolver.openInputStream(uri) ?: error("The file manager did not provide a readable file")
+            source.use { input ->
+                if (kind == Kind.TEXT && size != null && size > limit) return preview(input)
+                val temp = File.createTempFile("opening-", ".tmp", cache)
+                try {
+                    temp.outputStream().use { out ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 4)
+                        var total = 0L
+                        while (true) {
+                            job.ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            check(count > 0) { "The file manager returned an empty read" }
+                            total += count
+                            if (total > limit && kind == Kind.TEXT) {
+                                // The provider did not report a reliable size. Reuse the prefix already read.
+                                out.flush()
+                                return temp.inputStream().use { preview(it) }
+                            }
+                            require(total <= limit) { "File exceeds the ${EditorLargeFilePolicy.formatBytes(limit)} opening limit" }
+                            out.write(buffer, 0, count)
+                        }
+                        check(size == null || size == 0L || total == size) {
+                            "The file changed or its download was interrupted. Reopen the document."
+                        }
+                    }
+                    job.ensureActive()
+                    Files.move(temp.toPath(), original.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally { temp.delete() }
+            }
         }
         return Opened(name, kind, original, kind == Kind.TEXT && canWrite(context),
             if (kind == Kind.TEXT) TextEncoding.detect(original) else null, mimeType)
@@ -244,7 +295,7 @@ internal class ExternalDocument private constructor(
             return ExternalDocument(uri, intent.action == Intent.ACTION_EDIT, intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
         }
 
-        private fun sameContents(expected: File, input: InputStream): Boolean {
+        internal fun sameContents(expected: File, input: InputStream): Boolean {
             expected.inputStream().buffered().use { baseline ->
                 val buffer = ByteArray(32 * 1024)
                 val other = ByteArray(buffer.size)
