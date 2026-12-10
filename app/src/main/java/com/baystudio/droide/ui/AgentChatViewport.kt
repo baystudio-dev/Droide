@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
+import com.baystudio.droide.core.AgentStreamPartKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -161,12 +162,12 @@ internal class AgentChatViewport(
     }
 
     /** Automatic resize/output following does not jump a visible final row back to its start. */
-    suspend fun followLatest() {
+    suspend fun followLatest(smoothReply: Boolean = false) {
         if (!ready || !following || dragging) return
         appScrolls++
         try {
             // Layout observations can arrive before the current measurement finishes.
-            withFrameNanos { }
+            val measuredAt = withFrameMillis { it }
             if (!following || dragging) return
             val info = listState.layoutInfo
             val tail = info.visibleItemsInfo.lastOrNull()
@@ -181,7 +182,10 @@ internal class AgentChatViewport(
                     val overflow = it.offset.toLong() + it.size + updated.afterContentPadding - updated.viewportEndOffset
                     if (overflow > 0) listState.scrollBy(overflow.toFloat())
                 }
-            } else if (adjustment.scrollByPixels > 0) listState.scrollBy(adjustment.scrollByPixels.toFloat())
+            } else if (adjustment.scrollByPixels > 0) {
+                if (smoothReply) listState.followChatReplyGrowth(measuredAt) { following && !dragging }
+                else listState.scrollBy(adjustment.scrollByPixels.toFloat())
+            }
             if (following && !dragging) unread = 0
         } catch (cancelled: CancellationException) {
             // User input may cancel a scroll mutation without cancelling this observer's owner.
@@ -196,7 +200,8 @@ private data class ChatViewportObservation(
     val scrolling: Boolean, val appScrolls: Int, val ready: Boolean, val unread: Int, val following: Boolean,
 )
 
-private data class ChatViewportUpdate(val activity: AgentChatActivity, val height: Int, val bottomPadding: Int, val count: Int, val ready: Boolean)
+private data class ChatViewportUpdate(val activity: AgentChatActivity, val height: Int, val bottomPadding: Int,
+    val count: Int, val ready: Boolean, val replyKey: Any?, val replyHeight: Int)
 
 private fun restoredChatIndex(saved: AgentChatPosition, keys: List<String>, archiveBlocks: Int): Int {
     val key = saved.anchorKey
@@ -317,13 +322,21 @@ internal fun rememberAgentChatViewport(
     // Observe measurements outside composition. IME pixels do not restart this effect or make
     // the entire AgentPane recompose just to request another scroll to the same final row.
     LaunchedEffect(viewport) {
+        var previous: ChatViewportUpdate? = null
         snapshotFlow {
             val info = viewport.listState.layoutInfo
+            val reply = if (currentActivity.busy && viewport.following && !viewport.dragging)
+                info.visibleItemsInfo.lastOrNull { it.contentType == AgentStreamPartKind.TEXT } else null
             ChatViewportUpdate(currentActivity, info.viewportEndOffset - info.viewportStartOffset,
-                info.afterContentPadding, info.totalItemsCount, viewport.ready)
+                info.afterContentPadding, info.totalItemsCount, viewport.ready, reply?.key, reply?.size ?: 0)
         }.collect { update ->
+            val old = previous
+            previous = update
             if (!update.ready) return@collect
             val changed = update.activity != viewport.lastActivity
+            // A wrapped line grows the same row without adding an event or crossing a text bucket.
+            val replyGrew = update.replyKey != null && old != null &&
+                old.replyKey == update.replyKey && old.replyHeight < update.replyHeight
             // Activity can be published before the newly appended row is measured. Observe the
             // measured count as well, so that first observation cannot consume its only trigger.
             val resized = update.height != viewport.lastHeight || update.bottomPadding != viewport.lastBottomPadding ||
@@ -333,8 +346,8 @@ internal fun rememberAgentChatViewport(
             viewport.lastHeight = update.height
             viewport.lastBottomPadding = update.bottomPadding
             viewport.lastItemCount = update.count
-            if (changed || resized) {
-                if (viewport.following && !viewport.dragging) viewport.followLatest()
+            if (changed || resized || replyGrew) {
+                if (viewport.following && !viewport.dragging) viewport.followLatest(smoothReply = !resized && update.replyKey != null)
                 // A drag may have interrupted following while the scroll mutation suspended.
                 if (changed && (!viewport.following || viewport.dragging)) {
                     viewport.unread = (viewport.unread + added).coerceAtMost(10_000)

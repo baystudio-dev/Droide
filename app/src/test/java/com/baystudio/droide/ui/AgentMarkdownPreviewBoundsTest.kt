@@ -75,6 +75,20 @@ class AgentMarkdownPreviewBoundsTest {
         }
     }
 
+    @Test fun updatingOnlyTheTailReusesPreviouslyRenderedParagraphsAndTheirBudget() {
+        val projector = AgentStreamingMarkdownProjector(256)
+        val prefix = (1..100).joinToString("") { "Paragraph $it.\n\n" }
+        val first = projector.project(prefix, false)
+        val next = projector.project(prefix + "live", false)
+        assertSame(first.stableBlocks, next.stableBlocks)
+        assertEquals(156, next.tailNodeBudget)
+        val more = projector.project(prefix + "live text\n\nnext", false)
+        assertEquals(100, first.stableBlocks.size)
+        assertEquals(101, more.stableBlocks.size)
+        assertEquals(155, more.tailNodeBudget)
+        assertEquals(256, projector.project("replacement", false).tailNodeBudget)
+    }
+
     @Test fun aRewrittenStreamDropsItsOldFenceAndRespectsTheNodeBudget() {
         val projector = AgentStreamingMarkdownProjector(2)
         projector.project("Title\n\n~~~\nstill open\n", false)

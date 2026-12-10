@@ -77,6 +77,7 @@ internal data class AgentStreamingMarkdownProjection(
     val stableBlocks: List<AgentMarkdownBlock>,
     val tail: String,
     val completed: Boolean,
+    val tailNodeBudget: Int,
 )
 
 
@@ -85,35 +86,42 @@ internal class AgentStreamingMarkdownProjector(maxRenderNodes: Int = AgentMarkdo
     private val nodeLimit = maxRenderNodes.coerceIn(0, AgentMarkdownParser.MAX_RENDER_NODES)
     private var source = ""
     private var stableChars = 0
-    private val stable = ArrayList<AgentMarkdownBlock>()
+    private var stable = emptyList<AgentMarkdownBlock>()
+    private var remainingNodes = nodeLimit
 
     fun project(markdown: String, completed: Boolean): AgentStreamingMarkdownProjection {
         if (completed) {
             reset()
-            return AgentStreamingMarkdownProjection(AgentMarkdownParser.parse(markdown, nodeLimit), "", true)
+            return AgentStreamingMarkdownProjection(AgentMarkdownParser.parse(markdown, nodeLimit), "", true, 0)
         }
 
         if (!markdown.startsWith(source)) reset()
         source = markdown
-        val remainingNodes = nodeLimit - stable.sumOf { it.renderCost() }
         if (remainingNodes > 0) {
             val nextStable = AgentMarkdownParser.stableStreamingPrefixLength(markdown, stableChars)
             if (nextStable > stableChars) {
-                stable += AgentMarkdownParser.parse(markdown.substring(stableChars, nextStable), remainingNodes)
+                val blocks = AgentMarkdownParser.parse(markdown.substring(stableChars, nextStable), remainingNodes)
+                if (blocks.isNotEmpty()) {
+                    // Keep the same immutable prefix while only the unfinished paragraph changes.
+                    stable = stable + blocks
+                    remainingNodes -= blocks.sumOf { it.renderCost() }
+                }
                 stableChars = nextStable
             }
         }
         return AgentStreamingMarkdownProjection(
-            stableBlocks = stable.toList(),
+            stableBlocks = stable,
             tail = markdown.substring(stableChars),
             completed = false,
+            tailNodeBudget = remainingNodes,
         )
     }
 
     private fun reset() {
         source = ""
         stableChars = 0
-        stable.clear()
+        stable = emptyList()
+        remainingNodes = nodeLimit
     }
 }
 

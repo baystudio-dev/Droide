@@ -633,6 +633,7 @@ fun AgentPane(
                     chatViewport.measuredDisclosurePadding(base, total - base)
                 }
                 CompositionLocalProvider(
+                    LocalNewAgentReply provides entranceEnabled,
                     LocalAgentDisclosureStarted provides chatViewport::beginDisclosure,
                     LocalAgentDisclosureMotion provides chatViewport::disclosureMotion,
                 ) {
@@ -674,7 +675,8 @@ fun AgentPane(
                                 AgentParallelAgentsPanel(parallelAgents, agent::controlSubagentFromUi)
                             }
                         }
-                        if (!usingExternalAgent) itemsIndexed(visibleStreamParts, key = { _, part -> agentActivityItemKey(streamState.runId, part.id) }) { _, part ->
+                        if (!usingExternalAgent) itemsIndexed(visibleStreamParts, key = { _, part -> agentActivityItemKey(streamState.runId, part.id) },
+                            contentType = { _, part -> part.kind }) { _, part ->
                             val activityModifier = if (part.kind == AgentStreamPartKind.TOOL) {
                                 Modifier.agentActivityEntrance(agentActivityItemKey(streamState.runId, part.id), activityEntrances,
                                     enabled = entranceEnabled)
@@ -691,7 +693,8 @@ fun AgentPane(
                             AgentMediaCard(entry.ref, agent.workDir)
                         }
                         if (usingExternalAgent && externalController.activeRun?.agentId == agentBackendId) {
-                            itemsIndexed(visibleExternalStreamParts, key = { _, part -> part.id }) { _, part ->
+                            itemsIndexed(visibleExternalStreamParts, key = { _, part -> part.id },
+                                contentType = { _, part -> part.kind }) { _, part ->
                                 AgentStreamPartWithMedia(part, showStreamDetails, emptyList(), agent.workDir,
                                     if (part.kind == AgentStreamPartKind.TOOL) Modifier.agentActivityEntrance(part.id, activityEntrances, entranceEnabled) else Modifier)
                             }

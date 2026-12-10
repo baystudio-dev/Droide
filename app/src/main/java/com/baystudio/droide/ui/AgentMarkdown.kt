@@ -97,8 +97,9 @@ internal fun AgentStreamingMarkdownContent(
     val preview = remember(markdown) { agentMarkdownPreview(markdown) }
     var bodyLimited by remember { mutableStateOf(false) }
     var textLimited by remember(streamId) { mutableStateOf(false) }
-    val projection = remember(preview.text, completed, projector) { projector.project(preview.text, completed) }
-    val remainingNodes = maxRenderNodes - projection.stableBlocks.sumOf { it.renderCost() }
+    val displayed = rememberAgentReplyText(preview.text, streamId, completed)
+    val projection = remember(displayed, completed, projector) { projector.project(displayed, completed) }
+    val remainingNodes = projection.tailNodeBudget
     val liveTailBlocks = remember(projection.tail, remainingNodes) {
         if (remainingNodes > 0 && projection.tail.length <= MAX_STREAMING_TAIL_MARKDOWN_CHARS)
             AgentMarkdownParser.parse(projection.tail, remainingNodes) else emptyList()
@@ -121,7 +122,17 @@ internal fun AgentStreamingMarkdownContent(
                         DisableSelection {
                             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 if (liveTailBlocks.isNotEmpty()) {
-                                    AgentMarkdownBlocks(liveTailBlocks, keyPrefix = "tail", shortenedResponse = preview.shortened || sourceShortened)
+                                    // Resolve an open fence against everything already received only if Copy is tapped.
+                                    val copyLastCode: (() -> String?)? =
+                                        if (displayed.length < preview.text.length && liveTailBlocks.last() is AgentMarkdownBlock.CodeBlock) {
+                                            {
+                                                val start = displayed.length - projection.tail.length
+                                                val fullTail = AgentMarkdownParser.parse(preview.text.substring(start), remainingNodes)
+                                                (fullTail.getOrNull(liveTailBlocks.lastIndex) as? AgentMarkdownBlock.CodeBlock)?.code
+                                            }
+                                        } else null
+                                    AgentMarkdownBlocks(liveTailBlocks, keyPrefix = "tail", shortenedResponse = preview.shortened || sourceShortened,
+                                        copyLastCode = copyLastCode)
                                 } else {
                                     Text(projection.tail, style = bodyStyle ?: MaterialTheme.typography.bodySmall, color = bodyStyle?.color ?: Color(0xFFD6DCE2),
                                         maxLines = MAX_AGENT_MARKDOWN_PREVIEW_LINES, overflow = TextOverflow.Ellipsis,
@@ -129,9 +140,6 @@ internal fun AgentStreamingMarkdownContent(
                                 }
                             }
                         }
-                    }
-                    if (!completed) DisableSelection {
-                        Text("▍", style = MaterialTheme.typography.bodySmall, color = DroideColors.Primary)
                     }
                 }
             }
@@ -166,6 +174,7 @@ private fun ColumnScope.AgentMarkdownBlocks(
     blocks: List<AgentMarkdownBlock>,
     keyPrefix: String,
     shortenedResponse: Boolean = false,
+    copyLastCode: (() -> String?)? = null,
 ) {
     blocks.forEachIndexed { index, block ->
         key(keyPrefix, index, block::class) {
@@ -175,7 +184,8 @@ private fun ColumnScope.AgentMarkdownBlocks(
                 is AgentMarkdownBlock.Quote -> AgentMarkdownQuote(block.text)
                 is AgentMarkdownBlock.ListBlock -> AgentMarkdownList(block.items)
                 is AgentMarkdownBlock.Table -> AgentMarkdownTable(block)
-                is AgentMarkdownBlock.CodeBlock -> AgentMarkdownCodeBlock(block, shortenedResponse = shortenedResponse)
+                is AgentMarkdownBlock.CodeBlock -> AgentMarkdownCodeBlock(block, shortenedResponse,
+                    fullCode = if (index == blocks.lastIndex) copyLastCode else null)
                 AgentMarkdownBlock.Rule -> HorizontalDivider(color = DroideColors.Border.copy(alpha = .75f))
             }
         }
@@ -364,7 +374,7 @@ internal fun markdownAnnotatedString(text: String, onOpenLink: ((String) -> Unit
 }
 
 @Composable
-private fun AgentMarkdownCodeBlock(block: AgentMarkdownBlock.CodeBlock, shortenedResponse: Boolean = false) {
+private fun AgentMarkdownCodeBlock(block: AgentMarkdownBlock.CodeBlock, shortenedResponse: Boolean, fullCode: (() -> String?)?) {
     val context = LocalContext.current
     val previewLimited = LocalAgentPreviewLimited.current
     val maxLayout = with(LocalDensity.current) { MAX_AGENT_PREVIEW_LAYOUT_PX.toDp() }
@@ -395,7 +405,8 @@ private fun AgentMarkdownCodeBlock(block: AgentMarkdownBlock.CodeBlock, shortene
                     fontFamily = FontFamily.Monospace,
                 ) }
                 DisableSelection {
-                    IconButton(onClick = { copyError = copyAgentText(context, block.code, if (shortenedResponse) "Droide code preview" else "Droide code") }, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = { copyError = copyAgentText(context, fullCode?.invoke() ?: block.code,
+                        if (shortenedResponse) "Droide code preview" else "Droide code") }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.ContentCopy, if (shortenedResponse) "Copy code preview" else "Copy code", Modifier.size(19.dp), tint = DroideColors.Muted)
                     }
                 }

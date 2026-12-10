@@ -15,6 +15,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.DroideApplication
+import com.baystudio.droide.core.AgentStreamPartKind
 import com.baystudio.droide.core.ApplicationWorkAdmission
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -59,7 +60,7 @@ class AgentChatReturnToLatestTest {
 
     @After fun closeSession() { ui.close(); app.workspaceHost.close() }
 
-    private fun mount() {
+    private fun mount(liveReply: Boolean = false) {
         compose.setContent { DroideTheme {
             scope = rememberCoroutineScope()
             if (visible) {
@@ -67,15 +68,18 @@ class AgentChatReturnToLatestTest {
                 val count = rowCount
                 val keys = (0 until count).map { "row:$it" }
                 viewport = rememberAgentChatViewport(ui, key, ui.chatPosition(key), { keys },
-                    AgentChatActivity(count, 0, 0, 0, 0, 0, 0, null, false), false)
+                    AgentChatActivity(count, 0, 0, 0, 0, 0, 0, null, liveReply), false)
                 val density = LocalDensity.current
                 val extra = with(density) { viewport.disclosureSpacePx.toDp() }
                 SideEffect { viewport.measuredDisclosurePadding(with(density) { 16.dp.roundToPx() }, viewport.disclosureSpacePx) }
                 Column {
                     LazyColumn(Modifier.width(360.dp).height(height).testTag("transcript"),
                         state = viewport.listState, contentPadding = PaddingValues(bottom = 16.dp + extra)) {
-                        items(count, key = { keys[it] }) { index ->
-                            Text("Row $index", Modifier.fillMaxWidth().height(if (index == count - 1) tailHeight else 70.dp))
+                        val growingIndex = if (liveReply) count - 2 else count - 1
+                        items(count, key = { keys[it] }, contentType = {
+                            if (liveReply && it == growingIndex) AgentStreamPartKind.TEXT else null
+                        }) { index ->
+                            Text("Row $index", Modifier.fillMaxWidth().height(if (index == growingIndex) tailHeight else 70.dp))
                         }
                     }
                     Button(onClick = { requests += scope.launch { viewport.returnToLatest() } }) { Text("Latest") }
@@ -106,6 +110,32 @@ class AgentChatReturnToLatestTest {
         assertTrue(viewport.following)
         assertEquals(0, viewport.unread)
         assertEquals(0, viewport.appScrolls)
+    }
+
+    @Test fun growingReplyFollowsMeasuredLinesBetweenEventsAndRespectsReaderPosition() {
+        mount(liveReply = true)
+        assertAtTail()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { tailHeight += 36.dp }
+        val gaps = (1..18).map {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val info = viewport.listState.layoutInfo
+            val status = info.visibleItemsInfo.last()
+            assertEquals(rowCount - 1, status.index)
+            (status.offset + status.size + info.afterContentPadding - info.viewportEndOffset).coerceAtLeast(0)
+        }
+        assertTrue("Expected intermediate scroll positions in $gaps", gaps.distinct().size >= 3)
+        assertEquals(0, gaps.last())
+        assertAtTail()
+        compose.mainClock.autoAdvance = true
+        detach(rowCount - 10)
+        val anchor = viewport.position()!!
+        compose.runOnIdle { tailHeight += 60.dp }
+        compose.waitForIdle()
+        assertEquals(anchor.anchorKey, viewport.position()!!.anchorKey)
+        assertEquals(anchor.offset, viewport.position()!!.offset)
+        assertEquals(anchor.unread, viewport.unread)
     }
 
     @Test fun nearbyReturnMovesBetweenFramesAndPreservesListBounds() {
