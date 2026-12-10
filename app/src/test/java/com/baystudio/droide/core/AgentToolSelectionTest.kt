@@ -15,6 +15,17 @@ class AgentToolSelectionTest {
         })
     }
 
+    @Test fun androidSharedPathsDiscoverTheStorageToolWithoutExposingItsSchemaByDefault() {
+        val selection = AgentToolSelection()
+        assertFalse("storage" in names(selection.project(AgentTools.definitions)))
+        for (term in listOf("/sdcard", "/storage/emulated", "Downloads")) {
+            val matches = Json.parseToJsonElement(selection.search(query(term, 5))).jsonObject
+                .getValue("matches").jsonArray
+            assertTrue("Expected storage for $term", matches.any { it.jsonObject["name"] == JsonPrimitive("storage") })
+        }
+        assertTrue("storage" in names(selection.project(AgentTools.definitions)))
+    }
+
     @Test fun onlyCoreSchemasAreSentUntilDiscoveryAndNoCompatibilityAliasesAreDuplicated() {
         val selection = AgentToolSelection()
         val initial = selection.project(AgentTools.definitions)

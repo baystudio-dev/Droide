@@ -244,7 +244,7 @@ internal class ExternalIdeTools(
             "toolchain" -> "Inspect and manage Droide Ubuntu toolchains. Keep install running during SDK approval and preserve required SDK versions. Reconnect the CLI or open a new Droide terminal after setup to get updated mounts."
             "skill" -> "Find and load SKILL.md from the project or user library. Load explicitly selected skills. For paging and updates, reuse expected_sha256 from load. " +
                 "Save complete instructions, import a synchronized project folder with resources, or use copy_resource for a new project file. Requests allow 4096 UTF-8 bytes."
-            "storage" -> "Access Android shared storage. Start with status/locations. Use absolute device paths and project-relative import destinations/export sources. " +
+            "storage" -> "Access Android shared files including /sdcard/Download. status/locations checks the current grant and volume paths on each call. Use absolute device paths and project-relative import destinations/export sources. " +
                 "Page with next_cursor or the read offset. Writes and copies need new files. For move/delete supply the version from stat. Move within one volume. Delete retains a recovery copy. Android and agent permissions apply outside project Undo."
             "document" -> "Inspect, read or edit PDF/DOCX files in the Droide project. Load the documents skill first. Status checks dependencies. Scans need OCR or visual inspection. " +
                 "For edits use a new destination and the inspected SHA-256, except for creation. Source limit 64 MiB (DOCX 32 MiB). Read, edit and shell permissions apply."

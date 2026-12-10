@@ -1,6 +1,8 @@
 package com.baystudio.droide
 
 import android.app.Application
+import android.os.Build
+import android.util.Log
 import java.lang.ref.WeakReference
 import com.baystudio.droide.core.ApplicationExitSequence
 import com.baystudio.droide.core.ApplicationExitDeadline
@@ -12,6 +14,7 @@ import com.baystudio.droide.core.ChatMediaCleanup
 import com.baystudio.droide.core.ExportController
 import com.baystudio.droide.core.DevelopmentForegroundService
 import com.baystudio.droide.core.UserInitiatedArtifactTransfer
+import com.baystudio.droide.core.storage.SharedWorkspaceStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.first
 class DroideApplication : Application() {
     private val exitScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var retainedHost: WorkspaceRuntimeHost? = null
+    private var checkedSharedProjects = false
     private val browserVisibility = BrowserApplicationVisibility { retainedHost?.setBrowserApplicationVisible(it) }
     internal val isBrowserApplicationVisible: Boolean get() = browserVisibility.isVisible
     internal val workspaceHost: WorkspaceRuntimeHost get() {
@@ -64,6 +68,13 @@ class DroideApplication : Application() {
             workspaceHost
             interfaceEpoch.value = ApplicationWorkAdmission.currentEpoch
             DevelopmentForegroundService.ensureSession(this)
+            if (!checkedSharedProjects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                checkedSharedProjects = true
+                exitScope.launch(Dispatchers.IO) {
+                    try { SharedWorkspaceStore(this@DroideApplication).restorePickerVisibility() }
+                    catch (failure: RuntimeException) { Log.w("DroideStorage", "Could not restore shared project visibility", failure) }
+                }
+            }
         }
     }
 

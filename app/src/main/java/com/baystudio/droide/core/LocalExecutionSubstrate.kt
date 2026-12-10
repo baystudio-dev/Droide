@@ -152,14 +152,18 @@ object LocalExecutionSubstrate {
 
     private fun withDeviceStorage(spec: TerminalLaunchSpec, purpose: com.baystudio.droide.core.storage.StorageLaunchPurpose): TerminalLaunchSpec {
         if (purpose == com.baystudio.droide.core.storage.StorageLaunchPurpose.PRIVATE) return spec
-        return com.baystudio.droide.core.storage.ExternalMountPlan.apply(spec,
-            com.baystudio.droide.core.storage.StorageAccessController.get(appContext).refresh(), purpose)
+        val access = com.baystudio.droide.core.storage.StorageAccessController.get(appContext).refresh()
+        return if (com.baystudio.droide.BuildConfig.FDROID_NATIVE_SOURCE)
+            com.baystudio.droide.core.storage.ExternalMountPlan.applyLive(spec, access, purpose,
+                com.baystudio.droide.core.storage.LiveStoragePortal.directoryIn(appContext.noBackupFilesDir))
+        else com.baystudio.droide.core.storage.ExternalMountPlan.apply(spec, access, purpose)
     }
 
     internal fun requireStorageLaunchCurrent(spec: TerminalLaunchSpec) {
         val access = spec.storageAccess
         if (access.purpose == com.baystudio.droide.core.storage.StorageLaunchPurpose.PRIVATE) return
         val observed = com.baystudio.droide.core.storage.StorageAccessController.get(appContext).refresh()
+        if (access.live) return // Current grants have been published to the tracer.
         check(observed.generation == access.generation) {
             "Storage access changed before launch; open a new terminal or reconnect the CLI"
         }

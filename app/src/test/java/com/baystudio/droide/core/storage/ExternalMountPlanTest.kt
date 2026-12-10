@@ -50,4 +50,70 @@ class ExternalMountPlanTest {
         assertNotNull(snapshot.volumeFor("/storage/A123-4567/file"))
         assertNull(snapshot.copy(enabled = false).volumeFor("/storage/A123-4567/file"))
     }
+
+    @Test fun liveUserLaunchCanReceiveLaterGrantsAndPrivateLaunchStaysIsolated() {
+        val portal = java.io.File("/private/portal")
+        val env = "PROOT_DROIDE_STORAGE_PORTAL"
+        val disabled = snapshot.copy(enabled = false, volumes = emptyList())
+        for (purpose in StorageLaunchPurpose.entries - StorageLaunchPurpose.PRIVATE) {
+            val beforeGrant = ExternalMountPlan.applyLive(original, disabled, purpose, portal)
+            assertTrue(beforeGrant.storageAccess.live)
+            assertTrue(beforeGrant.storageAccess.paths.isEmpty())
+            assertEquals(portal.path, beforeGrant.environment[env])
+            assertEquals(original.prefix, beforeGrant.prefix)
+            assertFalse(beforeGrant.interactiveCommand().any { env in it })
+            val afterGrant = ExternalMountPlan.applyLive(original, snapshot, purpose, portal)
+            assertEquals(beforeGrant.prefix, afterGrant.prefix)
+            assertEquals(snapshot.volumes.map { it.path }, afterGrant.storageAccess.paths)
+        }
+        assertSame(original, ExternalMountPlan.applyLive(original, snapshot, StorageLaunchPurpose.PRIVATE, portal))
+        assertSame(original, ExternalMountPlan.applyLive(original, snapshot.copy(supported = false),
+            StorageLaunchPurpose.USER_TERMINAL, portal))
+    }
+
+    @Test fun storageIndexRefreshRevokesOldLocationsAndPreservesUnrelatedData() {
+        val dir = java.nio.file.Files.createTempDirectory("droide-storage-portal-").toFile()
+        try {
+            val portal = LiveStoragePortal(dir)
+            val grant = java.io.File(portal.directory, "locations")
+            val index = java.io.File(portal.directory, "index")
+            val disabled = snapshot.copy(enabled = false, volumes = emptyList())
+            portal.publish(disabled)
+            assertFalse(grant.exists())
+            portal.publish(snapshot)
+            assertEquals(listOf("S\t/storage/A123-4567", "P\t/storage/emulated/10"), grant.readLines())
+            assertEquals(setOf("emulated", "A123-4567", "self"), index.list()!!.toSet())
+            val identity = java.nio.file.Files.readAttributes(grant.toPath(),
+                java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
+            portal.publish(snapshot.copy(generation = 8))
+            assertEquals(identity, java.nio.file.Files.readAttributes(grant.toPath(),
+                java.nio.file.attribute.BasicFileAttributes::class.java).fileKey())
+            val sentinel = java.io.File(dir, "user-text").apply { writeText("keep") }
+            java.nio.file.Files.createSymbolicLink(java.io.File(index, "unexpected").toPath(), sentinel.toPath())
+            portal.publish(snapshot.copy(volumes = snapshot.volumes.filterNot { it.primary }))
+            assertEquals(listOf("S\t/storage/A123-4567"), grant.readLines())
+            assertEquals(setOf("A123-4567"), index.list()!!.toSet())
+            assertEquals("keep", sentinel.readText())
+            portal.publish(disabled)
+            assertFalse(grant.exists())
+            assertTrue(index.list()!!.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun androidPrimaryAliasesUseTheGrantedUsersVolume() {
+        val primary = snapshot.volumes.single { it.primary }
+        for (alias in listOf("/sdcard", "/mnt/sdcard", "/storage/self/primary")) {
+            assertEquals(java.io.File(primary.path).canonicalFile, ExternalMountPlan.resolve(snapshot, alias))
+            assertEquals(java.io.File(primary.path, "Download/two words").canonicalFile,
+                ExternalMountPlan.resolve(snapshot, "$alias/Download/two words"))
+            assertThrows(IllegalArgumentException::class.java) { ExternalMountPlan.resolve(snapshot, "$alias/../../private") }
+            assertThrows(IllegalStateException::class.java) { ExternalMountPlan.resolve(snapshot.copy(granted = false), alias) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { ExternalMountPlan.resolve(snapshot, "/storage/self/primary-other") }
+        assertThrows(IllegalArgumentException::class.java) { ExternalMountPlan.resolve(snapshot, "/storage/emulated/0/Download") }
+        val removableOnly = snapshot.copy(volumes = snapshot.volumes.filterNot { it.primary })
+        assertThrows(IllegalArgumentException::class.java) { ExternalMountPlan.resolve(removableOnly, "/sdcard/Download") }
+    }
 }

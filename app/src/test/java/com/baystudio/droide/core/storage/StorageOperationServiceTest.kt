@@ -115,6 +115,16 @@ class StorageOperationServiceTest {
         assertEquals("one", first.readText()); assertEquals("two", second.readText())
     }
 
+    @Test fun aGrantWithoutAMountedVolumeReportsWhyTheToolCannotOpenAPath() = runBlocking {
+        snapshot = snapshot.copy(volumes = emptyList())
+        val status = call("status")
+        assertTrue(status.getValue("granted").jsonPrimitive.boolean)
+        assertFalse(status.getValue("ready").jsonPrimitive.boolean)
+        val reason = status.getValue("reason").jsonPrimitive.content
+        assertTrue(reason.contains("mounted"))
+        assertEquals(reason, runCatching { call("list", "/sdcard") }.exceptionOrNull()?.message)
+    }
+
     @Test fun statusReflectsAccessChangedWhilePermissionWasPending() = runBlocking {
         val result = call("status", permit = { _, _, _ ->
             snapshot = snapshot.copy(enabled = false, volumes = emptyList(), generation = 2)

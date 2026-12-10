@@ -10,11 +10,14 @@ internal object TerminalCommandGuide {
             listOf("pwd", "ls -la", "cat README.md", "cd .."))
         val tools = TerminalGuideSection("Check installed tools", "Check this terminal's PATH before using a tool. A missing command does not mean Ubuntu needs to be downloaded again. Agent environment_probe checks the selected tab without installing anything.",
             listOf("for tool in git curl wget node npm python3; do command -v \"\$tool\" || printf '%s missing\\n' \"\$tool\"; done"))
+        val storageSessionStep = if (com.baystudio.droide.BuildConfig.FDROID_NATIVE_SOURCE)
+            "Return to your current Ubuntu terminal or local CLI and open /sdcard/Download."
+        else "Return to Droide and open a new Ubuntu terminal or reconnect your local CLI to use the updated mount."
         val sharedFiles = TerminalGuideSection("Access shared files",
-            "1. Open Settings → Files & Workspace → User.\n2. Turn on Access shared files. Tap Android file access and allow Droide to access files in Android settings.\n3. Return to Droide, open a new Ubuntu terminal or reconnect your CLI, then check /sdcard/Download. Existing sessions keep their mounts.\nThis option requires Android 11+ and a build with device-storage support. Otherwise use the Android file picker, Import and Export. Shared-file edits are saved directly; agent permissions still apply. Keep toolchains and builds in the project workspace.",
+            "1. Open Settings → Files & Workspace → User.\n2. Turn on Access shared files and allow file access in Android settings.\n3. $storageSessionStep\nSettings lists the mounted volumes. In agent chat, use the storage tool to list available locations. Direct access requires Android 11+ and a build with device storage support. The system file picker supports project import and export. Shared-file edits take effect directly and follow the agent's permissions.",
             listOf("ls -la /sdcard/Download"))
         val projectFiles = TerminalGuideSection("Show project in Android Files",
-            "1. Open the project you want to share.\n2. In Settings → Files & Workspace → User, turn on Show project in Android Files.\n3. Open Android's file picker and its navigation menu. Select Droide · your project name to read or copy saved files.\nSave editor changes first. This is a separate, read-only option; it does not require Access shared files. If your file manager does not show document providers, use the system picker or Explorer Export. Turn the switch off to stop exposing that project.",
+            "1. Open the project you want to share.\n2. In Settings → Files & Workspace → User, turn on Show project in Android Files.\n3. Tap Open in Android Files to browse the saved project, or select Droide · your project name in the system file picker's navigation menu.\nSave editor changes first. This is a separate, read-only option; it does not require Access shared files. If your file manager does not show document providers, use the system picker or Explorer Export. Turn the switch off to stop exposing that project.",
             emptyList())
         val legacy = TerminalGuide("Legacy terminal", "This project uses Ubuntu ARM64. Open the Ubuntu terminal for commands and dependency installation.", listOf(basics))
         return when (profile) {

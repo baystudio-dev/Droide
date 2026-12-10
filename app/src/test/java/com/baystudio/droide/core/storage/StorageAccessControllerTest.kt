@@ -1,12 +1,17 @@
 package com.baystudio.droide.core.storage
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.os.Environment
 import android.os.UserHandle
 import android.os.storage.StorageManager
+import android.os.storage.StorageVolume
+import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import com.baystudio.droide.BuildConfig
 import java.io.File
+import java.util.concurrent.Executor
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -17,6 +22,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowEnvironment
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowStorageManager
 import org.robolectric.shadows.StorageVolumeBuilder
 
 @RunWith(RobolectricTestRunner::class)
@@ -29,7 +36,70 @@ class StorageAccessControllerTest {
         context.getSharedPreferences("device-storage", Context.MODE_PRIVATE).edit().clear().commit()
         controller = StorageAccessController(context)
         StorageEnvironmentShadow.granted = false
+        ShadowEnvironment.setExternalStorageDirectory(File("/storage/emulated/10").toPath())
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_UNMOUNTED)
         shadowOf(context.getSystemService(StorageManager::class.java)).resetStorageVolumeList()
+    }
+
+    @Test @Config(sdk = [30, 35]) fun mountedPrimaryIsAvailableWhenStorageManagerOmitsIt() {
+        if (!BuildConfig.DEVICE_STORAGE) return
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED_READ_ONLY)
+        val requested = controller.setEnabled(true)
+        assertTrue(requested.volumes.isEmpty())
+        StorageEnvironmentShadow.granted = true
+        val granted = controller.refresh()
+        val primary = granted.volumes.single()
+        assertTrue(primary.primary)
+        assertFalse(primary.writable)
+        assertEquals("/storage/emulated/10", primary.path)
+        assertEquals(granted, controller.state.value)
+        assertEquals(granted, controller.refresh())
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_UNMOUNTED)
+        val unmounted = controller.refresh()
+        assertTrue(unmounted.volumes.isEmpty())
+        assertTrue(unmounted.generation > granted.generation)
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED)
+        ShadowEnvironment.setExternalStorageDirectory(File("/data/user/10/private").toPath())
+        assertTrue(controller.refresh().volumes.isEmpty())
+    }
+
+    @Test fun permissionSettingsTryTheAppFirstAndFallBackOnActualLaunchFailure() {
+        if (!BuildConfig.DEVICE_STORAGE) return
+        val opened = mutableListOf<Intent>()
+        controller.openPermissionSettings { opened.add(it) }
+        assertEquals(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, opened.single().action)
+        assertEquals("package:${context.packageName}", opened.single().dataString)
+        for (failure in listOf(ActivityNotFoundException(), SecurityException())) {
+            opened.clear()
+            controller.openPermissionSettings {
+                opened.add(it)
+                if (opened.size == 1) throw failure
+            }
+            assertEquals(listOf(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), opened.map { it.action })
+        }
+        assertFalse(controller.refresh().granted)
+    }
+
+    @Test @Config(sdk = [30, 35], shadows = [StorageEnvironmentShadow::class, NotifyingStorageManagerShadow::class])
+    fun volumeNotificationRefreshesAReadySessionWhenTheCardAppearsLater() {
+        if (!BuildConfig.DEVICE_STORAGE) return
+        StorageEnvironmentShadow.granted = true
+        assertTrue(controller.setEnabled(true).volumes.isEmpty())
+        val manager = shadowOf(context.getSystemService(StorageManager::class.java)) as NotifyingStorageManagerShadow
+        val card = StorageVolumeBuilder("card", File("/storage/ABCD-1234"), "SD",
+            UserHandle.getUserHandleForUid(0), Environment.MEDIA_MOUNTED).build()
+        val watcher = requireNotNull(controller.observeVolumes { controller.refresh() })
+        manager.addStorageVolume(card)
+        manager.notifyChange(card)
+        ShadowLooper.idleMainLooper()
+        assertEquals("/storage/ABCD-1234", controller.state.value.volumes.single().path)
+        val last = controller.state.value
+        watcher.close()
+        manager.resetStorageVolumeList()
+        manager.notifyChange(card)
+        ShadowLooper.idleMainLooper()
+        assertEquals(last, controller.state.value)
     }
 
     @Test fun userChoiceAndOsGrantAreIndependentAndNeverSelfGranted() {
@@ -75,6 +145,25 @@ class StorageAccessControllerTest {
         assertFalse(state.supported); assertFalse(state.granted)
         assertTrue(state.volumes.isEmpty())
         assertThrows(IllegalStateException::class.java) { controller.setEnabled(true) }
+    }
+}
+
+@Implements(StorageManager::class)
+class NotifyingStorageManagerShadow : ShadowStorageManager() {
+    private val callbacks = mutableMapOf<StorageManager.StorageVolumeCallback, Executor>()
+
+    @Implementation(minSdk = 30)
+    fun registerStorageVolumeCallback(executor: Executor, callback: StorageManager.StorageVolumeCallback) {
+        callbacks[callback] = executor
+    }
+
+    @Implementation(minSdk = 30)
+    fun unregisterStorageVolumeCallback(callback: StorageManager.StorageVolumeCallback) {
+        callbacks.remove(callback)
+    }
+
+    fun notifyChange(volume: StorageVolume) {
+        callbacks.forEach { (callback, executor) -> executor.execute { callback.onStateChanged(volume) } }
     }
 }
 

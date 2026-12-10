@@ -42,6 +42,7 @@ import com.baystudio.droide.core.EditorRecoveryBridge
 import com.baystudio.droide.core.SafMirrorPhase
 import com.baystudio.droide.core.SafMirrorProgress
 import com.baystudio.droide.core.runSuspendCatching
+import com.baystudio.droide.core.storage.StorageAccessController
 import com.baystudio.droide.ui.WorkspaceNoticeHost
 import com.baystudio.droide.ui.IdeScreen
 import com.baystudio.droide.ui.DroideTheme
@@ -50,6 +51,7 @@ import com.baystudio.droide.ui.ProjectCatalogRecoveryEntry
 import com.baystudio.droide.ui.WorkspaceLoadingScreen
 import com.baystudio.droide.ui.WorkspaceStoppedScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -62,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var folderImportJob: Job? = null
     private var editorStatusBarRequest by mutableStateOf(EditorStatusBarRequest.FOLLOW_ORIENTATION)
     private var reviewExitDrafts by mutableStateOf(false)
+    private var storageVolumeChanges: AutoCloseable? = null
     private val appOwner get() = application as DroideApplication
 
     private val notificationPermission = activityResultRegistry.register(
@@ -413,8 +416,32 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (ApplicationWorkAdmission.isOpen && BuildConfig.DEVICE_STORAGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            storageVolumeChanges = try {
+                StorageAccessController.get(this).observeVolumes(::refreshDeviceStorage)
+            } catch (error: RuntimeException) {
+                Log.w("DroideStorage", "Android volume notifications are unavailable", error)
+                null
+            }
+        }
+    }
+
+    private fun refreshDeviceStorage() {
+        if (!ApplicationWorkAdmission.isOpen) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            try { StorageAccessController.get(this@MainActivity).refresh() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { Log.w("DroideStorage", "Could not refresh Android file access", error) }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (BuildConfig.DEVICE_STORAGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            refreshDeviceStorage()
+        }
         if (ApplicationWorkAdmission.isOpen && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             val preferences = getSharedPreferences("notification-access", MODE_PRIVATE)
@@ -471,7 +498,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        
+        try { storageVolumeChanges?.close() }
+        catch (error: RuntimeException) { Log.w("DroideStorage", "Could not unregister Android volume notifications", error) }
+        storageVolumeChanges = null
 
         try {
             if (ApplicationWorkAdmission.isOpen && ::workspaceModel.isInitialized) {

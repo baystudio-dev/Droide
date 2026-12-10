@@ -599,26 +599,26 @@ For images use generate_image operation=status, then models if needed. Account e
 ## 21. Shared files and Android Files access
 
 **Two separate options**
-**Access shared files** lets Droide and newly launched Ubuntu/CLI sessions use authorized Android shared storage. **Show project in Android Files** exposes one saved private project for reading/copying through Android's document picker. Neither option enables the other. They do not grant Android root or access to other apps' private data.
+**Access shared files** makes authorized Android storage available to Droide, its local Ubuntu terminals, and local CLI sessions. **Show project in Android Files** exposes one saved private project for reading/copying through Android's document picker. Neither option enables the other. They do not grant Android root or access to other apps' private data.
 
 **Enable Access shared files**
 1. Open **Settings → Files & Workspace → User** and turn on **Access shared files**.
 2. Tap **Android file access**, allow Droide's file access in Android settings, then return. Both the preference and the Android grant must be enabled.
-3. Open a new **Ubuntu** terminal or reconnect the external CLI. Check `pwd`, then `ls -la /sdcard/Download`. `/sdcard` aliases the primary volume for the current Android user; removable volumes use their reported paths.
+3. In your current **Ubuntu** terminal or local CLI, try `ls -la /sdcard/Download`. Use `/sdcard` for the primary volume of the current Android user. For removable volumes use the path shown in Settings or returned by the storage tool.
 4. If access is unavailable, check the displayed status, actual volume path and Android permission. This capability requires Android 11+ and a build with `DROIDE_DEVICE_STORAGE=true`. Android 10 and other builds retain the picker, Import, Export and linked-folder routes.
 
-Existing terminal, SSH and CLI processes retain their launch mounts. Turning the preference off blocks new admission; close those sessions or revoke access in Android settings when removing access. **Commands → Execution details** records the actual guest cwd and storage snapshot at launch; live shell exports and `cd` may differ.
+With Droide's source-built Linux engine, returning from Android settings updates access in the current local session. Turning the preference off removes shared paths from new opens. Android controls file descriptors a process already has open. Builds using the legacy prebuilt engine pick up new mounts when a terminal or CLI process starts. The storage tool checks the current grant on each call. An SSH session or a remote Device Workstation shell uses the remote device’s filesystem and permissions. **Commands → Execution details** records the workspace and storage configuration at launch.
 
 **Show a saved project in Android Files**
 1. Open the intended project and save the editor files you want to expose.
 2. In **Settings → Files & Workspace → User**, turn on **Show project in Android Files**.
-3. Open Android's system file picker and its navigation menu. Select **Droide · <project name>** to read or copy saved files. Some file managers do not show document providers; use the system picker or Explorer Export instead.
+3. Tap **Open in Android Files** to browse the saved project immediately. You can also select **Droide · <project name>** from the system file picker's navigation menu. If the device has no compatible Files app, use **Export** in Droide Explorer.
 4. Turn this option off to stop exposing that project. It is per-project and read-only. It does not autosave drafts, require all-files access, install Ubuntu or start terminal work.
 
 Internal state, credential paths, symlinks and stale project identities are excluded. Clients requiring seekable files or very large folder listings should use Explorer Export. Files already copied elsewhere remain at their chosen destination after unsharing.
 
 **Agent tools and synchronization**
-Use native `storage(operation="status")` or external `droide_storage` to check support, choice, grant and volumes. Status refreshes after approval and rejects a closed owner. Workspace tools remain project-relative. Storage operations take absolute shared paths, except project-relative import targets/export sources. For `list`, pass the returned `next_cursor` as `cursor` on the same directory to continue. `stat` supplies the version required for move/delete. Read output is bounded. Writes, copies, imports and exports create new files exclusively.
+In native chat, discover `storage` with `tool_search` if needed. Use `storage(operation="status")` or external `droide_storage` with `operation="status"` to check support, grant and mounted volumes in the current session. When `ready` is false, `reason` explains the next step. Status refreshes after approval and rejects a closed owner. Workspace tools remain project-relative. Storage operations take absolute shared paths, except project-relative import targets/export sources. For `list`, pass the returned `next_cursor` as `cursor` on the same directory to continue. `stat` supplies the version required for move/delete. Read output is bounded. Writes, copies, imports and exports create new files exclusively.
 
 Import uses the saved project repository and its unsaved-document guard. A CLI result labels the editor workspace explicitly; the CLI review copy receives the file through the next normal conflict-aware mirror refresh. Do not overwrite an active CLI copy or assume an import changed an unsaved editor buffer. Export reads saved project bytes.
 

@@ -29,6 +29,8 @@ internal class StorageOperationService(
             return@withContext status(latest).toString()
         }
         val snapshot = controller.refresh()
+        checkOwner()
+        accessIssue(snapshot)?.let { error(it) }
         fun checkCurrent() { checkOwner(); controller.requireCurrent(snapshot) }
         checkCurrent()
         val path = args.string("path")
@@ -339,14 +341,25 @@ internal class StorageOperationService(
         private fun sameFileMetadata(a: AnchoredWorkspaceFiles.Observation, b: AnchoredWorkspaceFiles.Observation) =
             a.attributes.fileKey() == b.attributes.fileKey() && a.attributes.size() == b.attributes.size() &&
                 a.attributes.lastModifiedTime() == b.attributes.lastModifiedTime()
+        private fun accessIssue(snapshot: StorageAccessSnapshot): String? = when {
+            !snapshot.supported -> "Direct shared storage requires Android 11 or later and a build with device storage support. Use the Android file picker to import or export."
+            !snapshot.enabled -> "Turn on Access shared files in Droide Settings > Files & Workspace."
+            !snapshot.granted -> "Grant Android file access to Droide in system settings, then check storage status again."
+            snapshot.volumes.isEmpty() -> "Android has not reported a mounted shared volume. Check that the volume is mounted, then request locations again."
+            else -> null
+        }
+
         private fun status(snapshot: StorageAccessSnapshot) = buildJsonObject {
+            val issue = accessIssue(snapshot)
             put("supported", snapshot.supported); put("enabled", snapshot.enabled); put("granted", snapshot.granted)
+            put("ready", issue == null)
+            if (issue != null) put("reason", issue)
             put("generation", snapshot.generation)
             put("locations", buildJsonArray { snapshot.volumes.forEach { volume -> add(buildJsonObject {
                 put("path", volume.path); put("label", volume.label); put("writable", volume.writable)
                 if (volume.primary) put("terminal_alias", "/sdcard")
             }) } })
-            put("note", "Shared-file changes are direct, outside project diff/Undo. New mounts require a new terminal or reconnected CLI. Private app data remains Android-protected. Project import/export uses saved bytes; shared storage is not a POSIX build workspace.")
+            put("note", "Shared-file changes are direct, outside project diff/Undo. This tool uses the current Android grant independently of shell mounts. Private app data remains Android-protected. Project import/export uses saved bytes; shared storage is not a POSIX build workspace.")
         }
     }
 }

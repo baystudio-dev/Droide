@@ -114,7 +114,7 @@ internal class AgentToolSelection {
             put("type", "function")
             put("function", buildJsonObject {
                 put("name", "tool_search")
-                put("description", "Find and load additional tools for the next request by capability or exact name. Covers Droide help/handbook, browser/web research, documents/PDF/DOCX, audio/transcription, image generation/media, IDE/build/test/LSP, toolchains/extensions, Git, subagents, recovery, MCP and installed plugin/custom tools. Use English keywords or exact names, e.g. droide_help, browser, document, audio, generate_image, ide, task, mcp. Empty query lists the permitted catalog with pagination. Do not inventory tools without a task. Core tools are already callable. Loading is metadata only; execution still needs normal permissions.")
+                put("description", "Find and load additional tools for the next request by capability or exact name. Covers Android shared files (/sdcard, Downloads: search for storage), Droide help/handbook, browser/web research, documents/PDF/DOCX, audio/transcription, image generation/media, IDE/build/test/LSP, toolchains/extensions, Git, subagents, recovery, MCP and installed plugin/custom tools. Use English keywords or exact names, e.g. droide_help, browser, document, audio, generate_image, ide, task, mcp. Empty query lists the permitted catalog with pagination. Do not inventory tools without a task. Core tools are already callable. Loading is metadata only; execution still needs normal permissions.")
                 put("parameters", buildJsonObject {
                     put("type", "object")
                     put("properties", buildJsonObject {

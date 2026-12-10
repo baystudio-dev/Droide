@@ -18,7 +18,7 @@ class ExternalStorageToolsTest {
     private val root = Files.createTempDirectory("external-storage-tools").toFile()
     private val project = File(root, "project").apply { mkdir() }
     private val device = File(root, "device").apply { mkdir() }
-    private val snapshot = StorageAccessSnapshot(true, true, true, listOf(SharedStorageVolume(device.path, "Device", true, true)), 3)
+    private var snapshot = StorageAccessSnapshot(true, true, true, listOf(SharedStorageVolume(device.path, "Device", true, true)), 3)
     private val source = object : StorageAccessSource {
         override fun refresh() = snapshot
         override fun requireCurrent(snapshot: StorageAccessSnapshot) { check(snapshot == this@ExternalStorageToolsTest.snapshot) }
@@ -33,6 +33,46 @@ class ExternalStorageToolsTest {
         PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW))), ApprovalManager(), {},
         storage = StorageOperationService(source, files))
     @After fun cleanup() { bridge.close(); PathSecurity.deleteTreeNoFollow(root) }
+
+    @Test fun aConnectedCliAndAcpSeeGrantAndRevocationOnTheNextCall() = runBlocking {
+        val mounted = snapshot
+        snapshot = mounted.copy(enabled = false, granted = false, volumes = emptyList(), generation = 1)
+        File(device, "sample.txt").writeText("available without reconnecting")
+        val binding = ExternalIdeToolRegistry.bind("storage-live-change", project, bridge)
+        val session = AcpBrowserSession(coroutineContext.job)
+        val acp = ExternalIdeToolRegistry.forAcp(binding, session)
+        suspend fun call(token: String, operation: String): String {
+            val args = buildJsonObject {
+                put("operation", operation)
+                if (operation == "read") put("path", "/sdcard/sample.txt")
+            }
+            return ExternalIdeToolRegistry.call(binding.workspaceId, token, "droide_storage", args)
+        }
+        try {
+            session.begin("unchanged", WorkspaceAgentMode.PLAN)
+            val initialization = ExternalIdeProtocol.rpc(binding.workspaceId, acp.token,
+                """{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
+            val instructions = Json.parseToJsonElement(initialization).jsonObject.getValue("result").jsonObject
+                .getValue("instructions").jsonPrimitive.content
+            assertTrue(instructions.contains("droide_storage"))
+            for (token in listOf(binding.token, acp.token)) {
+                val status = call(token, "status")
+                assertTrue(status.contains("\"ready\":false"))
+                assertTrue(runCatching { call(token, "read") }.isFailure)
+            }
+            snapshot = mounted
+            for (token in listOf(binding.token, acp.token)) {
+                assertTrue(call(token, "status").contains("\"ready\":true"))
+                assertTrue(call(token, "read").contains("available without reconnecting"))
+            }
+            snapshot = mounted.copy(granted = false, volumes = emptyList(), generation = 4)
+            for (token in listOf(binding.token, acp.token)) {
+                assertTrue(call(token, "status").contains("\"granted\":false"))
+                val denied = runCatching { call(token, "read") }.exceptionOrNull()
+                assertTrue(denied?.message.orEmpty().contains("Android file access"))
+            }
+        } finally { session.close(); ExternalIdeToolRegistry.unbind(binding) }
+    }
 
     @Test fun bridgeUsesSharedStorageServiceWithoutRelaxingLegacyWorkspacePaths() = runBlocking {
         val output = File(device, "result.txt")

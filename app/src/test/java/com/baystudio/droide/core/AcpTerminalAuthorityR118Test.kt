@@ -10,15 +10,18 @@ import org.junit.Test
 
 /** Lifecycle races use a fake process host: no external command is executed. */
 class AcpTerminalAuthorityR118Test {
-    private fun fixture(block: suspend Fixture.() -> Unit) = runBlocking {
-        val f = Fixture()
+    private fun fixture(
+        executionScope: ProcessExecutionScope = ProcessExecutionScope.DEVICE_ADB,
+        block: suspend Fixture.() -> Unit,
+    ) = runBlocking {
+        val f = Fixture(executionScope)
         try { withTimeout(5_000) { f.block() } }
         finally {
             f.finishCleanup?.complete(Unit)
             f.controller.close(); f.owner.stopAndAwait(); f.scope.cancel(); f.root.deleteRecursively()
         }
     }
-    private class Fixture {
+    private class Fixture(val hostScope: ProcessExecutionScope) {
         val root = Files.createTempDirectory("acp-r118-authority").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val approvals = ApprovalManager()
@@ -30,7 +33,7 @@ class AcpTerminalAuthorityR118Test {
         var finishCleanup: CompletableDeferred<Unit>? = null
         val owner = SessionHostedProcessOwner()
         val host = object : StdioProcessHost {
-            override val executionScope = ProcessExecutionScope.DEVICE_ADB
+            override val executionScope = hostScope
             override suspend fun resolveExecutable(command: String) = "/fixture/$command"
             override suspend fun pathMapper() = WorkspacePathMapper(root, root.canonicalPath)
             override suspend fun start(argv: List<String>, environment: Map<String, String>, resourceLimits: ProcessResourceLimits?): HostedStdioProcess {
@@ -55,6 +58,36 @@ class AcpTerminalAuthorityR118Test {
             while (approvals.pending.value == null) delay(5)
             return approvals.pending.value!!
         }
+    }
+
+    @Test fun localStorageCwdReturnsARetryThatKeepsProjectAndProcessApproval() = fixture(ProcessExecutionScope.LOCAL_LINUX_ARM64) {
+        val request = buildJsonObject {
+            put("command", "fixture"); put("sessionId", "session")
+            put("cwd", "/storage/emulated/0/Download")
+            put("args", buildJsonArray { add("/storage/emulated/0/Download/file.txt") })
+        }
+        val message = runCatching { controller.create(request) }.exceptionOrNull()?.message.orEmpty()
+        assertTrue(message, "omit cwd" in message && "droide_storage" in message)
+        assertEquals(0, starts)
+        assertNull(approvals.pending.value)
+        coroutineScope {
+            val retried = async { controller.create(JsonObject(request - "cwd")) }
+            val approval = pending()
+            assertTrue(approval.detail.contains("/storage/emulated/0/Download/file.txt"))
+            approvals.resolve(approval.id, ApprovalResolution.ALLOW_ONCE)
+            retried.await()
+            assertEquals(1, starts)
+        }
+    }
+
+    @Test fun adbDeviceCwdKeepsItsOwnWorkspaceBoundary() = fixture {
+        val request = buildJsonObject {
+            put("command", "fixture"); put("sessionId", "session"); put("cwd", "/sdcard/Download")
+        }
+        val message = runCatching { controller.create(request) }.exceptionOrNull()?.message.orEmpty()
+        assertTrue(message, "escaped the workspace" in message)
+        assertFalse("droide_storage" in message)
+        assertEquals(0, starts)
     }
     @Test fun releasedTerminalRemainsOwnedUntilItsCleanupReceipt() = fixture {
         finishCleanup = CompletableDeferred()

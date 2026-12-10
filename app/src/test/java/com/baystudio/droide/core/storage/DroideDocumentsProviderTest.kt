@@ -1,7 +1,10 @@
 package com.baystudio.droide.core.storage
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
+import android.database.ContentObserver
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import com.baystudio.droide.core.PathSecurity
@@ -42,6 +45,62 @@ class DroideDocumentsProviderTest {
         provider.queryRoots(null).use {
             assertEquals(1, it.count); assertTrue(it.moveToFirst())
             assertEquals("Droide · Fixture", it.getString(it.getColumnIndexOrThrow(DocumentsContract.Root.COLUMN_TITLE)))
+        }
+    }
+
+    @Test fun openPickerCursorsCanObserveAProjectBeingSharedAndRevoked() {
+        val authority = "${context.packageName}.documents"
+        val roots = DocumentsContract.buildRootsUri(authority)
+        var rootChanges = 0
+        var listingChanges = 0
+        provider.queryRoots(null).use { original ->
+            assertEquals(roots, original.notificationUri)
+            original.registerContentObserver(object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) { rootChanges++ }
+            })
+            store.setShared(root, "Fixture", true)
+            assertTrue("A picker opened while no projects were shared must refresh", rootChanges > 0)
+            provider.queryRoots(null).use { published ->
+                assertTrue(published.moveToFirst())
+                val doc = published.getString(published.getColumnIndexOrThrow(DocumentsContract.Root.COLUMN_DOCUMENT_ID))
+                provider.queryChildDocuments(doc, null, sortOrder = null).use { children ->
+                    children.registerContentObserver(object : ContentObserver(null) {
+                        override fun onChange(selfChange: Boolean) { listingChanges++ }
+                    })
+                    store.setShared(root, "Fixture", false)
+                    assertTrue("An open listing must receive revocation", listingChanges > 0)
+                    assertThrows(FileNotFoundException::class.java) { provider.queryChildDocuments(doc, null, sortOrder = null) }
+                }
+            }
+        }
+        provider.queryRoots(null).use { assertEquals(0, it.count) }
+    }
+
+    @Test fun restoringSharedProjectsRefreshesOnlyValidOptInsAndKeepsTheirIds() {
+        val other = File(root.parentFile, "second-share").apply { mkdirs() }
+        val removed = requireNotNull(store.setShared(root, "Removed", true))
+        val kept = requireNotNull(store.setShared(other, "Kept", true))
+        store.setShared(root, "Removed", false)
+        val restored = SharedWorkspaceStore(context)
+        val component = ComponentName(context, DroideDocumentsProvider::class.java)
+        assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, context.packageManager.getComponentEnabledSetting(component))
+        provider.queryRoots(null).use { cursor ->
+            var changes = 0
+            cursor.registerContentObserver(object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) { changes++ }
+            })
+            restored.restorePickerVisibility()
+            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, context.packageManager.getComponentEnabledSetting(component))
+            assertTrue(changes > 0)
+            assertEquals(listOf(kept), restored.entries())
+            assertThrows(FileNotFoundException::class.java) {
+                provider.queryDocument(SharedDocumentIds.encode(removed.id, ""), null)
+            }
+            restored.setShared(other, "Kept", false)
+            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, context.packageManager.getComponentEnabledSetting(component))
+            val lastChange = changes
+            restored.restorePickerVisibility()
+            assertEquals(lastChange, changes)
         }
     }
 

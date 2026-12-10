@@ -17,6 +17,7 @@ internal object ExecutionDiagnostics {
             environment.forEach { (key, value) -> appendLine("$key=$value") }
             appendLine("Shared storage at launch (generation ${storage.generation}): " +
                 storage.paths.joinToString().ifEmpty { "not mounted" })
+            if (storage.live) appendLine("This session follows current shared-storage access. Check Settings for mounted volumes.")
             append("$omittedVariables other environment values omitted. Launch snapshot; live shell exports may differ.")
         }
     }

@@ -87,7 +87,7 @@ internal class AcpTerminalController(
         val args = (params["args"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
         val environment = parseEnvironment(params["env"] as? JsonArray)
         val cwd = params["cwd"]?.jsonPrimitive?.contentOrNull ?: mapper.remoteRoot
-        val cwdLocal = mapper.remoteToLocal(cwd) ?: error("ACP terminal cwd escaped the workspace")
+        val cwdLocal = mapper.requireAcpWorkspacePath(cwd, processHost.executionScope, "terminal cwd")
         val outputLimit = (params["outputByteLimit"]?.jsonPrimitive?.longOrNull ?: DEFAULT_OUTPUT_BYTES.toLong())
             .coerceIn(0L, MAX_OUTPUT_BYTES.toLong()).toInt()
         val resolved = processHost.resolveExecutable(command) ?: error("ACP terminal executable '$command' is unavailable")

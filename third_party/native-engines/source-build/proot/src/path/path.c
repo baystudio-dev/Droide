@@ -450,7 +450,7 @@ int detranslate_path(Tracee *tracee, char path[PATH_MAX], const char t_referrer[
 
 			binding_referree = get_path_binding(tracee, HOST, path);
 			binding_referrer = get_path_binding(tracee, HOST, t_referrer);
-			assert(binding_referrer != NULL);
+			if (binding_referrer == NULL) return -EACCES; /* Storage permission may have changed. */
 
 			/* Resolve bindings for symlinks that belong
 			 * to a binding and point to the same binding.

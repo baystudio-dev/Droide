@@ -17,7 +17,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 class DroideDocumentsProvider : DocumentsProvider() {
-    private val store get() = SharedWorkspaceStore(requireNotNull(context))
+    private val store by lazy { SharedWorkspaceStore(requireNotNull(context)) }
     override fun onCreate() = true
 
     override fun queryRoots(projection: Array<out String>?): Cursor = filledCursor(projection ?: ROOT_COLUMNS) { cursor ->
@@ -162,6 +162,8 @@ class DroideDocumentsProvider : DocumentsProvider() {
     private inline fun filledCursor(columns: Array<out String>, fill: (MatrixCursor) -> Unit): Cursor {
         val cursor = MatrixCursor(columns)
         try {
+            // Both the roots and already-open listings change when a share is toggled.
+            cursor.setNotificationUri(requireNotNull(context).contentResolver, store.rootsUri)
             fill(cursor)
             return cursor
         } catch (failure: Throwable) {

@@ -113,13 +113,16 @@ static void print_bindings(const Tracee *tracee)
 	}
 }
 
+#include "path/droide-storage.h"
+
 /**
  * Get the binding for the given @path (relatively to the given
  * binding @side).
  */
 Binding *get_binding(const Tracee *tracee, Side side, const char path[PATH_MAX])
 {
-	Binding *binding;
+	Binding *binding = droide_storage_binding(side, path);
+	if (binding != NULL) return binding;
 	size_t path_length = strlen(path);
 
 	/* Sanity checks.  */
@@ -173,9 +176,13 @@ const char *get_path_binding(const Tracee *tracee, Side side, const char path[PA
 	const Binding *binding;
 
 	binding = get_binding(tracee, side, path);
-	if (!binding)
+	if (!binding || binding == &storage.denied)
 		return NULL;
 
+	/* The next live lookup may replace its scratch result. Keep a returned
+	 * path valid for the caller's entire syscall (e.g. readlink translation). */
+	if (binding == &storage.result)
+		return talloc_strdup(tracee->ctx, side == GUEST ? binding->guest.path : binding->host.path);
 	switch (side) {
 	case GUEST:
 		return binding->guest.path;
@@ -243,6 +250,7 @@ int substitute_binding(const Tracee *tracee, Side side, char path[PATH_MAX])
 	const Binding *binding;
 
 	binding = get_binding(tracee, side, path);
+	if (binding == &storage.denied) return -EACCES;
 	if (!binding)
 		return -ENOENT;
 
@@ -266,7 +274,8 @@ int substitute_binding(const Tracee *tracee, Side side, char path[PATH_MAX])
 		return -EACCES;
 	}
 
-	substitute_path_prefix(path, ref->length, reverse_ref->path, reverse_ref->length);
+	if (substitute_path_prefix(path, ref->length, reverse_ref->path, reverse_ref->length) >= PATH_MAX)
+		return -ENAMETOOLONG;
 
 	return 1;
 }

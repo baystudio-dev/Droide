@@ -374,8 +374,39 @@ class AcpWorkspaceConsistencyR117Test {
         val other = File(f.root, "other-project").apply { mkdirs() }
         File(other, "file.txt").writeText("other project")
         f.request("other", "fs/write_text_file", File(other, "file.txt").path, "wrong project write")
-        assertError(f.reply("other"))
+        val response = f.reply("other")
+        assertError(response)
+        assertFalse("droide_storage" in response.toString())
         assertEquals("other project", File(other, "file.txt").readText())
         assertTrue(f.rpc.drainDirectWrites().isEmpty())
+    }
+
+    @Test fun sharedPathsTellTheAgentHowToReachDeviceStorageInTheCurrentSession() = fixture { f ->
+        val path = "/sdcard/Download/example.txt"
+        f.rpc.beginTurn(WorkspaceAgentMode.PLAN)
+        f.request("read", "fs/read_text_file", path)
+        val read = f.reply("read")
+        f.rpc.beginTurn(WorkspaceAgentMode.EDIT)
+        f.request("write", "fs/write_text_file", path, "example")
+        for (response in listOf(read, f.reply("write"))) {
+            assertError(response)
+            val message = response.getValue("error").jsonObject.getValue("message").jsonPrimitive.content
+            assertTrue(message, "droide_storage" in message && "status" in message)
+        }
+        assertNull(f.approvals.pending.value)
+        assertTrue(f.rpc.drainDirectWrites().isEmpty())
+    }
+
+    @Test fun sharedMountAliasRequiresACompletePathComponent() = fixture { f ->
+        val paths = mapOf("/mnt/sdcard" to true, "/mnt/sdcard/Download/note.txt" to true,
+            "/mnt/sdcard-backup/note.txt" to false)
+        for ((path, expectStorageHint) in paths) {
+            f.request(path, "fs/read_text_file", path)
+            val response = f.reply(path)
+            assertError(response)
+            val message = response.getValue("error").jsonObject.getValue("message").jsonPrimitive.content
+            assertEquals(path, expectStorageHint, "droide_storage" in message)
+        }
+        assertNull(f.approvals.pending.value)
     }
 }

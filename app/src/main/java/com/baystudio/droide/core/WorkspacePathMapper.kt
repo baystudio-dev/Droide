@@ -73,3 +73,22 @@ class WorkspacePathMapper(localRoot: File, remoteRoot: String) {
 
     private fun fileUri(path: String): String = URI("file", "", path, null).toString()
 }
+
+private val androidSharedPathRoots = listOf("/sdcard", "/storage", "/mnt/sdcard")
+
+/** ACP file requests and terminal working directories belong to the project mirror.
+ * On a local host, direct the CLI to the separate Android storage capability. */
+internal fun WorkspacePathMapper.requireAcpWorkspacePath(
+    path: String,
+    executionScope: ProcessExecutionScope,
+    operation: String,
+): File {
+    remoteToLocal(path)?.let { return it }
+    val boundary = "ACP $operation escaped the workspace"
+    if (executionScope == ProcessExecutionScope.LOCAL_LINUX_ARM64 &&
+        androidSharedPathRoots.any { root -> path == root || path.startsWith("$root/") }) {
+        error("$boundary. For Android shared files, call droide_storage with operation=status if advertised. " +
+            "For terminal/create, omit cwd and pass the absolute shared path as a command argument.")
+    }
+    error(boundary)
+}

@@ -1913,7 +1913,7 @@ internal class AcpNdjsonConnection(
 
     private suspend fun handleRead(id: JsonElement, params: JsonObject) {
         val path = params["path"]?.jsonPrimitive?.contentOrNull ?: error("ACP read path is missing")
-        val local = mapper.remoteToLocal(path) ?: error("ACP read escaped the workspace")
+        val local = mapper.requireAcpWorkspacePath(path, processHost.executionScope, "read")
         val rel = local.relativeTo(files.root).invariantSeparatorsPath
         val binding = readSessionBinding ?: error("ACP session is not bound")
         val sid = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: error("ACP read session id is missing")
@@ -1981,7 +1981,7 @@ internal class AcpNdjsonConnection(
         val content = params["content"]?.jsonPrimitive?.contentOrNull ?: error("ACP write content is missing")
         val bytes = content.toByteArray(Charsets.UTF_8)
         require(bytes.size <= AcpWorkspaceText.MAX_BYTES) { "ACP write is too large" }
-        val local = mapper.remoteToLocal(path) ?: error("ACP write escaped the workspace")
+        val local = mapper.requireAcpWorkspacePath(path, processHost.executionScope, "write")
         val rel = local.relativeTo(files.root).invariantSeparatorsPath
         val canonicalRemotePath = mapper.localToRemote(local)
         val identity = AcpPermissionIdentities.mutation(canonicalRemotePath, content, rel)

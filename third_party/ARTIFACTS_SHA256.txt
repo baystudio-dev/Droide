@@ -375,6 +375,7 @@ e7d2e28389baee06c3f95831a34857fabbee8a1a099be4d23eb1741424babe8a  third_party/na
 eb8317c4a754d97cb975ecb12f89a467492736dd497d6b7c2d79816a51476a6b  third_party/native-engines/qemu/retired-packaged-runtime-2026-10-16/pre-retirement/tools/generate_runtime_legal_inventory.py
 888830991faf35b41a1b99da1fbbc6e3707710be0d9cbaeb1abb1e879c215bad  third_party/native-engines/qemu/retired-packaged-runtime-2026-10-16/pre-retirement/tools/verify_bundled_runtime.py
 31ef707f6a425b7c04da56814465fc860a4bbf06087a5cce95e69424bb12d398  third_party/native-engines/qemu/retired-packaged-runtime-2026-10-16/pre-retirement/tools/verify_runtime_licenses.py
+1044be956cdd263b8c89579fe2151d3672252d240fda03dbfa22b2c614119551  third_party/native-engines/source-build/proot/src/path/droide-storage.h
 551466858848fdd0c349b9a842414fc15861cd8abc976547bdb5d4e8f5163d3c  third_party/termux/README.md
 f849840b2ddb4e58e27a7d055df6e696c06a9ad6b48d357a13788f0a0b4a256e  third_party/termux/SHA256SUMS
 c774ba349138aa303cf0af8555ff36599fd58bcc248782e4eb4cee0573a37799  third_party/termux/TERMUX_LICENSE.md
@@ -1619,7 +1620,7 @@ d0ed34d0a4f2928be2f0fca72021c3810ed9aba1dcaeb8beb606ee071b73580b  third_party/ka
 adcfe8f9d3612dc4d130032287cd76ae1d4beba4cdd9ecc35c466f4a0232aa01  third_party/kadb/mdns-source/commonMain/com/flyfishxu/kadb/mdns/internal/MdnsRegistry.kt
 9c1f3b634cab32ed42df3cc2b61034d91840ff4dfc0f0e716d73793d3e2f3d64  third_party/kadb/mdns-source/commonMain/com/flyfishxu/kadb/mdns/internal/MdnsServiceKey.kt
 b55c7634c3f147d3b1fa5db7ba0bb7a463c0a6ec8b02ecd672476429735fd9bd  third_party/kadb/mdns-source/commonMain/com/flyfishxu/kadb/mdns/internal/MdnsServiceTypeParser.kt
-d3f74c0282e68b51f444f630b33f93169d78a94a4c0ed79cae8fd36c1681e3b8  third_party/native-engines/source-build/manifest.json
+1c3db14831eb78fc8a809306efe233049f288d0a4c3211bdda0ccb0b06b62abc  third_party/native-engines/source-build/manifest.json
 0ffa6454acbe7e410ac6f0007df83b9b3161fe55484c1f4b87487c0f2d228a6d  third_party/native-engines/source-build/proot/COPYING
 ba0cae195ddcbc4c405b8aa9fdd822ef44fecac4dc6246c0e21cd8e3774ecb68  third_party/native-engines/source-build/proot/src/.check_process_vm.c
 92c0511279590d6f0d4f193eb46b19a35654db39be3575d24d894070c05aef7f  third_party/native-engines/source-build/proot/src/.check_seccomp_filter.c
@@ -1708,7 +1709,7 @@ d8c04d66c9cb171de1ab65ced1dc18dcdc7658f73efd9b70e423753f0ad44698  third_party/na
 c3b1cfa4b25a817bb1b5168109ad012c12ccf21ef45421e3b4d75f6e18f1414f  third_party/native-engines/source-build/proot/src/loader/loader-info.awk
 b50e32641dd421726af89c7655cbe8431372fe1568b86648e6e4ea847d2c86a7  third_party/native-engines/source-build/proot/src/loader/loader.c
 dbc1be8fe03c6cbfdd24f2563aa3ecdea945de574d6795f4ce2a65f157e900a9  third_party/native-engines/source-build/proot/src/loader/script.h
-707d8c8d809c5b0b0a1f1635032433b1c02b6221e86d27dbd943238f67ae1d9a  third_party/native-engines/source-build/proot/src/path/binding.c
+e57abfe0065cea6c0a158836b7252afc39ff8fa90ab1cca8299d34571e82f73b  third_party/native-engines/source-build/proot/src/path/binding.c
 07c1bb9ba34c8d9be991d8b041f301c3cde5b147df7eb5e95ade6eb0c9197486  third_party/native-engines/source-build/proot/src/path/binding.h
 555a057e39acb3aed8943e7876ff17e36fda9c346857cfffd79215a307bef953  third_party/native-engines/source-build/proot/src/path/canon.c
 f501fd4038989f185a49b88384b80a1ce9a77d11bc5d8b05116771b3473accf9  third_party/native-engines/source-build/proot/src/path/canon.h
@@ -1716,7 +1717,7 @@ f501fd4038989f185a49b88384b80a1ce9a77d11bc5d8b05116771b3473accf9  third_party/na
 740460216fd418bfffeebe0b1cf931f6c143436b4751ec7d31bb9f3cad79be1b  third_party/native-engines/source-build/proot/src/path/f2fs-bug.h
 10c2de92b30d58e1cdc9ff5119c2205943490aafa6af94d988695caf9f3f6489  third_party/native-engines/source-build/proot/src/path/glue.c
 0fabb36c1ad91e62ebe55c300b5383b4c059072b8b7f84275fbc905a7e54b2d4  third_party/native-engines/source-build/proot/src/path/glue.h
-38741656ff86d7cab7a0168db642c0b07881adfe6c492db4e614a16bf8d15336  third_party/native-engines/source-build/proot/src/path/path.c
+450fdf4dcb015d5e06dd20b54a8dabd87dc122765487ff513a1641df21181de5  third_party/native-engines/source-build/proot/src/path/path.c
 e3db91323d002b7860cc1204c3841fda99f2aab0862d33512ff03d57e117213a  third_party/native-engines/source-build/proot/src/path/path.h
 7f1730ac4e08dd643362607b0d2f82c914a8df10a691d080938c7c07d0a6da1d  third_party/native-engines/source-build/proot/src/path/proc.c
 ca905c99414b743a5690c845aed76cabb58aba0cdd665c241c8ee3cf6a45a118  third_party/native-engines/source-build/proot/src/path/proc.h
