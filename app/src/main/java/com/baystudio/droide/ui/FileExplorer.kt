@@ -52,9 +52,10 @@ fun FileExplorer(
     exportStatusLabel: String? = null,
     onDismissExportStatus: (() -> Unit)? = null,
     preparePathMutation: suspend (List<String>) -> Unit = {},
+    onSaveAll: (() -> Unit)? = null,
 ) {
     key(files.root.absolutePath, state) {
-        WorkspaceFileExplorer(files, state, refreshController, refreshLease, onOpen, canMutatePath, onRenamed, onDeleted, safLinked, onReconcileSaf, imports, onBeforeImport, onExport, onExportStatus, exportStatusLabel, onDismissExportStatus, preparePathMutation)
+        WorkspaceFileExplorer(files, state, refreshController, refreshLease, onOpen, canMutatePath, onRenamed, onDeleted, safLinked, onReconcileSaf, imports, onBeforeImport, onExport, onExportStatus, exportStatusLabel, onDismissExportStatus, preparePathMutation, onSaveAll)
     }
 }
 
@@ -79,6 +80,7 @@ private fun WorkspaceFileExplorer(
     exportStatusLabel: String?,
     onDismissExportStatus: (() -> Unit)?,
     preparePathMutation: suspend (List<String>) -> Unit,
+    onSaveAll: (() -> Unit)?,
 ) {
     val scope = rememberWorkspaceCoroutineScope()
     val ctx = LocalContext.current
@@ -522,6 +524,12 @@ private fun WorkspaceFileExplorer(
                             DropdownMenuItem(text = { Text("New folder") }, onClick = { toolbarMenu = false; newFolder() })
                             DropdownMenuItem(text = { Text("Refresh Explorer and linked folder") }, enabled = !syncBusy,
                                 onClick = { toolbarMenu = false; refresh() })
+                            HorizontalDivider()
+                        }
+                        onSaveAll?.let { save ->
+                            DropdownMenuItem(text = { Text("Save All") }, enabled = !mutationBusy,
+                                leadingIcon = { Icon(Icons.Default.Save, null) },
+                                onClick = { toolbarMenu = false; save() })
                             HorizontalDivider()
                         }
                         DropdownMenuItem(text = { Text("Undo Move") }, enabled = !mutationBusy && state.undoMoves.isNotEmpty(),

@@ -29,6 +29,7 @@ internal fun ComposeContentTestRule.TestFileExplorer(
     exportStatusLabel: String? = null,
     onDismissExportStatus: (() -> Unit)? = null,
     preparePathMutation: suspend (List<String>) -> Unit = {},
+    onSaveAll: (() -> Unit)? = null,
 ) {
     val scheduler = remember(this) {
         val environment = ReflectionHelpers.getField<Any>(this, "environment")
@@ -47,5 +48,6 @@ internal fun ComposeContentTestRule.TestFileExplorer(
     SideEffect { refresh.updateVisibility(lease, true, true, showTree) }
     DisposableEffect(refresh) { onDispose { refresh.detach(lease); refresh.close() } }
     FileExplorer(files, state, refresh, lease, onOpen, canMutatePath, onRenamed, imports = imports, onExport = onExport,
-        onExportStatus = onExportStatus, exportStatusLabel = exportStatusLabel, onDismissExportStatus = onDismissExportStatus, preparePathMutation = preparePathMutation)
+        onExportStatus = onExportStatus, exportStatusLabel = exportStatusLabel, onDismissExportStatus = onDismissExportStatus,
+        preparePathMutation = preparePathMutation, onSaveAll = onSaveAll)
 }

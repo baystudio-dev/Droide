@@ -1174,7 +1174,8 @@ internal fun EditorPane(
                         mutationBinding = EditorNativeMutationBinding(
                             owner = this,
                             isCurrent = { editorRef === this && document.nativeMutationBinding === mutationBinding &&
-                                acceptsMutations && document.canEdit },
+                                acceptsMutations },
+                            editAllowed = { document.canEdit },
                             captureSettled = { settleWorkspaceMutation(); nativeCapture?.invoke() },
                             replaceAndPublish = { expectedText, replacement, publish ->
                                 check(text.toString() == expectedText) { "Native editor changed after review" }

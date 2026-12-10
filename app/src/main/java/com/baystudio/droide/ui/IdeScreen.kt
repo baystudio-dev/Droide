@@ -507,6 +507,13 @@ internal fun IdeScreen(
         // suspends, immediately before Build/Run/Debug/close or project handoff.
         return saves.saveAllBefore { persistEditorState() }.continuationFailure()
     }
+    fun requestSaveAll() {
+        launchUserAction {
+            val failure = saveAllDirty()
+            snackbarHostState.showSnackbar(if (failure == null) "All files saved"
+                else "Save needs attention for ${failure.first}: ${failure.second.message}")
+        }
+    }
     suspend fun prepareExecution(): Pair<String, Throwable>? =
         saves.prepareExecution(recoveryAvailability) { persistEditorState() }.continuationFailure()
     suspend fun workstationSupported(): Boolean { if (deviceBridgeState.supported) return true; snackbarHostState.showSnackbar("Wireless Debugging requires Android 11 or newer. Local Linux Run and Tasks remain available on supported ARM64 devices."); return false }
@@ -880,11 +887,7 @@ internal fun IdeScreen(
                         true
                     }
                     ctrlShift && event.keyCode == AndroidKeyEvent.KEYCODE_S -> {
-                        launchUserAction {
-                            val failure = saveAllDirty()
-                            if (failure == null) { snackbarHostState.showSnackbar("All files saved") }
-                            else snackbarHostState.showSnackbar("Save needs attention for ${failure.first}: ${failure.second.message}")
-                        }
+                        requestSaveAll()
                         true
                     }
                     ctrl && event.keyCode == AndroidKeyEvent.KEYCODE_S -> {
@@ -1231,6 +1234,7 @@ internal fun IdeScreen(
                             state = explorerState,
                             refreshController = explorerRefresh,
                             refreshLease = explorerLease,
+                            onSaveAll = ::requestSaveAll,
                             imports = imports,
                             onExport = if (ExportRolloutPolicy.newExportsEnabled) exportUi.open else null,
                             onExportStatus = exportUi.showStatus, exportStatusLabel = exportUi.statusLabel,
@@ -1282,6 +1286,7 @@ internal fun IdeScreen(
                                 state = explorerState,
                                 refreshController = explorerRefresh,
                                 refreshLease = explorerLease,
+                                onSaveAll = ::requestSaveAll,
                                 imports = imports,
                             onExport = if (ExportRolloutPolicy.newExportsEnabled) exportUi.open else null,
                             onExportStatus = exportUi.showStatus, exportStatusLabel = exportUi.statusLabel,
@@ -1621,7 +1626,12 @@ internal fun IdeScreen(
                     captureActiveForLsp()
                     if (editorState.dirtyDocuments().isNotEmpty()) pendingSafPick = true else onPickSaf()
                 },
-                onSwitch = { id -> drawer = false; requestProjectSwitch(id) }, onCreateProject = { name, template -> captureActiveForLsp(); check(editorState.dirtyDocuments().isEmpty()) { "Save or discard unsaved editor changes before creating a project" }; onProjectCreate(name, template).also { drawer = false } },
+                onSwitch = { id -> drawer = false; requestProjectSwitch(id) },
+                creationEdits = ProjectCreationEdits(editorState, editorBridge, saves, { recoveryReady },
+                    ::saveAllDirty, ::persistEditorState, ::closeFileNow),
+                onCreateProject = { name, template ->
+                    onProjectCreate(name, template).also { drawer = false }
+                },
                 onDismiss = dismiss,
             )
         }
@@ -1734,14 +1744,7 @@ internal fun IdeScreen(
                     val canceled = cancelUserOperation()
                     launchUserAction { snackbarHostState.showSnackbar(if (canceled) "Cancel requested" else "No active Build/Run/Test operation") }
                 }
-                "save-all" -> launchUserAction {
-                    val failure = saveAllDirty()
-                    if (failure == null) {
-                        snackbarHostState.showSnackbar("All files saved")
-                    } else {
-                        snackbarHostState.showSnackbar("Save needs attention for ${failure.first}: ${failure.second.message}")
-                    }
-                }
+                "save-all" -> requestSaveAll()
                 "undo" -> launchUserAction { snackbarHostState.showSnackbar(agent.undoLast()) }
                 "compact" -> launchUserAction {
                     val cfg = AgentPreferences.load(ctx)

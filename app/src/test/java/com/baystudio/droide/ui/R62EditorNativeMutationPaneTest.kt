@@ -90,6 +90,25 @@ class R62EditorNativeMutationPaneTest {
     }
     @After fun cleanUp() { scope.cancel(); terminal?.dispose(false) }
 
+    @Test fun explicitProjectDiscardAlsoUpdatesTheMountedSoraBufferInReviewMode() {
+        mount()
+        compose.runOnIdle {
+            editor.text.insert(0, 3, " typed")
+            document.setReviewMode(true)
+            editor.applyReviewMode(true)
+            val saves = EditorSaveCoordinator(state, FileRepository(sourceFile.parentFile!!), bridge)
+            val decision = ProjectCreationEdits(state, bridge, saves, { true }, { error("unexpected save") },
+                { bridge.captureForSave() }, { error("existing file closed") })
+            val shown = decision.review()
+            assertEquals(listOf("a.txt"), shown.map { it.path })
+            runBlocking { decision.resolve(shown, false) }
+            assertEquals("abc", editor.text.toString())
+            assertTrue(decision.review().isEmpty())
+            assertEquals("abc", sourceFile.readText())
+            assertTrue(document.reviewMode)
+        }
+    }
+
     @Test @Config(sdk = [29, 35])
     fun repeatedImeRegionBalancesOnlyItsOwnBatchAndLeavesFileUsable() {
         mount()

@@ -35,15 +35,42 @@ class AdaptiveExplorerTest {
     private val scale = mutableStateOf(1f)
     @After fun cleanup() { root.deleteRecursively() }
 
-    private fun mount(state: ExplorerWorkspaceState = ExplorerWorkspaceState()) {
+    private fun mount(state: ExplorerWorkspaceState = ExplorerWorkspaceState(), onSaveAll: (() -> Unit)? = null) {
         val files = FileRepository(root)
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, scale.value)) {
                 DroideTheme { Box(Modifier.size(width.value, 600.dp)) {
-                    compose.TestFileExplorer(files, state, onOpen = {})
+                    compose.TestFileExplorer(files, state, onOpen = {}, onSaveAll = onSaveAll)
                 } }
             }
         }
+    }
+
+    @Test fun overflowSavesEveryDirtyEditorAtBothPhoneAndWideWidths() {
+        val files = FileRepository(root)
+        val editors = EditorWorkspaceState()
+        val paths = listOf("a.kt", "b.kt")
+        for (path in paths) root.resolve(path).writeText("initial")
+        kotlinx.coroutines.runBlocking { for (path in paths) editors.document(path).ensureLoaded(files) }
+        val saves = EditorSaveCoordinator(editors, files, ActiveEditorBridge())
+        var calls = 0
+        mount(onSaveAll = {
+            calls++
+            kotlinx.coroutines.runBlocking { assertTrue(saves.saveAllBefore {}.ready) }
+        })
+        for (paneWidth in listOf(240.dp, 600.dp)) {
+            compose.runOnIdle {
+                width.value = paneWidth
+                for (path in paths) editors.document(path).capture("$path/$paneWidth")
+            }
+            compose.onNodeWithContentDescription("Explorer options").performClick()
+            compose.onNodeWithText("Save All").performScrollTo().performClick()
+            for (path in paths) {
+                assertEquals("$path/$paneWidth", root.resolve(path).readText())
+                assertFalse(editors.document(path).dirty)
+            }
+        }
+        assertEquals(2, calls)
     }
 
     @Test fun narrowToolbarKeepsCreationImportAndRefreshInItsExistingMenu() {

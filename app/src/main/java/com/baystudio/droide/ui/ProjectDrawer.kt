@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -32,6 +33,7 @@ fun ProjectDrawer(
     onSwitch: (String) -> Unit,
     onCreateProject: suspend (String, String) -> Pair<DroideProject, String?> = { name, template -> manager.createFromTemplate(name, template) },
     onDismiss: (() -> Unit)? = null,
+    creationEdits: ProjectCreationEdits? = null,
 ) {
     val recentProjects by manager.recentProjects.collectAsState()
     val otherProjects by manager.otherProjects.collectAsState()
@@ -39,18 +41,92 @@ fun ProjectDrawer(
     val pendingFileDeletions by manager.pendingProjectDeletions.collectAsState()
     val active by manager.activeId.collectAsState()
     val scope = rememberWorkspaceCoroutineScope()
-    var showNewProject by remember { mutableStateOf(false) }
+    var showNewProject by rememberSaveable(manager) { mutableStateOf(false) }
     var showCloneProject by remember { mutableStateOf(false) }
     var cloneUrl by remember { mutableStateOf("") }
     var cloneName by remember { mutableStateOf("") }
     var cloneToken by remember { mutableStateOf("") }
     var cloneError by remember { mutableStateOf<String?>(null) }
     var cloning by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
-    var templateId by remember { mutableStateOf("empty") }
+    var newName by rememberSaveable(manager) { mutableStateOf("") }
+    var templateId by rememberSaveable(manager) { mutableStateOf("empty") }
     var templateMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var reviewed by remember(manager) { mutableStateOf<List<ProjectCreationEdits.Buffer>?>(null) }
+    var submitAfterDecision by rememberSaveable(manager) { mutableStateOf(false) }
+    var decisionOpen by rememberSaveable(manager) { mutableStateOf(false) }
+    var resolving by remember(manager) { mutableStateOf(false) }
+    var closingDecision by remember(manager) { mutableStateOf(false) }
+    var continueDecision by remember(manager) { mutableStateOf(false) }
+    var decisionError by rememberSaveable(manager) { mutableStateOf<String?>(null) }
+
+    fun showDecision(pending: List<ProjectCreationEdits.Buffer>, submit: Boolean) {
+        submitAfterDecision = submit
+        showNewProject = false
+        reviewed = pending
+        decisionError = null
+        decisionOpen = true
+    }
+
+    fun openOrCreate(submit: Boolean) {
+        if (creating) return
+        error = null
+        val pending = try { creationEdits?.review().orEmpty() } catch (failure: Exception) {
+            error = failure.message ?: "Cannot read the editor state"
+            return
+        }
+        if (pending.isNotEmpty()) {
+            showDecision(pending, submit)
+        } else if (!submit) showNewProject = true
+        else {
+            creating = true
+            scope.launch {
+                try {
+                    onCreateProject(newName, templateId)
+                    showNewProject = false
+                    newName = ""
+                    templateId = "empty"
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    error = failure.message ?: "Project creation failed"
+                    showNewProject = true
+                } finally { creating = false }
+            }
+        }
+    }
+
+    fun resolveEdits(save: Boolean) {
+        val edits = creationEdits ?: return
+        val pending = reviewed ?: return
+        if (resolving || closingDecision) return
+        resolving = true
+        decisionError = null
+        scope.launch {
+            try {
+                edits.resolve(pending, save)
+                continueDecision = true
+                closingDecision = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                decisionError = failure.message ?: "Could not finish the editor changes"
+                runCatching { edits.review() }.getOrNull()?.let { reviewed = it }
+            } finally { resolving = false }
+        }
+    }
+    // After Activity recreation, require a fresh decision for the current buffers.
+    LaunchedEffect(decisionOpen) {
+        if (decisionOpen && reviewed == null) {
+            try {
+                val changes = creationEdits?.review().orEmpty()
+                if (changes.isNotEmpty() || decisionError != null) reviewed = changes else {
+                    decisionOpen = false
+                    showNewProject = true
+                }
+            }
+            catch (failure: Exception) { error = failure.message; decisionOpen = false }
+        }
+    }
     var showOtherProjects by remember { mutableStateOf(false) }
     var showStoredProjects by remember { mutableStateOf(false) }
     var restoringId by remember { mutableStateOf<String?>(null) }
@@ -79,14 +155,14 @@ fun ProjectDrawer(
                 Text("Clone Git")
             }
             Spacer(Modifier.width(8.dp))
-            FilledTonalButton(onClick = { showNewProject = true }) {
+            FilledTonalButton(onClick = { openOrCreate(false) }, enabled = !creating && !decisionOpen) {
                 Icon(Icons.Default.Add, null)
                 Spacer(Modifier.width(6.dp))
                 Text("New Project")
             }
             ProjectCatalogRecoveryEntry(manager)
         }
-        error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
+        if (!showNewProject && !decisionOpen) error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Recent projects", style = MaterialTheme.typography.titleSmall)
             TextButton(
@@ -218,6 +294,26 @@ fun ProjectDrawer(
         }
     }
 
+    if (decisionOpen) reviewed?.let { pending ->
+        NewProjectChangesPanel(pending.map { it.path }, resolving, closingDecision, decisionError,
+            onSave = { resolveEdits(true) }, onDiscard = { resolveEdits(false) },
+            onCancel = {
+                if (!resolving && !closingDecision) {
+                    continueDecision = false
+                    closingDecision = true
+                }
+            },
+            onClosed = {
+                val proceed = continueDecision
+                val submit = submitAfterDecision
+                decisionOpen = false
+                closingDecision = false
+                continueDecision = false
+                reviewed = null
+                if (proceed) openOrCreate(submit) else if (submit) showNewProject = true
+            })
+    }
+
     if (showNewProject) {
         val template = ProjectTemplateRegistry.byId(templateId) ?: ProjectTemplateRegistry.all.first()
         AlertDialog(
@@ -225,6 +321,7 @@ fun ProjectDrawer(
             title = { Text("New Project") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it.take(120) },
@@ -263,20 +360,7 @@ fun ProjectDrawer(
             confirmButton = {
                 Button(
                     enabled = !creating,
-                    onClick = {
-                        creating = true
-                        error = null
-                        scope.launch {
-                            runCatching { onCreateProject(newName, templateId) }
-                                .onSuccess {
-                                    showNewProject = false
-                                    newName = ""
-                                    templateId = "empty"
-                                }
-                                .onFailure { error = it.message ?: "Project creation failed" }
-                            creating = false
-                        }
-                    },
+                    onClick = { openOrCreate(true) },
                 ) { Text(if (creating) "Creating…" else "Create") }
             },
             dismissButton = { TextButton(onClick = { showNewProject = false }, enabled = !creating) { Text("Cancel") } },
