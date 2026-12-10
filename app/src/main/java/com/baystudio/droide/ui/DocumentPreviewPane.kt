@@ -20,7 +20,7 @@ import kotlinx.coroutines.*
 
 /** Read-only local reader: extracted text is never the editor's save/recovery buffer. */
 @Composable
-internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, resolveSource: () -> File) {
+internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, standaloneSnapshot: Boolean = false, resolveSource: () -> File) {
     val context = LocalContext.current.applicationContext
     val kind = remember(path) { DocumentPreviewPolicy.kind(path) }
     val owner = remember(workspaceIdentity, path) { Any() }
@@ -40,33 +40,41 @@ internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, resolveSo
     var openEpoch by remember(owner) { mutableIntStateOf(0) }
     var renderEpoch by remember(owner) { mutableIntStateOf(0) }
 
+    // An external reader owns an immutable private snapshot for the document Activity's lifetime.
+    fun discardCopy(file: File?) { if (!standaloneSnapshot) file?.delete() }
+    fun sessionCheck(): () -> Boolean {
+        if (standaloneSnapshot) return { true }
+        val session = ApplicationWorkAdmission.requireOpen()
+        return { ApplicationWorkAdmission.isCurrentOpen(session) }
+    }
+
     DisposableEffect(owner) {
-        onDispose { snapshot?.delete() }
+        onDispose { discardCopy(snapshot) }
     }
     LaunchedEffect(owner, attempt, paused) {
         currentCoroutineContext()[Job]?.let { exitOwner?.register(it) }
         val epoch = ++openEpoch
         val requestedAttempt = attempt
         val requestedPaused = paused
-        var applicationEpoch: String? = null
+        var sessionOpen: (() -> Boolean)? = null
         fun currentOpen() = epoch == openEpoch && attempt == requestedAttempt && paused == requestedPaused &&
-            applicationEpoch?.let(ApplicationWorkAdmission::isCurrentOpen) == true
-        snapshot?.delete(); snapshot = null
+            sessionOpen?.invoke() == true
+        discardCopy(snapshot); snapshot = null
         result = null; docx = null; error = null; opening = !paused; loadingPage = false
         page = 0; pageCount = 0
         if (paused) return@LaunchedEffect
         var owned: File? = null
         try {
-            applicationEpoch = ApplicationWorkAdmission.requireOpen()
+            sessionOpen = sessionCheck()
             if (kind == DocumentPreviewPolicy.Kind.LEGACY_WORD) {
                 error = "This Word format is not supported. Convert a copy to DOCX or PDF. DOC, DOCM and templates are not DOCX documents."
                 return@LaunchedEffect
             }
             withContext(Dispatchers.IO) {
                 val job = currentCoroutineContext()
-                owned = DocumentPreviewPolicy.snapshot(resolveSource(), File(context.cacheDir, "document-previews")) {
+                owned = if (standaloneSnapshot) resolveSource() else DocumentPreviewPolicy.snapshot(resolveSource(), File(context.cacheDir, "document-previews")) {
                     job.ensureActive()
-                    if (!ApplicationWorkAdmission.isCurrentOpen(requireNotNull(applicationEpoch))) throw CancellationException("Application Exit")
+                    if (!sessionOpen()) throw CancellationException("Application Exit")
                 }
             }
             ensureActive()
@@ -77,13 +85,13 @@ internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, resolveSo
                     val job = currentCoroutineContext()
                     DocxTextReader.read(copy) {
                         job.ensureActive()
-                        if (!ApplicationWorkAdmission.isCurrentOpen(requireNotNull(applicationEpoch))) throw CancellationException("Application Exit")
+                        if (!sessionOpen()) throw CancellationException("Application Exit")
                     }
                 }
                 ensureActive()
                 if (!currentOpen()) return@LaunchedEffect
                 docx = parsed
-                copy.delete(); owned = null
+                discardCopy(copy); owned = null
             } else {
                 snapshot = copy; owned = null
             }
@@ -92,7 +100,7 @@ internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, resolveSo
             ensureActive()
             if (currentOpen()) error = failure.message?.take(240) ?: "This document cannot be previewed."
         }
-        finally { owned?.delete(); if (epoch == openEpoch) opening = false }
+        finally { discardCopy(owned); if (epoch == openEpoch) opening = false }
     }
 
     LaunchedEffect(owner, snapshot, page, textMode, zoom, paused) {
@@ -105,14 +113,14 @@ internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, resolveSo
         val requestedText = textMode
         val requestedZoom = zoom
         val requestedAttempt = attempt
-        var applicationEpoch: String? = null
+        var sessionOpen: (() -> Boolean)? = null
         fun currentPage() = epoch == renderEpoch && snapshot === source && !paused &&
             page == requestedPage && textMode == requestedText && zoom == requestedZoom && attempt == requestedAttempt &&
-            applicationEpoch?.let(ApplicationWorkAdmission::isCurrentOpen) == true
+            sessionOpen?.invoke() == true
         result = null; error = null; loadingPage = true
             var pending: PdfPreviewPage? = null
             try {
-                applicationEpoch = ApplicationWorkAdmission.requireOpen()
+                sessionOpen = sessionCheck()
                 pending = LocalPdfPreview.read(context, source, requestedPage, requestedText, requestedZoom)
                 ensureActive()
                 if (!currentPage()) return@LaunchedEffect

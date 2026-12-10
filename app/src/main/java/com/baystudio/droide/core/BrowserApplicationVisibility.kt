@@ -20,7 +20,12 @@ internal class BrowserApplicationVisibility(private val onVisibilityChanged: (Bo
         onVisibilityChanged(visible)
     }
 
-    override fun onActivityStarted(activity: Activity) { visibleActivities.add(activity); publish() }
+    override fun onActivityStarted(activity: Activity) {
+        // Reading a file from Android does not bring any IDE browser surface back on screen.
+        if (activity is com.baystudio.droide.ExternalDocumentActivity) return
+        visibleActivities.add(activity)
+        publish()
+    }
     override fun onActivityStopped(activity: Activity) { visibleActivities.remove(activity); publish() }
     override fun onActivityDestroyed(activity: Activity) { visibleActivities.remove(activity); publish() }
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
