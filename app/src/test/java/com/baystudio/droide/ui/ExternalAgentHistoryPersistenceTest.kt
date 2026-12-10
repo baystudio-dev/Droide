@@ -4,6 +4,8 @@ import com.baystudio.droide.core.*
 import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,6 +25,25 @@ class ExternalAgentHistoryPersistenceTest {
     private val repositories = mutableListOf<PluginConversationHistory>()
     private val spec = WorkspaceAgentPluginCatalog.entries.first()
     private fun repository() = SqlitePluginConversationHistory(root).also { repositories += it }
+
+    @Test fun partialWebSearchSourcesSurviveReopeningTheSqliteHistory() = runBlocking {
+        val store = repository()
+        val id = store.beginTurn(null, spec.id, "Search the web", WorkspaceAgentMode.EDIT, null).summary.id
+        val transcript = ExternalAgentTranscript()
+        suspend fun accept(frame: String) {
+            val event = WorkspaceAgentEvent.Tool.fromAcp(Json.parseToJsonElement(frame).jsonObject)
+            store.appendTranscript(id, listOf(requireNotNull(transcript.accept(event))))
+        }
+        accept("""{"sessionUpdate":"tool_call","toolCallId":"web","kind":"fetch","name":"WebSearch","title":"Search","status":"in_progress"}""")
+        accept("""{"sessionUpdate":"tool_call_update","toolCallId":"web","rawOutput":{"sources":[{"url":"https://docs.example.test/one"}]}}""")
+        accept("""{"sessionUpdate":"tool_call_update","toolCallId":"web","content":[{"type":"content","content":{"type":"resource_link","uri":"https://docs.example.test/two?x=1#p"}}]}""")
+        accept("""{"sessionUpdate":"tool_call_update","toolCallId":"web","status":"completed"}""")
+        store.finish(id, "Done", emptyList(), PluginHistoryStatus.COMPLETED)
+        store.close()
+        val restored = requireNotNull(repository().load(id)).messages.mapNotNull { it.streamPart }.single()
+        assertEquals(AgentStreamPartState.COMPLETED, restored.state)
+        assertEquals(listOf("https://docs.example.test/one", "https://docs.example.test/two?x=1#p"), restored.webSearchSources)
+    }
 
     @After fun cleanup() = runBlocking {
         repositories.forEach { it.close() }

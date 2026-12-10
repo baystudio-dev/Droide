@@ -17,6 +17,7 @@ data class AgentToolProgress(
     val title: String = "",
     val fileChanges: List<AgentFileChange>? = null,
     val producedFiles: List<String>? = null,
+    val webSearchSources: List<String>? = null,
 )
 /** Only thrown before an append/hook is admitted; never signals rollback of persisted history. */
 internal class BrowserPublicationRevokedException(message: String) : IllegalStateException(message)

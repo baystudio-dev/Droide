@@ -36,6 +36,7 @@ import com.baystudio.droide.core.AgentStreamPartState
 import com.baystudio.droide.core.AgentStreamState
 import com.baystudio.droide.core.AgentStreamTransport
 import com.baystudio.droide.core.AgentToolEvidenceState
+import com.baystudio.droide.core.AgentWebSources
 import com.baystudio.droide.core.AgentToolResultSemantics
 import com.baystudio.droide.core.AgentService
 import com.baystudio.droide.core.ProviderRegistry
@@ -373,6 +374,13 @@ internal fun AgentCompletedToolPart(tool: String, input: String, output: String)
 
 @Composable
 private fun AgentLiveToolPart(part: AgentStreamPart, showDetails: Boolean, modifier: Modifier = Modifier) {
+    val sources = part.webSearchSources ?: remember(part.toolName, part.title, part.input, part.output, part.id) {
+        AgentWebSources.fromHistory(part)
+    }
+    if (sources != null) {
+        AgentWebSearchCard(part, sources, showDetails, modifier)
+        return
+    }
     var expanded by rememberSaveable(part.id) { mutableStateOf(false) }
     val disclosureMotion = rememberAgentDisclosureMotion(listOf(
         part.id, part.state, part.title, part.detail, part.toolName, part.toolCallId,
@@ -541,7 +549,7 @@ internal fun toolUiState(part: AgentStreamPart): ToolUiState {
     }
 }
 
-private fun toolUiStateLabel(state: ToolUiState): String = when (state) {
+internal fun toolUiStateLabel(state: ToolUiState): String = when (state) {
     ToolUiState.PREPARING -> "Preparing"
     ToolUiState.RUNNING -> "Running"
     ToolUiState.WAITING_APPROVAL -> "Waiting approval"

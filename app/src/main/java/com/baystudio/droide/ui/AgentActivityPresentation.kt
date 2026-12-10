@@ -23,7 +23,7 @@ internal val LocalAgentStatusDetailMaxHeight = staticCompositionLocalOf { Dp.Inf
 internal enum class AgentActivityKind(val label: String, val spinning: Boolean = true) {
     WORKING("Working…"), THINKING("Thinking…"), RESPONDING("Responding…"),
     PREPARING("Preparing tool…"), READING("Reading files…"), SEARCHING("Searching workspace…"),
-    EDITING("Editing files…"), COMMAND("Running command…"), TOOL("Running tool…"),
+    WEB_SEARCH("Searching the web…"), EDITING("Editing files…"), COMMAND("Running command…"), TOOL("Running tool…"),
     APPROVAL("Waiting for approval", false), INPUT("Waiting for your input", false),
     RETRYING("Retrying…"), COMPACTING("Compacting context…"),
     COMPLETED("Completed", false), STOPPED("Stopped", false), FAILED("Failed", false);
@@ -51,7 +51,7 @@ internal fun nativeAgentActivity(state: AgentStreamState, approval: Boolean = fa
     if (state.parts.any { it.kind == AgentStreamPartKind.COMPACTION && it.state == AgentStreamPartState.RUNNING }) return AgentActivityPresentation(AgentActivityKind.COMPACTING)
     if (activeTools.size > 1) return AgentActivityPresentation(AgentActivityKind.TOOL, "${activeTools.size} tools active")
     activeTools.firstOrNull()?.let { tool ->
-        val kind = when (tool.toolName) {
+        val kind = if (tool.webSearchSources != null) AgentActivityKind.WEB_SEARCH else when (tool.toolName) {
             "read", "read_file", "list_files", "list_directory" -> AgentActivityKind.READING
             "search_files", "search_code", "grep", "glob" -> AgentActivityKind.SEARCHING
             "write", "edit", "write_file", "edit_file", "apply_patch" -> AgentActivityKind.EDITING

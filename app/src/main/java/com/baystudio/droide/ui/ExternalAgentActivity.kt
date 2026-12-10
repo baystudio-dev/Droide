@@ -3,7 +3,8 @@ package com.baystudio.droide.ui
 import com.baystudio.droide.core.WorkspaceAgentEvent
 import kotlinx.serialization.json.*
 
-internal data class ExternalToolActivity(val status: String, val kind: String, val title: String) {
+internal data class ExternalToolActivity(val status: String, val kind: String, val title: String,
+    val webSearch: Boolean = false, val acpName: String? = null) {
     val finished: Boolean get() = status == "completed" || status == "failed"
 }
 
@@ -37,7 +38,8 @@ internal data class ExternalAgentActivity(
         if (id !in next && next.size >= 128) {
             return copy(phase = AgentActivityKind.WORKING, incomplete = true)
         }
-        val entry = ExternalToolActivity(status, patch.kind ?: old?.kind.orEmpty(), patch.title ?: old?.title ?: event.title.take(160))
+        val entry = ExternalToolActivity(status, patch.kind ?: old?.kind.orEmpty(), patch.title ?: old?.title ?: event.title.take(160),
+            patch.isWebSearchAfter(old?.webSearch == true, old?.kind, old?.acpName), patch.acpName ?: old?.acpName)
         next[id] = entry
         val nextPhase = when {
             !entry.finished -> AgentActivityKind.TOOL
@@ -55,7 +57,7 @@ internal data class ExternalAgentActivity(
         val active = tools.values.filterNot { it.finished }
         if (active.size > 1) return AgentActivityPresentation(AgentActivityKind.TOOL, "${active.size} tools active")
         val tool = active.firstOrNull() ?: return AgentActivityPresentation(AgentActivityKind.WORKING)
-        val kind = if (tool.status == "pending") AgentActivityKind.PREPARING else when (tool.kind) {
+        val kind = if (tool.status == "pending") AgentActivityKind.PREPARING else if (tool.webSearch) AgentActivityKind.WEB_SEARCH else when (tool.kind) {
             "read" -> AgentActivityKind.READING
             "search" -> AgentActivityKind.SEARCHING
             "edit", "delete", "move" -> AgentActivityKind.EDITING

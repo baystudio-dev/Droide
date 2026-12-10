@@ -259,6 +259,7 @@ fun AgentPane(
         parts = if (usingExternalAgent) externalState.streamParts.size + externalState.liveMedia.size else streamParts.size + nativeLiveMedia.total,
         textBucket = if (usingExternalAgent) (externalState.liveText.length + externalState.liveThought.length) / 160 else activityCounts.textChars / 160,
         outputBucket = activityCounts.outputChars / 1024,
+        webSourceCount = activityCounts.webSources,
         terminalParts = activityCounts.finished,
         parallel = parallelActivityBucket,
         external = if (usingExternalAgent) 31 * externalState.activity.hashCode() + externalState.liveMedia.hashCode() else 0,
@@ -1339,19 +1340,21 @@ internal fun AgentTaskDock(todos: List<Todo>, taskDockMaxHeight: Dp, denseCompos
 
 }
 
-internal data class StreamActivityCounts(val textChars: Int, val outputChars: Int, val finished: Int)
+internal data class StreamActivityCounts(val textChars: Int, val outputChars: Int, val finished: Int, val webSources: Int = 0)
 
 internal fun streamActivityCounts(parts: List<AgentStreamPart>, external: Boolean): StreamActivityCounts {
     var textChars = 0
     var outputChars = 0
     var finished = 0
+    var webSources = 0
     for (part in parts) {
         if (!external && part.kind == AgentStreamPartKind.TEXT) textChars += part.text.length
         if (external || part.kind == AgentStreamPartKind.TOOL) outputChars += part.output.length
+        webSources += part.webSearchSources?.size ?: 0
         when (part.state) {
             AgentStreamPartState.COMPLETED, AgentStreamPartState.ERROR, AgentStreamPartState.CANCELLED -> finished++
             else -> Unit
         }
     }
-    return StreamActivityCounts(textChars, outputChars, finished)
+    return StreamActivityCounts(textChars, outputChars, finished, webSources)
 }

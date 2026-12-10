@@ -3,7 +3,7 @@ package com.baystudio.droide.core
 /** The model/exact ledger owns conversation truth; live UI previews have a separate memory budget. */
 internal fun AgentStreamPart.retainedPreviewChars(): Long =
     id.length.toLong() + presentationId.length + publicTextSpans.size * 12L + title.length + detail.length + text.length + toolName.length + toolCallId.length +
-        input.length + output.length + finishReason.length + fileChanges.sumOf {
+        input.length + output.length + finishReason.length + (acpToolName?.length ?: 0) + webSearchSources.orEmpty().sumOf { it.length.toLong() } + fileChanges.sumOf {
             it.path.length.toLong() + it.diff.length + (it.previousPath?.length ?: 0)
         }
 

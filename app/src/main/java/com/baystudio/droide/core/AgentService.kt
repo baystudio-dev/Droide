@@ -1791,6 +1791,7 @@ class AgentService(
                             state = AgentStreamPartState.PENDING, title = call.name.replace('_', ' '),
                             toolName = call.name, toolCallId = call.id,
                             input = call.displayInput().take(MAX_TOOL_ARGUMENT_CHARS),
+                            webSearchSources = if (AgentWebSources.native(call.name, (call.input as? PreparedToolInput.Legacy)?.parsed)) emptyList() else null,
                             detail = "Queued · ${call.index + 1}/${prepared.size}",
                         ))
                     }
@@ -1867,6 +1868,7 @@ class AgentService(
                                 output = mergedOutput,
                                 fileChanges = progress.fileChanges ?: part.fileChanges,
                                 producedFiles = progress.producedFiles ?: part.producedFiles,
+                                webSearchSources = part.webSearchSources?.let { AgentWebSources.merge(it, progress.webSearchSources.orEmpty()) },
                             )
                         }
                     }
@@ -2084,9 +2086,11 @@ class AgentService(
                         val evidencedResult = evidence.annotate(fname, result)
                         val terminalState = if (evidence.isFailure) AgentStreamPartState.ERROR else AgentStreamPartState.COMPLETED
                         val textEdit = ctx.textEditCall?.terminal(terminalState)
+                        val resultLinks = if (AgentWebSources.native(fname, fargs)) AgentWebSources.nativeOutput(result) else emptyList()
                         publishToolPart(call.partId) {
                             it.copy(state = terminalState, textEdit = textEdit,
                                 output = AgentWebTools.forAgentHistory(fname, evidencedResult),
+                                webSearchSources = it.webSearchSources?.let { seen -> AgentWebSources.merge(seen, resultLinks) },
                                 detail = textEdit?.detail(terminalState, evidence.uiDetail) ?: evidence.uiDetail, endedAtMs = System.currentTimeMillis())
                         }
                         ToolOutcome(call, evidencedResult, failed = evidence.isFailure,

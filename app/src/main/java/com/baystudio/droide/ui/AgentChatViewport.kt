@@ -24,6 +24,7 @@ internal data class AgentChatActivity(
     val external: Int,
     val runId: String?,
     val busy: Boolean,
+    val webSourceCount: Int = 0,
 ) {
     fun addedSince(previous: AgentChatActivity): Int {
         val rows = (messages - previous.messages).coerceAtLeast(0) + (parts - previous.parts).coerceAtLeast(0)

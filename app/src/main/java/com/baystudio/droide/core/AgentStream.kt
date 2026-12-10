@@ -48,6 +48,9 @@ data class AgentStreamPart(
     val publicTextSpans: List<AgentPublicTextSpan> = emptyList(),
     val producedFiles: List<String> = emptyList(),
     val tasks: List<Todo>? = null,
+    // Null for other tools and older transcripts. An empty list is a search with no reported links.
+    val webSearchSources: List<String>? = null,
+    val acpToolName: String? = null,
 ) {
     val durationMs: Long
         get() = ((endedAtMs ?: System.currentTimeMillis()) - startedAtMs).coerceAtLeast(0L)

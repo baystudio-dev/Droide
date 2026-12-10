@@ -3,6 +3,7 @@ package com.baystudio.droide.core
 import java.nio.file.Files
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -53,6 +54,36 @@ class AgentWebResearchWorkflowTest {
             assertTrue(obj(AgentTools.execute("webfetch",buildJsonObject { put("url","https://example.com/source") },ctx)).containsKey("next_start_line"))
         }
     } }
+
+    @Test fun searchReportsClickableResultsBeforeTheRestOfTheBatchFinishes() = runBlocking {
+        val root = Files.createTempDirectory("droide-streamed-search-").toFile()
+        val releaseSecond = CompletableDeferred<Unit>()
+        val firstSources = CompletableDeferred<List<String>>()
+        val web = AgentWebResearch(root, WebFixtureTransport { url ->
+            val query = requireNotNull(url.toHttpUrl().queryParameter("q"))
+            if (query == "second") releaseSecond.await()
+            webHtml(url, webSearchHtml("https://example.org/$query"))
+        }, WebFixturePdf())
+        try {
+            val ctx = agentWorkflowContext(root, webResearch = web, onProgress = { progress ->
+                progress.webSearchSources?.let { firstSources.complete(it) }
+            })
+            val args = buildJsonObject {
+                put("operation", "search")
+                put("queries", buildJsonArray { add("first"); add("second") })
+                put("engine", "duckduckgo")
+            }
+            val batch = async { obj(AgentTools.execute("web", args, ctx)) }
+            assertEquals(listOf("https://example.org/first"), withTimeout(5_000) { firstSources.await() })
+            assertFalse(batch.isCompleted)
+            releaseSecond.complete(Unit)
+            assertEquals(listOf("https://example.org/first", "https://example.org/second"), AgentWebSources.resultUrls(batch.await()))
+        } finally {
+            releaseSecond.complete(Unit)
+            web.close()
+            PathSecurity.deleteTreeNoFollow(root)
+        }
+    }
 
     @Test fun fetchDeniedBeforeNetworkAndCachedReadsAreReauthorized() = runBlocking { withWeb { root,transport,web ->
         val deny = PermissionEngine(listOf(PermRule("webfetch","*",PermEffect.DENY)))

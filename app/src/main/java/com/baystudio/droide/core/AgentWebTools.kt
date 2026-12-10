@@ -44,11 +44,15 @@ internal object AgentWebTools {
                 val requests = queries.associateWith { query -> AgentWebSearch.Request(query,
                     string(args,"engine") ?: "auto", integer(args,"max_results",10), domains,
                     args["recency_days"]?.let { integer(args,"recency_days",0) }) }
-                if (queries.size == 1) web.search(owner, requests.getValue(queries.single()), authorize, ::progress)
-                else AgentWebBatch.execute("search_batch", "requested_query", queries,
-                    onComplete = { done, total -> progress("Searching web queries · $done/$total complete") }) { query ->
-                    web.search(owner, requests.getValue(query), authorize, ::progress)
+                suspend fun search(query: String): JsonObject {
+                    val found = web.search(owner, requests.getValue(query), authorize, ::progress)
+                    context.onProgress(AgentToolProgress(webSearchSources = AgentWebSources.resultUrls(found)))
+                    return found
                 }
+                if (queries.size == 1) search(queries.single())
+                else AgentWebBatch.execute("search_batch", "requested_query", queries,
+                    onComplete = { done, total -> progress("Searching web queries · $done/$total complete") },
+                    operation = ::search)
             }
             "open" -> {
                 if (args["urls"] != null || args["ref_ids"] != null) {

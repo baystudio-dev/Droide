@@ -13,11 +13,20 @@ data class ExternalAgentToolUpdate(
     val changes: List<AgentFileChange>? = null,
     val isUpdate: Boolean = false,
     val tasks: List<Todo>? = null,
+    val webSearch: Boolean? = null,
+    val sourceLinks: List<String> = emptyList(),
+    val acpName: String? = null,
 ) {
     fun retainedChars(): Long = 128L + id.length + (title?.length ?: 0) + (kind?.length ?: 0) +
-        (status?.length ?: 0) + (input?.length ?: 0) + (output?.length ?: 0) +
-        changes.orEmpty().sumOf { it.path.length.toLong() + it.diff.length } +
+        (acpName?.length ?: 0) + (status?.length ?: 0) + (input?.length ?: 0) + (output?.length ?: 0) +
+        sourceLinks.sumOf { it.length.toLong() } + changes.orEmpty().sumOf { it.path.length.toLong() + it.diff.length } +
         tasks.orEmpty().sumOf { it.content.length.toLong() + it.status.length + it.priority.length }
+
+    internal fun isWebSearchAfter(previous: Boolean, previousKind: String?, previousName: String?): Boolean {
+        val name = acpName ?: previousName
+        if (AgentWebSources.acpIdentity(name, kind ?: previousKind, null, null) == false) return false
+        return webSearch ?: AgentWebSources.sparseWebOperation(name, input) ?: previous
+    }
 
     /** Normalize only paths inside this session's workspace; never guess from a basename or scan files. */
     fun withWorkspacePaths(mapper: WorkspacePathMapper): ExternalAgentToolUpdate {
@@ -85,10 +94,15 @@ data class ExternalAgentToolUpdate(
                     (rawInput as? JsonObject)?.forEach { (key, value) -> if (key != "path") put(key, value) }
                 }, maxChars = 8_000)
             } else rawInput?.let { boundedJsonDiagnostic(it, maxChars = 8_000) }
+            val display = text.toString()
+            val acpName = update.string("name")?.take(256)
+            val search = AgentWebSources.acpIdentity(acpName, update.string("kind"), update.string("title")?.take(512), rawInput as? JsonObject)
             return ExternalAgentToolUpdate(id, update.string("title")?.take(512), update.string("kind")?.take(40),
                 update.string("status")?.takeIf { it in setOf("pending", "in_progress", "completed", "failed") },
-                input, text.toString().takeIf { content != null || update.containsKey("rawOutput") },
-                changes.takeIf { content != null }, update.string("sessionUpdate") == "tool_call_update")
+                input, display.takeIf { content != null || update["rawOutput"]?.let { it != JsonNull } == true },
+                changes.takeIf { content != null }, update.string("sessionUpdate") == "tool_call_update",
+                webSearch = search, acpName = acpName,
+                sourceLinks = if (search == false) emptyList() else AgentWebSources.acpUrls(update["rawOutput"], content, display, status == "failed"))
         }
 
         /** Compatibility for in-process backends; production ACP uses fromAcp before diagnostics. */
@@ -107,6 +121,7 @@ data class ExternalAgentPlanEntry(val content: String, val status: String)
 data class ExternalTranscriptUpdate(val part: AgentStreamPart, val textDelta: String? = null,
                                     val patch: ExternalAgentToolUpdate? = null, val plan: Boolean = false) {
     val retainedChars: Int get() = 256 + (textDelta?.length ?: 0) + part.input.length + part.output.length +
+        part.webSearchSources.orEmpty().sumOf { it.length } + (patch?.sourceLinks.orEmpty().sumOf { it.length }) +
         part.title.length + part.detail.length + part.fileChanges.sumOf { it.path.length + it.diff.length } +
         part.tasks.orEmpty().sumOf { it.content.length + it.status.length + it.priority.length }
 }
@@ -124,7 +139,14 @@ fun ExternalAgentToolUpdate.applyTo(base: AgentStreamPart, plan: Boolean = false
         "edit" -> "edit_file"; "delete" -> "delete_file"; "move" -> "move_file"
         else -> kind ?: base.toolName.ifBlank { "tool" }
     }
-    return base.copy(state = nextState, toolCallId = id, toolName = name,
+    val sources = if (isWebSearchAfter(base.webSearchSources != null, base.toolName, base.acpToolName)) {
+        val previous = base.webSearchSources.orEmpty()
+        val reported = AgentWebSources.merge(previous, sourceLinks)
+        val text = output ?: base.output.takeIf { base.webSearchSources == null }
+        if (nextState == AgentStreamPartState.ERROR || text.isNullOrEmpty()) reported else AgentWebSources.merge(reported, AgentWebSources.textUrls(text))
+    } else null
+    return base.copy(state = nextState, toolCallId = id, toolName = name, webSearchSources = sources,
+        acpToolName = acpName ?: base.acpToolName,
         title = title ?: base.title.ifBlank { kind ?: "Agent tool" },
         input = input ?: base.input, output = output ?: base.output, fileChanges = changes ?: base.fileChanges,
         tasks = tasks ?: base.tasks,
