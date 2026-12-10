@@ -85,6 +85,7 @@ internal fun IdeScreen(
     onProjectSwitch: (String) -> Unit, onProjectCreate: suspend (String, String) -> Pair<DroideProject, String?>,
     onPermissionRuleChange: suspend (String, PermEffect) -> PermissionPolicyDocument,
     onNotificationSettings: () -> Unit = {},
+    onExitSession: (() -> Unit)? = null,
 ) {
     val workspaceKey = files.root.absolutePath
     val uiStarted = rememberUiStarted()
@@ -1414,6 +1415,7 @@ internal fun IdeScreen(
                         onMcpRetry = { openSettings("TOOLS") },
                         onManageMcp = { openSettings("TOOLS") },
                         onNotificationSettings = onNotificationSettings,
+                        onDeveloperSession = { openSettings("NOTIFICATIONS") },
                     ),
                 )
             }
@@ -1864,6 +1866,7 @@ internal fun IdeScreen(
                 showSettings = false
             },
             initialCategoryName = settingsInitialCategoryName,
+            onExitSession = onExitSession,
             workspaceTheme = themeSnapshot,
             onDismiss = { showSettings = false; settingsInitialCategoryName = null },
         )

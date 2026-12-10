@@ -13,8 +13,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import com.baystudio.droide.core.*
+import com.baystudio.droide.ui.EditorExitCheckpointR64Test
 import com.baystudio.droide.ui.EditorWorkspaceState
 import com.baystudio.droide.ui.prepareEditorExitCheckpointNow
 import java.io.File
@@ -163,6 +166,63 @@ class ExitActivityLifecycleR64Test {
         destroyService(controller)
         await { app.exitState.value.completed }
         assertTrue(app.shouldCloseUserInterface(originalInterface))
+    }
+
+    @Test fun blockedShadeStillAllowsExitFromDeveloperSessionInTheRealWorkspace() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        app.getSharedPreferences("notification-access", Context.MODE_PRIVATE).edit().putBoolean("requested", true).commit()
+        val host = realHost()
+        // Use host AES-GCM and real directory sync for the mounted editor. The JVM does not
+        // provide AndroidKeyStore or support opening directory descriptors through ShadowLinux.
+        val syncDirectory: (File) -> Unit = { directory ->
+            java.nio.channels.FileChannel.open(directory.toPath(), java.nio.file.StandardOpenOption.READ,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS).use { it.force(true) }
+        }
+        val store = host.editorRecoveryStoreFor(checkNotNull(host.coordinator.runtime.value))
+        writeField(store, "directorySyncOverride", syncDirectory)
+        writeField(store, "cipher", EditorExitCheckpointR64Test.HostCipher())
+        val screen = activity()
+        await { host.environmentSetup.state.value.phase != EnvironmentSetupPhase.CHECKING }
+        if (!host.environmentSetup.state.value.enteredWorkspace) {
+            compose.onNodeWithText(app.getString(R.string.environment_setup_later)).performClick()
+            await { host.environmentSetup.state.value.enteredWorkspace }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Developer session").performClick()
+        compose.onNodeWithText("Android notifications for Droide are off").assertExists()
+        val session = service()
+        fun deliverWakeAction(action: String, id: Int) {
+            val intent = generateSequence { shadowOf(app).nextStartedService }.first { it.action == action }
+            session.get().onStartCommand(intent, 0, id)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Acquire WakeLock").performScrollTo().performClick()
+        deliverWakeAction(DevelopmentForegroundService.ACTION_ACQUIRE_WAKE_LOCK, 1)
+        assertTrue(DevelopmentForegroundService.manualWakeLock.value)
+        compose.onNodeWithText("Release WakeLock").performScrollTo().performClick()
+        deliverWakeAction(DevelopmentForegroundService.ACTION_RELEASE_WAKE_LOCK, 2)
+        assertFalse(DevelopmentForegroundService.manualWakeLock.value)
+        destroyService(session)
+        compose.onNodeWithText("Exit Droide").performScrollTo().performClick()
+        await { app.exitState.value.completed || app.exitState.value.failure != null }
+        assertNull(app.exitState.value.failure)
+        assertFalse(ApplicationWorkAdmission.isOpen)
+        assertTrue(screen.get().isFinishing)
+    }
+
+    @Test fun grantingInAndroidSettingsRepairsTheSessionWhenTheExistingActivityResumes() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        app.getSharedPreferences("notification-access", Context.MODE_PRIVATE).edit().putBoolean("requested", true).commit()
+        realHost()
+        val screen = activity()
+        fun residentRequests() = generateSequence { shadowOf(app).nextStartedService }
+            .count { it.action == "com.baystudio.droide.DEV_FGS_RESIDENT" }
+        assertEquals(0, residentRequests())
+        screen.pause().stop()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        screen.restart().start().resume()
+        assertEquals(1, residentRequests())
     }
 
     @Test fun notificationExitFinishesAStoppedActivityWithoutWaitingForAComposeFrame() {

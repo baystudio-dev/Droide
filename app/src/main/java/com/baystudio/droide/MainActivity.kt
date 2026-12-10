@@ -5,11 +5,11 @@ import com.baystudio.droide.core.deliverWorkspaceFailure
 import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
-import android.provider.Settings
 import com.baystudio.droide.core.ApplicationWorkAdmission
 import com.baystudio.droide.core.ApplicationExitDeadline
 import com.baystudio.droide.core.ApplicationExitSequence
 import com.baystudio.droide.core.DevelopmentForegroundService
+import com.baystudio.droide.core.DeveloperSessionNotifications
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -70,8 +70,10 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission = activityResultRegistry.register(
         "droide-notification-permission", this, ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted && ApplicationWorkAdmission.isOpen) DevelopmentForegroundService.ensureSession(this)
-        else if (!granted) Toast.makeText(this, "Allow Droide notifications to use Wake Lock and Exit from the notification shade.", Toast.LENGTH_LONG).show()
+        if (ApplicationWorkAdmission.isOpen) {
+            if (granted) refreshSessionNotification()
+            else Toast.makeText(this, "Notifications are off. WakeLock and Exit are in Settings → Notifications.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private suspend fun confirmDeferredFolderSync(name: String, failure: Exception): Boolean =
@@ -90,8 +92,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openNotificationSettings() {
         runCatching {
-            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            DeveloperSessionNotifications.openSettings(this)
         }.onFailure { Toast.makeText(this, "Notification settings are unavailable", Toast.LENGTH_LONG).show() }
     }
 
@@ -251,6 +252,7 @@ class MainActivity : ComponentActivity() {
                                     // Rearm synchronously: a fast later Exit may conflate its running state.
                                     finishWhenExitCompletes = true
                                     appOwner.attachUserInterface(this@MainActivity)
+                                    refreshSessionNotification()
                                     lifecycleScope.coroutineContext[Job]?.let { appOwner.uiWorkOwner?.register(it) }
                                 }
                                 catch (failure: Exception) { appOwner.startupFailure.value = failure.message?.take(300) ?: "Could not open Droide" }
@@ -353,6 +355,9 @@ class MainActivity : ComponentActivity() {
                                 explorerRefresh = workspaceModel.explorerRefreshFor(rt),
                                 startupRecovery = workspaceModel.startupRecovery,
                                 onNotificationSettings = ::openNotificationSettings,
+                                onExitSession = epoch?.let { session ->
+                                    { if (ApplicationWorkAdmission.isCurrentOpen(session)) appOwner.requestExit(session, this@MainActivity) }
+                                },
                                 onEditorStatusBarChange = ::updateEditorStatusBar,
                                 onPickSaf = {
                                     runCatching { pickTree.launch(null) }.onFailure { failure ->
@@ -442,7 +447,13 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEVICE_STORAGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             refreshDeviceStorage()
         }
-        if (ApplicationWorkAdmission.isOpen && Build.VERSION.SDK_INT >= 33 &&
+        refreshSessionNotification()
+    }
+
+    private fun refreshSessionNotification() {
+        if (!ApplicationWorkAdmission.isOpen || isFinishing || !appOwner.mayPresentWorkspace(this)) return
+        DevelopmentForegroundService.ensureSession(this)
+        if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             val preferences = getSharedPreferences("notification-access", MODE_PRIVATE)
             if (!preferences.getBoolean("requested", false)) {

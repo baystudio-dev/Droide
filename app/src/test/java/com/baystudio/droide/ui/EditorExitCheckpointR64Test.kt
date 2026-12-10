@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 class EditorExitCheckpointR64Test {
     @get:Rule val temp = TemporaryFolder()
 
-    private class HostCipher : EditorRecoveryCipher {
+    internal class HostCipher : EditorRecoveryCipher {
         private val key = KeyGenerator.getInstance("AES").apply { init(128) }.generateKey()
         var failWrite = false
         var failRead = false

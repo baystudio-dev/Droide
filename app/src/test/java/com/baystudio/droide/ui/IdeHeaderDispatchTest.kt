@@ -41,6 +41,7 @@ class IdeHeaderDispatchTest {
                     onModels = record("Models"), onBilling = record("Billing"), onSettings = record("Settings"),
                     onMcpRetry = { events += "MCP:$it" }, onManageMcp = record("MCP"),
                     onNotificationSettings = record("Notifications"),
+                    onDeveloperSession = record("Developer session"),
                 ),
             )
         } }
@@ -85,7 +86,7 @@ class IdeHeaderDispatchTest {
 
     @Test fun allOverflowActionsReachTheirNamedCallback() {
         mount()
-        val actions = listOf("Projects" to "Projects", "Open AI" to "Agent", "Run current file or app" to "Run", "Manage MCP" to "MCP", "Project Tasks" to "Tasks", "Build Debug APK" to "Build", "Test Tasks" to "Test Explorer",
+        val actions = listOf("Projects" to "Projects", "Open AI" to "Agent", "Run current file or app" to "Run", "Manage MCP" to "MCP", "Developer session" to "Developer session", "Project Tasks" to "Tasks", "Build Debug APK" to "Build", "Test Tasks" to "Test Explorer",
             "Android Test" to "Test", "Android Lint" to "Lint", "Release APK" to "APK", "Release Bundle" to "Bundle",
             "Build / Run Output" to "Output", "APK Analyzer" to "Analyzer", "Cancel active operation" to "Cancel",
             "Run & Debug" to "Debug", "Run Android app on this device" to "Run Android locally", "Debug Android App" to "Debug Android", "Run on connected device" to "Install",

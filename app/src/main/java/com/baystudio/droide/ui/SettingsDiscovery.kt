@@ -160,8 +160,9 @@ internal object SettingsDiscovery {
             ),
         ),
         "NOTIFICATIONS" to Entry(
-            "Notifications", "In-app feedback information and Android settings",
-            listOf("Current support", "IDE feedback", "In-app status and notifications", "Android notification settings"),
+            "Notifications", "Developer session controls, in-app feedback and Android settings",
+            listOf("Developer session", "Show session notification", "Acquire WakeLock", "Release WakeLock", "Exit Droide",
+                "Current support", "IDE feedback", "In-app status and notifications", "Android notification settings"),
         ),
         "ACCOUNTS" to Entry(
             "Accounts & Services", "GitHub connection and provider accounts",

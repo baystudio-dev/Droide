@@ -121,6 +121,7 @@ fun SettingsScreen(
     onExportStatus: (() -> Unit)? = null,
     initialCategoryName: String? = null,
     workspaceTheme: DroideThemeSnapshot? = null,
+    onExitSession: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -196,8 +197,7 @@ fun SettingsScreen(
         runUiCatching(onError = { failure ->
             scope.launch { snackbar.showSnackbar("Could not open Android notification settings: ${failure.message ?: "unavailable on this device"}") }
         }) {
-            context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+            DeveloperSessionNotifications.openSettings(context)
         }
     }
     var fmt by remember(formatters) { mutableStateOf(formatters.isEnabled()) }
@@ -378,6 +378,7 @@ fun SettingsScreen(
                             onTheme = ::changeTheme,
                             themeSaving = themeSaving,
                             onOpenNotificationSettings = ::openNotificationSettings,
+                            onExitSession = onExitSession,
                             onPermission = ::changePermission,
                             permissionPending = permissionPending.keys.toSet(),
                             actionPending = actionPending,
@@ -462,6 +463,7 @@ private fun SettingsDetail(
     onTheme: (String) -> Unit,
     themeSaving: Boolean,
     onOpenNotificationSettings: () -> Unit,
+    onExitSession: (() -> Unit)?,
     onPermission: (String, PermEffect) -> Unit,
     permissionPending: Set<String>,
     actionPending: Set<String>,
@@ -684,9 +686,9 @@ private fun SettingsDetail(
                 ActionRow("Capability Health", "Inspect runtime and toolchain status", onOpenCapabilityHealth)
             }
             SettingsCategory.NOTIFICATIONS -> {
+                DeveloperSessionSettings(onOpenNotificationSettings, onExitSession)
                 SectionTitle("Current support")
                 InfoRow("IDE feedback", "Uses in-app status and notifications")
-                ActionRow("Android notification settings", "Open Android notification settings", onOpenNotificationSettings)
             }
             SettingsCategory.ACCOUNTS -> {
                 if (settingsScope == SettingsScope.USER) {
@@ -1019,6 +1021,39 @@ private fun LegalPageTitle(title: String, onBack: () -> Unit, showBackHeader: Bo
 
 @Composable private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.semantics { heading() }.padding(top = 16.dp, bottom = 6.dp))
+}
+
+@Composable
+internal fun DeveloperSessionSettings(onOpenNotificationSettings: () -> Unit, onExitSession: (() -> Unit)?) {
+    val context = LocalContext.current
+    val resumed = rememberUiResumed()
+    var access by remember(context, resumed) { mutableStateOf(DeveloperSessionNotifications.access(context)) }
+    val manual by DevelopmentForegroundService.manualWakeLock.collectAsState()
+    val failure by DevelopmentForegroundService.sessionFailure.collectAsState()
+    val epoch = remember { if (ApplicationWorkAdmission.isOpen) ApplicationWorkAdmission.currentEpoch else null }
+    SectionTitle("Developer session")
+    InfoRow("Session notification", when (access) {
+        DeveloperSessionNotifications.Access.ALLOWED -> "Allowed by Android"
+        DeveloperSessionNotifications.Access.APP_BLOCKED -> "Android notifications for Droide are off"
+        DeveloperSessionNotifications.Access.CHANNEL_BLOCKED -> "The Developer operations notification channel is off"
+    })
+    ActionRow("Android notification settings", "Manage notifications on this device", onOpenNotificationSettings)
+    if (epoch != null) {
+        if (access == DeveloperSessionNotifications.Access.ALLOWED) {
+            ActionRow("Show session notification", "Show the session controls in the notification panel") {
+                access = DeveloperSessionNotifications.access(context)
+                if (access == DeveloperSessionNotifications.Access.ALLOWED && ApplicationWorkAdmission.isCurrentOpen(epoch)) {
+                    DevelopmentForegroundService.ensureSession(context, epoch)
+                }
+            }
+        }
+        ActionRow(if (manual) "Release WakeLock" else "Acquire WakeLock",
+            if (manual) "Release the manual CPU wake lock" else "Keep the CPU awake for background work") {
+            if (ApplicationWorkAdmission.isCurrentOpen(epoch)) DevelopmentForegroundService.setManualWakeLock(context, !manual, epoch)
+        }
+    }
+    onExitSession?.let { ActionRow("Exit Droide", "Save drafts and stop the developer session", it) }
+    failure?.let { InfoRow("Session status", it) }
 }
 
 @Composable private fun ScopeNotice(actual: SettingsScope, required: SettingsScope, text: String) {

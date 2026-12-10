@@ -67,7 +67,6 @@ class DroideApplication : Application() {
         if (ApplicationWorkAdmission.isOpen && sequence == null) {
             workspaceHost
             interfaceEpoch.value = ApplicationWorkAdmission.currentEpoch
-            DevelopmentForegroundService.ensureSession(this)
             if (!checkedSharedProjects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 checkedSharedProjects = true
                 exitScope.launch(Dispatchers.IO) {

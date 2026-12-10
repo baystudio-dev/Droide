@@ -37,6 +37,7 @@ class DevelopmentSessionExitR64Test {
         .putExtra(DevelopmentForegroundService.EXTRA_EPOCH, ApplicationWorkAdmission.currentEpoch)
 
     @Test fun idleResidencyDoesNotAcquireCpuAndExitTargetsTheServiceDirectly() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val controller = Robolectric.buildService(DevelopmentForegroundService::class.java).create()
         val service = controller.get()
         try {

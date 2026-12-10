@@ -95,6 +95,7 @@ class DroideIdeHeaderActions(
     val onMcpRetry: (String) -> Unit,
     val onManageMcp: () -> Unit,
     val onNotificationSettings: () -> Unit = {},
+    val onDeveloperSession: (() -> Unit)? = null,
 )
 
 
@@ -221,6 +222,9 @@ private fun HeaderMoreMenu(
         DropdownMenuItem({ Text("Run current file or app") }, enabled = !state.busy,
             onClick = { closeThen(actions.onRun) }, leadingIcon = { Icon(Icons.Default.PlayArrow, null) })
         DropdownMenuItem({ Text("Manage MCP") }, onClick = { closeThen(actions.onManageMcp) }, leadingIcon = { Icon(Icons.Default.Hub, null) })
+        actions.onDeveloperSession?.let { session ->
+            DropdownMenuItem({ Text("Developer session") }, onClick = { closeThen(session) }, leadingIcon = { Icon(Icons.Default.Notifications, null) })
+        }
         HorizontalDivider()
         if (!state.wideHeader) {
             HeaderOverflowSection("BUILD", buildActions, onDismiss)

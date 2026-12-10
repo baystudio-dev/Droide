@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
@@ -18,6 +20,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.baystudio.droide.MainActivity
 import com.baystudio.droide.DroideApplication
+import com.baystudio.droide.core.DeveloperSessionNotifications.CHANNEL_ID
+import com.baystudio.droide.core.DeveloperSessionNotifications.ID as NOTIFICATION_ID
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -30,9 +34,39 @@ class DevelopmentForegroundService : Service() {
     internal data class Handle(val token: String)
     private val activeSessions = linkedMapOf<String, String>()
     private var residentEpoch: String? = null
+    private val hasResidentOwner get() = residentEpoch != null || _manualWakeLock.value
+    private val ownerless get() = activeSessions.isEmpty() && !hasResidentOwner
     private var serviceEpoch: String? = null
     private var exitShutdown = false
     private var foregroundPromoted = false
+    private var lastStartId = 0
+    private var shadeHidden = false
+    private var noticeId = UUID.randomUUID().toString()
+    private var observingShade = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val checkRemovedTask = Runnable {
+        if (residentEpoch != null && DeveloperSessionNotifications.isPosted(this) == false) retireShadeResidency()
+    }
+    private val shadeChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                ACTION_DISMISSED -> if (intent.identifier == noticeId && intent.getStringExtra(EXTRA_EPOCH) == serviceEpoch) {
+                    retireShadeResidency()
+                }
+                NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED, NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED -> {
+                    if (intent.action == NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED &&
+                        intent.getStringExtra(NotificationManager.EXTRA_NOTIFICATION_CHANNEL_ID) != CHANNEL_ID) return
+                    val epoch = serviceEpoch ?: return
+                    if (activeInstance !== this@DevelopmentForegroundService || exitShutdown || !ApplicationWorkAdmission.isCurrentOpen(epoch)) return
+                    if (DeveloperSessionNotifications.access(context) != DeveloperSessionNotifications.Access.ALLOWED) retireShadeResidency()
+                    else if (foregroundPromoted && !intent.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, true)) {
+                        // The user explicitly re-enabled this channel/app while a real operation was running.
+                        showResidentNotification(epoch)
+                    }
+                }
+            }
+        }
+    }
     private val destruction = kotlinx.coroutines.CompletableDeferred<Unit>()
     private fun maintainOwnedLease(action: () -> Unit) {
         check(activeInstance === this && !exitShutdown && serviceEpoch == ApplicationWorkAdmission.currentEpoch) {
@@ -63,23 +97,35 @@ class DevelopmentForegroundService : Service() {
         runCatching { ApplicationWorkAdmission.initialize(applicationContext) }.onFailure(::reportFailure)
         activeInstance = this
         serviceEpoch = ApplicationWorkAdmission.currentEpoch
+        try {
+            ContextCompat.registerReceiver(this, shadeChanges, IntentFilter().apply {
+                addAction(ACTION_DISMISSED)
+                addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
+                addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
+            }, ContextCompat.RECEIVER_NOT_EXPORTED)
+            observingShade = true
+        } catch (failure: RuntimeException) {
+            // Foreground promotion and the independent checks on resume/task removal still work.
+            Log.w("DroideLifecycle", "Could not observe session notification changes", failure)
+        }
     }
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val request = intent ?: run { if (activeSessions.isEmpty() && residentEpoch == null) stopSelf(startId); return START_NOT_STICKY }
+        lastStartId = startId
+        val request = intent ?: run { if (ownerless) stopSelf(startId); return START_NOT_STICKY }
         val epoch = request.getStringExtra(EXTRA_EPOCH)
         if (request.action == ACTION_REQUEST_EXIT) {
             if (epoch != null && epoch == ApplicationWorkAdmission.currentEpoch && !exitShutdown) {
                 runCatching { (application as? DroideApplication)?.requestExitFromNotification(epoch) }
                     .onFailure(::reportFailure)
             }
-            if (activeSessions.isEmpty() && residentEpoch == null && !foregroundPromoted) stopSelf(startId)
+            if (ownerless && !foregroundPromoted) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (epoch == null || !ApplicationWorkAdmission.isCurrentOpen(epoch)) {
             if (epoch == serviceEpoch && epoch == ApplicationWorkAdmission.currentEpoch && !exitShutdown) {
-                if (stopUnpromotedOwnerlessService(foregroundPromoted, activeSessions.isNotEmpty(), residentEpoch != null)) {
+                if (stopUnpromotedOwnerlessService(foregroundPromoted, activeSessions.isNotEmpty(), hasResidentOwner)) {
                     // A rejected start with no established owner must not wait for promotion.
                     stopSelf(startId)
                     return START_NOT_STICKY
@@ -88,16 +134,22 @@ class DevelopmentForegroundService : Service() {
                 // cancel existing owners or tear down foreground protection during Save.
                 if (request.action == ACTION_FINISH) finishToken(request.getStringExtra(EXTRA_TOKEN).orEmpty())
                 if (request.action == ACTION_RELEASE_WAKE_LOCK) applyManualWakeLock(false)
-            } else if (activeSessions.isEmpty() && residentEpoch == null) stopSelf(startId)
+            } else if (ownerless) stopSelf(startId)
             return START_NOT_STICKY
         }
         try { ApplicationWorkAdmission.withOpen(epoch) { when (request.action) {
             ACTION_RESIDENT -> {
-                residentEpoch = epoch
-                refreshOrStop()
+                if (DeveloperSessionNotifications.access(this) == DeveloperSessionNotifications.Access.ALLOWED) {
+                    if (!hasPostedResidentNotification(epoch)) showResidentNotification(epoch)
+                } else {
+                    shadeHidden = true
+                    residentEpoch = null
+                    refreshOrStop()
+                }
             }
             ACTION_ACQUIRE_WAKE_LOCK, ACTION_RELEASE_WAKE_LOCK -> {
-                residentEpoch = epoch
+                if (!shadeHidden && DeveloperSessionNotifications.access(this) == DeveloperSessionNotifications.Access.ALLOWED) residentEpoch = epoch
+                else residentEpoch = null
                 try { applyManualWakeLock(request.action == ACTION_ACQUIRE_WAKE_LOCK) }
                 catch (failure: RuntimeException) { reportFailure(failure) }
                 refreshOrStop()
@@ -142,6 +194,11 @@ class DevelopmentForegroundService : Service() {
 
     override fun onDestroy() {
         try {
+            mainHandler.removeCallbacks(checkRemovedTask)
+            if (observingShade) {
+                observingShade = false
+                runCatching { unregisterReceiver(shadeChanges) }.onFailure(::reportFailure)
+            }
             if (activeInstance === this) { activeInstance = null; _manualWakeLock.value = false }
             DevelopmentForegroundSessionRegistry.protectionLostAll(activeSessions.keys.toList(), "Automatic CPU protection became unavailable")
             activeSessions.clear()
@@ -155,6 +212,38 @@ class DevelopmentForegroundService : Service() {
             destruction.completeExceptionally(failure)
             throw failure
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (residentEpoch == null) return
+        if (DeveloperSessionNotifications.access(this) != DeveloperSessionNotifications.Access.ALLOWED) retireShadeResidency()
+        else if (DeveloperSessionNotifications.isPosted(this) == false) {
+            // ActivityManager may still be posting the first notification when Recents removes the task.
+            // Recheck once after Android's foreground-notification deferral window.
+            mainHandler.removeCallbacks(checkRemovedTask)
+            mainHandler.postDelayed(checkRemovedTask, 10_000)
+        }
+    }
+
+    private fun hasPostedResidentNotification(epoch: String) = residentEpoch == epoch && foregroundPromoted &&
+        !shadeHidden && DeveloperSessionNotifications.isPosted(this) == true
+
+    private fun showResidentNotification(epoch: String) {
+        mainHandler.removeCallbacks(checkRemovedTask)
+        noticeId = UUID.randomUUID().toString()
+        shadeHidden = false
+        residentEpoch = epoch
+        refreshOrStop()
+    }
+
+    private fun retireShadeResidency() {
+        if (activeInstance !== this || exitShutdown || serviceEpoch?.let(ApplicationWorkAdmission::isCurrentOpen) != true) return
+        mainHandler.removeCallbacks(checkRemovedTask)
+        shadeHidden = true
+        residentEpoch = null
+        // A swipe retires only the notification's idle owner. Work and a user-held CPU lease still own the service.
+        if (foregroundPromoted && ownerless) refreshOrStop()
     }
 
     private fun applyManualWakeLock(held: Boolean) {
@@ -180,10 +269,11 @@ class DevelopmentForegroundService : Service() {
             // Do not interpret its admission fence as a service or wake-lock failure.
             if (activeSessions.keys.none(DevelopmentForegroundSessionRegistry::cpuWork)) cpuLease.release()
             return
-        } else if (activeSessions.isEmpty() && residentEpoch == null) {
+        } else if (ownerless) {
             cpuLease.release()
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            foregroundPromoted = false
+            stopSelf(lastStartId)
         } else {
             runCatching { ensureChannel(); promoteOrRefreshForeground() }.onFailure { failure ->
                 reportFailure(failure)
@@ -203,10 +293,13 @@ class DevelopmentForegroundService : Service() {
         )
     }
     private fun promoteOrRefreshForeground() = ApplicationWorkAdmission.withOpen {
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(NOTIFICATION_ID, notification)
-        foregroundPromoted = true
+        if (!foregroundPromoted || !shadeHidden) {
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(NOTIFICATION_ID, notification)
+            foregroundPromoted = true
+            if (_sessionFailure.value == NOTIFICATION_START_FAILURE) _sessionFailure.value = null
+        }
         if (activeSessions.keys.any(DevelopmentForegroundSessionRegistry::cpuWork)) cpuLease.hold() else cpuLease.release()
     }
     private fun ensureChannel() {
@@ -240,15 +333,20 @@ class DevelopmentForegroundService : Service() {
             Intent(this, DevelopmentForegroundService::class.java).setAction(ACTION_REQUEST_EXIT)
                 .setData(sessionUri(epoch, "exit")).putExtra(EXTRA_EPOCH, epoch),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // A process-local receiver cannot restart Droide after Exit or act on a newer presentation.
+        val dismissed = PendingIntent.getBroadcast(this, REQUEST_DISMISSED,
+            Intent(ACTION_DISMISSED).setPackage(packageName).setIdentifier(noticeId).putExtra(EXTRA_EPOCH, epoch),
+            PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, CHANNEL_ID).withDroideIcons(this)
             .setContentTitle(if (exit?.started == true) "Stopping Droide" else "Droide developer session")
             .setContentText(text).setOngoing(true).setOnlyAlertOnce(true)
-            .setCategory(Notification.CATEGORY_SERVICE).setContentIntent(open)
+            .setCategory(Notification.CATEGORY_SERVICE).setContentIntent(open).setDeleteIntent(dismissed)
+        if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (exit?.started != true) builder.addAction(Notification.Action.Builder(android.R.drawable.ic_lock_idle_lock,
             if (manual) "Release WakeLock" else "Acquire WakeLock", wake).build())
         if (exit?.started != true || exit?.failure != null) builder.addAction(Notification.Action.Builder(
             android.R.drawable.ic_menu_close_clear_cancel, if (exit?.failure != null) "Retry Exit" else "Exit", exitAction).build())
-        return builder.build()
+        return builder.build().apply { flags = flags or Notification.FLAG_NO_CLEAR }
     }
     private fun reportFailure(error: Throwable) {
         _sessionFailure.value = error.message ?: "Developer-session lifecycle request failed"
@@ -261,11 +359,12 @@ class DevelopmentForegroundService : Service() {
         internal const val ACTION_ACQUIRE_WAKE_LOCK = "com.baystudio.droide.DEV_FGS_ACQUIRE_WAKE_LOCK"
         internal const val ACTION_RELEASE_WAKE_LOCK = "com.baystudio.droide.DEV_FGS_RELEASE_WAKE_LOCK"
         internal const val EXTRA_EPOCH = "application_epoch"
-        private const val CHANNEL_ID = "droide.developer.operations"
-        private const val NOTIFICATION_ID = 1701
+        private const val NOTIFICATION_START_FAILURE = "Session notification could not start. Check Android notification settings."
         private const val REQUEST_OPEN = 1702
         private const val REQUEST_WAKE = 1703
         private const val REQUEST_EXIT = 1704
+        private const val REQUEST_DISMISSED = 1705
+        private const val ACTION_DISMISSED = "com.baystudio.droide.DEV_SESSION_NOTIFICATION_DISMISSED"
         private const val ACTION_START = "com.baystudio.droide.DEV_FGS_START"
         private const val ACTION_STOP = "com.baystudio.droide.DEV_FGS_STOP"
         private const val ACTION_FINISH = "com.baystudio.droide.DEV_FGS_FINISH"
@@ -281,27 +380,37 @@ class DevelopmentForegroundService : Service() {
 
         internal fun updateExitStatus(state: ApplicationExitSequence.State) {
             val service = activeInstance ?: return
-            if (!state.started || state.completed || service.exitShutdown || !service.foregroundPromoted) return
+            if (!state.started || state.completed || service.exitShutdown || service.shadeHidden || !service.foregroundPromoted) return
             runCatching {
                 service.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, service.buildNotification(state))
             }.onFailure(service::reportFailure)
         }
 
-        /** Request session notification residency without a CPU lease. */
-        internal fun ensureSession(context: Context): Boolean {
+        /** Called from the visible UI on Main. Never start an idle service when Android hides its controls. */
+        @androidx.annotation.MainThread
+        internal fun ensureSession(context: Context, expectedEpoch: String? = null): Boolean {
             return runCatching {
                 ApplicationWorkAdmission.initialize(context)
-                ApplicationWorkAdmission.withOpen {
+                ApplicationWorkAdmission.withOpen(expectedEpoch) {
                     val epoch = ApplicationWorkAdmission.requireOpen()
+                    val service = activeInstance?.takeIf { it.serviceEpoch == epoch && !it.exitShutdown }
+                    if (DeveloperSessionNotifications.access(context) != DeveloperSessionNotifications.Access.ALLOWED) {
+                        service?.retireShadeResidency()
+                        return@withOpen false
+                    }
+                    if (service?.hasPostedResidentNotification(epoch) == true) return@withOpen true
                     DevelopmentForegroundSessionRegistry.openForEpoch(epoch)
-                    checkNotNull(ContextCompat.startForegroundService(context.applicationContext,
+                    // Requested from the visible workspace. Permission or the channel can change
+                    // before delivery; an idle request must be able to stop without an FGS promotion deadline.
+                    checkNotNull(context.applicationContext.startService(
                         Intent(context.applicationContext, DevelopmentForegroundService::class.java)
                             .setAction(ACTION_RESIDENT).putExtra(EXTRA_EPOCH, epoch).setData(sessionUri(epoch, "resident")))) { "Developer session service was not found" }
+                    true
                 }
             }.onFailure {
-                _sessionFailure.value = "Session notification could not start; check Android notification settings"
+                _sessionFailure.value = NOTIFICATION_START_FAILURE
                 Log.e("DroideLifecycle", "Session notification was not admitted", it)
-            }.isSuccess
+            }.getOrDefault(false)
         }
         internal fun setManualWakeLock(context: Context, held: Boolean, epoch: String = ApplicationWorkAdmission.currentEpoch): Boolean {
             return runCatching {
