@@ -1,15 +1,20 @@
 package com.baystudio.droide.ui
 
 import android.app.Application
+import android.view.View
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.baystudio.droide.core.ExecResult
 import com.baystudio.droide.core.ITerminalSession
 import com.baystudio.droide.core.TerminalManager
@@ -151,5 +156,42 @@ class LandscapePanelControlsTest {
         compose.onNodeWithTag("workspace").assertHeightIsEqualTo(240.dp)
         compose.runOnIdle { landscape = false }
         compose.onNodeWithTag("workspace").assertHeightIsEqualTo(360.dp)
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Test fun hiddenKeyboardCannotKeepItsLastDockedHeightInLandscape() {
+        lateinit var view: View
+        var rawBottom = 0
+        var rawVisible = false
+        compose.setContent {
+            val platformView = LocalView.current
+            val density = LocalDensity.current
+            val rawIme = WindowInsets.ime
+            val visible = WindowInsets.isImeVisible
+            SideEffect {
+                view = platformView
+                rawBottom = rawIme.getBottom(density)
+                rawVisible = visible
+            }
+            Box(Modifier.size(720.dp, 360.dp).landscapeWorkbenchImePadding(landscape = true)) {
+                Box(Modifier.fillMaxSize().testTag("workspace"))
+            }
+        }
+
+        val keyboard = WindowInsetsCompat.Type.ime()
+        for (visible in listOf(true, false)) {
+            compose.runOnIdle {
+                ViewCompat.dispatchApplyWindowInsets(
+                    view,
+                    WindowInsetsCompat.Builder().setInsets(keyboard, Insets.of(0, 0, 0, 120))
+                        .setVisible(keyboard, visible).build(),
+                )
+            }
+            compose.onNodeWithTag("workspace").assertHeightIsEqualTo(if (visible) 240.dp else 360.dp)
+            compose.runOnIdle {
+                assertEquals("The platform still reported the previous height", 120, rawBottom)
+                assertEquals(visible, rawVisible)
+            }
+        }
     }
 }

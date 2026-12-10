@@ -93,6 +93,19 @@ class NativeTerminalInputConnectionR61Test {
         assertEquals(expected.toList(), commits.map { it.toString() })
     }
 
+    private fun tapSoftKey(keyCode: Int) {
+        val down = KeyEvent(10L, 10L, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
+            KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_SOFT_KEYBOARD)
+        assertTrue(connection.sendKeyEvent(down))
+        assertTrue(connection.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP)))
+    }
+
+    private fun typeSoftApt() {
+        tapSoftKey(KeyEvent.KEYCODE_A)
+        tapSoftKey(KeyEvent.KEYCODE_P)
+        tapSoftKey(KeyEvent.KEYCODE_T)
+    }
+
     /** Keep an uncommitted buffer while testing BaseInputConnection's non-composing selection. */
     private fun pendingTextWithoutComposition(text: String) {
         assertTrue(connection.setComposingText(text, 1))
@@ -412,6 +425,232 @@ class NativeTerminalInputConnectionR61Test {
             assertTrue(connection.finishComposingText())
             assertEquals(listOf("text:apt", "key:0:$key", "key:1:$key"), deliveryOrder)
         }
+    }
+
+    @Test
+    fun classicRawWordFinalizationKeepsItsSpaceAndPreservesAnIntentionalRepeat() {
+        connection.acceptUnmarkedRawReplay = true
+        tapSoftKey(KeyEvent.KEYCODE_A)
+        assertPairs(KeyEvent.KEYCODE_A) // A raw keyboard also serves single-key terminal programs.
+        assertCommits()
+        tapSoftKey(KeyEvent.KEYCODE_P)
+        tapSoftKey(KeyEvent.KEYCODE_T)
+        assertTrue(connection.commitText("apt ", 1))
+        assertCommits(" ")
+
+        assertTrue(connection.commitText("apt ", 1))
+        tapSoftKey(KeyEvent.KEYCODE_SPACE)
+        assertCommits(" ", "apt ")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_SPACE)
+    }
+
+    @Test
+    fun textProfilePreservesMatchingClipboardTextAfterUnbatchedSoftKeys() {
+        typeSoftApt()
+        assertTrue(connection.commitText("apt ", 1))
+        assertCommits("apt ")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T)
+    }
+
+    @Test
+    fun textProfileReconcilesRawKeysFinalizedWithinTheSameInputBatch() {
+        assertTrue(connection.beginBatchEdit())
+        typeSoftApt()
+        assertTrue(connection.commitText("apt ", 1))
+        assertFalse(connection.endBatchEdit())
+        assertTrue(connection.commitText("apt ", 1))
+
+        assertCommits(" ", "apt ")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T)
+    }
+
+    @Test
+    fun textProfilePreservesPastedTextWhenTheRawKeysBelongedToAnEarlierBatch() {
+        assertTrue(connection.beginBatchEdit())
+        typeSoftApt()
+        assertFalse(connection.endBatchEdit())
+        assertTrue(connection.beginBatchEdit())
+        assertTrue(connection.commitText("apt ", 1))
+        assertFalse(connection.endBatchEdit())
+
+        assertCommits("apt ")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T)
+    }
+
+    @Test
+    fun textProfilePreservesPastedTextWhenTheRawKeysPrecededTheBatch() {
+        typeSoftApt()
+        assertTrue(connection.beginBatchEdit())
+        assertTrue(connection.commitText("apt ", 1))
+        assertFalse(connection.endBatchEdit())
+
+        assertCommits("apt ")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T)
+    }
+
+    @Test
+    fun explicitReplacementOfCommittedLettersInsertsOnlyTheNewCompositionSuffix() {
+        for (letter in "apt") assertTrue(connection.commitText(letter.toString(), 1))
+        assertTrue(connection.setComposingRegion(0, 3))
+        assertTrue(connection.setComposingText("apt", 1))
+        assertEquals("", editable().toString())
+        assertTrue(connection.setComposingText("apti", 1))
+        assertEquals("i", editable().toString())
+        assertCommits("a", "p", "t")
+
+        assertTrue(connection.commitText("aptitude ", 1))
+        assertCommits("a", "p", "t", "itude ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun explicitReplacementCanCommitTheWordAndSpaceInSeparateCalls() {
+        for (letter in "apt") assertTrue(connection.commitText(letter.toString(), 1))
+        assertTrue(connection.setComposingRegion(0, 3))
+        assertTrue(connection.commitText("apt", 1))
+        assertTrue(connection.commitText(" ", 1))
+
+        assertCommits("a", "p", "t", " ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun finishingAnExplicitRegionLetsTheNextMatchingPasteThrough() {
+        for (letter in "apt") assertTrue(connection.commitText(letter.toString(), 1))
+        assertTrue(connection.setComposingRegion(0, 3))
+        assertTrue(connection.finishComposingText())
+        assertTrue(connection.commitText("apt ", 1))
+
+        assertCommits("a", "p", "t", "apt ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun cancellingAnExplicitCompositionDiscardsTheUnsentSuffix() {
+        assertTrue(connection.commitText("apt", 1))
+        assertTrue(connection.setComposingRegion(0, 3))
+        assertTrue(connection.setComposingText("aptitude", 1))
+        assertEquals("itude", editable().toString())
+
+        assertTrue(connection.setComposingText("", 1))
+        assertTrue(connection.finishComposingText())
+        assertEquals("", editable().toString())
+        assertCommits("apt")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun shellPunctuationAndUnicodeChunksCanBeReclaimedAsOneToken() {
+        val first = "./bin-"
+        val second = "café🙂"
+        val word = first + second
+        assertTrue(connection.commitText(first, 1))
+        assertTrue(connection.commitText(second, 1))
+        assertTrue(connection.setComposingRegion(0, word.length))
+        assertTrue(connection.commitText("$word --version ", 1))
+
+        assertCommits(first, second, " --version ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun longTokensPassThroughAfterTheRecentInputBufferFills() {
+        val first = "a".repeat(67)
+        val second = "π".repeat(70)
+        val word = first + second
+        assertTrue(connection.commitText(first, 1))
+        assertTrue(connection.commitText(second, 1))
+        assertFalse(connection.setComposingRegion(0, word.length))
+        assertTrue(connection.commitText("$word ", 1))
+
+        assertCommits(first, second, "$word ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun anExplicitRegionCannotReplaceTextThatAlreadyReachedTheTerminal() {
+        for (letter in "apt") assertTrue(connection.commitText(letter.toString(), 1))
+        assertTrue(connection.setComposingRegion(0, 3))
+        assertFalse(connection.commitText("get ", 1))
+
+        assertCommits("a", "p", "t")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun aNewRawKeyEndsTheClaimBeforeIndependentTextArrives() {
+        typeSoftApt()
+        assertTrue(connection.setComposingRegion(0, 3))
+        tapSoftKey(KeyEvent.KEYCODE_U)
+        assertTrue(connection.commitText("new text ", 1))
+
+        assertCommits("new text ")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_U)
+    }
+
+    @Test @Config(sdk = [34, 35])
+    fun rangeReplacementCanAppendToAnUnchangedWordSentByThisConnection() {
+        for (letter in "apt") assertTrue(connection.commitText(letter.toString(), 1))
+        assertTrue(connection.replaceText(0, 3, "apt ", 1, null))
+        assertFalse(connection.replaceText(0, 3, "get ", 1, null))
+
+        assertCommits("a", "p", "t", " ")
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test
+    fun aSoftSpaceAndLateCommitFinalizeTheSameDraftOnlyOnceWithinTheBatch() {
+        assertTrue(connection.beginBatchEdit())
+        assertTrue(connection.setComposingText("apt", 1))
+        tapSoftKey(KeyEvent.KEYCODE_SPACE)
+        assertTrue(connection.commitText("apt ", 1))
+        assertFalse(connection.endBatchEdit())
+
+        assertCommits("apt")
+        assertPairs(KeyEvent.KEYCODE_SPACE)
+        assertEquals(listOf("text:apt", "key:0:62", "key:1:62"), deliveryOrder)
+        assertTrue(connection.commitText("apt ", 1))
+        assertCommits("apt", "apt ")
+    }
+
+    @Test
+    fun physicalKeysAndMatchingPastedTextAreIndependentInput() {
+        listOf(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T).forEach { key ->
+            val down = KeyEvent(10L, 10L, KeyEvent.ACTION_DOWN, key, 0, 0,
+                7, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD)
+            assertTrue(connection.sendKeyEvent(down))
+            assertTrue(connection.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP)))
+        }
+        assertTrue(connection.commitText("apt ", 1))
+        assertTrue(connection.commitText("apt ", 1))
+        assertCommits("apt ", "apt ")
+        assertEquals(6, keys.size)
+    }
+
+    @Test
+    fun aBackspaceCancelsReclaimingAnEarlierSoftWord() {
+        connection.acceptUnmarkedRawReplay = true
+        typeSoftApt()
+        tapSoftKey(KeyEvent.KEYCODE_DEL)
+        assertTrue(connection.commitText("apt ", 1))
+
+        assertCommits("apt ")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_DEL)
+    }
+
+    @Test
+    fun aNewInputConnectionCannotReclaimTextSentByTheOldOne() {
+        connection.acceptUnmarkedRawReplay = true
+        typeSoftApt()
+        val retired = connection
+        connection = connect()
+        connection.acceptUnmarkedRawReplay = true
+        assertFalse(retired.commitText("apt ", 1))
+        retired.closeConnection()
+        assertTrue(connection.commitText("apt ", 1))
+
+        assertCommits("apt ")
+        assertPairs(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_T)
     }
 
     @Test

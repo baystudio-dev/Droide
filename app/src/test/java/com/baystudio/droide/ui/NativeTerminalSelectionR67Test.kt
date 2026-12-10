@@ -79,6 +79,13 @@ class NativeTerminalSelectionR67Test {
         assertTrue(s.view.dispatchKeyEvent(KeyEvent(SystemClock.uptimeMillis(), "-v2🚀", -1, 0)))
         assertTrue(input.finishComposingText())
         assertEquals("δοκιμή/日本-v2🚀", seen.toString())
+
+        assertTrue(input.commitText("a", 1))
+        assertTrue(input.setComposingRegion(0, 1))
+        s.view.inputCodePoint('/'.code, false, false)
+        assertFalse(input.setComposingRegion(0, 1))
+        assertTrue(input.commitText("a ", 1))
+        assertEquals("δοκιμή/日本-v2🚀a/a ", seen.toString())
     }
 
     @Test fun nativeCopyUsesRenderedCoordinatesWithoutTheMenusExtraTrim() = surface { s ->

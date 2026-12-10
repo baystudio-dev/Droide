@@ -17,6 +17,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import com.baystudio.droide.core.*
+import java.time.Duration
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,6 +26,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -147,7 +149,10 @@ class DeviceTerminalLinkInteractionTest {
         }
     }
 
-    private fun withTerminal(block: (FrameLayout, DeviceTerminalView, Session, InputMethodManager) -> Unit) {
+    private fun withTerminal(
+        beforeActivation: (ActivityController<Activity>) -> Unit = {},
+        block: (FrameLayout, DeviceTerminalView, Session, InputMethodManager) -> Unit,
+    ) {
         val controller = Robolectric.buildActivity(Activity::class.java).setup().visible().windowFocusChanged(true)
         val container = FrameLayout(controller.get()).also {
             it.isFocusableInTouchMode = true
@@ -161,6 +166,7 @@ class DeviceTerminalLinkInteractionTest {
             container.requestFocus()
             ime.hideSoftInputFromWindow(view.windowToken, 0)
             assertFalse(shadowOf(ime).isSoftInputVisible)
+            beforeActivation(controller)
             block(container, view, session, ime)
         } finally {
             view.release()
@@ -170,9 +176,10 @@ class DeviceTerminalLinkInteractionTest {
     }
 
     @Test @Config(sdk = [29, 30, 34, 35])
-    fun terminalAcceptsTextKeyboardInEveryMode() = withTerminal { _, view, session, _ ->
+    fun terminalTextProfilesAcceptDirectTypingAndComposition() = withTerminal { _, view, session, _ ->
         assertTrue(view.requestFocus())
-        for (mode in CodingKeyboardMode.values()) {
+        val textModes = CodingKeyboardMode.values().filterNot { it.requestsRawInput() }
+        for (mode in textModes) {
             view.applyKeyboardMode(mode)
             val info = EditorInfo()
             val input = requireNotNull(view.onCreateInputConnection(info))
@@ -195,7 +202,30 @@ class DeviceTerminalLinkInteractionTest {
             assertTrue(input.commitText("こんにちは🚀", 1))
             assertTrue(input.finishComposingText())
         }
-        assertEquals("ls -la | wc -lこんにちは🚀".repeat(CodingKeyboardMode.values().size), session.input.joinToString(""))
+        assertEquals("ls -la | wc -lこんにちは🚀".repeat(textModes.size), session.input.joinToString(""))
+    }
+
+    @Test @Config(sdk = [29, 35])
+    fun classicTerminalAcceptsRawKeysAndCanSwitchBackToTextComposition() = withTerminal { _, view, session, _ ->
+        assertTrue(view.requestFocus())
+        view.applyKeyboardMode(CodingKeyboardMode.CLASSIC)
+        val info = EditorInfo()
+        val input = requireNotNull(view.onCreateInputConnection(info))
+        assertEquals(InputType.TYPE_NULL, info.inputType)
+        assertEquals(0, info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+        for (code in listOf(KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_SPACE)) {
+            assertTrue(input.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+            input.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+        assertEquals("ls ", session.input.joinToString(""))
+
+        view.applyKeyboardMode(CodingKeyboardMode.COMPACT)
+        val textInfo = EditorInfo()
+        val textInput = requireNotNull(view.onCreateInputConnection(textInfo))
+        assertEquals(InputType.TYPE_CLASS_TEXT, textInfo.inputType and InputType.TYPE_MASK_CLASS)
+        assertTrue(textInput.setComposingText("ni", 1))
+        assertTrue(textInput.commitText("に", 1))
+        assertEquals("ls に", session.input.joinToString(""))
     }
 
     @Test fun terminalPreservesAnExplicitNoLearningRequest() = withTerminal { _, view, _, _ ->
@@ -203,6 +233,22 @@ class DeviceTerminalLinkInteractionTest {
         val info = EditorInfo().apply { imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
         assertNotNull(view.onCreateInputConnection(info))
         assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+    }
+
+    @Test fun activationWhileTheWindowIsRegainingFocusStillOpensTheKeyboard() {
+        lateinit var restoreWindowFocus: () -> Unit
+        withTerminal(beforeActivation = { activity ->
+            activity.windowFocusChanged(false)
+            restoreWindowFocus = { activity.windowFocusChanged(true) }
+        }) { _, view, _, ime ->
+            assertFalse(view.hasWindowFocus())
+            assertTrue(view.performClick())
+            assertFalse(shadowOf(ime).isSoftInputVisible)
+            restoreWindowFocus()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+            assertTrue(view.isFocused)
+            assertTrue(shadowOf(ime).isSoftInputVisible)
+        }
     }
 
     @Test @Config(sdk = [29, 30, 34, 35])
@@ -252,6 +298,37 @@ class DeviceTerminalLinkInteractionTest {
         view.sendAccessoryKey(KeyEvent.KEYCODE_TAB)
         assertTrue(input.finishComposingText())
         assertEquals("目录/file-name123\t", session.input.joinToString(""))
+    }
+
+    @Test fun accessoryTextAndTerminalTouchesEndTheImeReplayCandidate() = withTerminal { _, view, session, _ ->
+        assertTrue(view.requestFocus())
+        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        assertTrue(input.commitText("a", 1))
+        assertTrue(input.setComposingRegion(0, 1))
+        view.sendAccessoryText("/")
+        assertFalse(input.setComposingRegion(0, 1))
+        assertTrue(input.commitText("a ", 1))
+
+        assertTrue(input.commitText("b", 1))
+        assertTrue(input.setComposingRegion(0, 1))
+        val now = SystemClock.uptimeMillis()
+        val touch = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 8f, 8f, 0)
+        try { assertTrue(view.onTouchEvent(touch)) } finally { touch.recycle() }
+        assertFalse(input.setComposingRegion(0, 1))
+        assertTrue(input.commitText("b ", 1))
+        assertEquals("a/a bb ", session.input.joinToString(""))
+    }
+
+    @Test fun aControlModifiedCommitIsNotReclaimedAsPreviouslySentLiteralText() = withTerminal { _, view, session, _ ->
+        assertTrue(view.requestFocus())
+        val modifiers = AccessoryModifierController()
+        view.accessoryModifiers = modifiers
+        val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+        modifiers.tap(AccessoryModifier.CTRL)
+        assertTrue(input.commitText("c", 1))
+        assertFalse(input.setComposingRegion(0, 1))
+        assertTrue(input.commitText("c ", 1))
+        assertEquals("\u0003c ", session.input.joinToString(""))
     }
 
     @Suppress("DEPRECATION")

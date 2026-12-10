@@ -544,14 +544,14 @@ internal class DroideCodeEditor(
     }
 
     private fun requestImeAfterUserInteraction() {
-        if (isReleased || surfaceFailed || !isEnabled || !isEditable) {
+        if (isReleased || surfaceFailed || !isEnabled || !isEditable || !checkSoftInputEnabled()) {
             pendingImeFromUserTap = false
             return
         }
         pendingImeFromUserTap = true
         post {
             if (!pendingImeFromUserTap) return@post
-            if (!canActivateEditor() || !isEditable) {
+            if (!canActivateEditor() || !isEditable || !checkSoftInputEnabled()) {
                 pendingImeFromUserTap = false
                 return@post
             }

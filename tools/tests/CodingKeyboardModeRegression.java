@@ -11,7 +11,6 @@ public final class CodingKeyboardModeRegression {
         checks++;
     }
 
-    @SuppressWarnings("deprecation")
     public static void main(String[] args) {
         check(CodingKeyboardMode.DEFAULT == CodingKeyboardMode.COMPACT,
                 "New users must get Compact");
@@ -26,7 +25,8 @@ public final class CodingKeyboardModeRegression {
             check(ids.add(mode.getStorageValue()), "Preference IDs must be unique");
             check(CodingKeyboardMode.fromStoredValue(mode.getStorageValue()) == mode,
                     "Every saved preference must restore the same mode");
-            check(!mode.requestsRawInput(), "Every mode must work with text-only keyboards");
+            check(mode.requestsRawInput() == (mode == CodingKeyboardMode.CLASSIC),
+                    "Only an explicit Classic preference requests raw input");
         }
         check("compact".equals(CodingKeyboardMode.COMPACT.getStorageValue()),
                 "Compact preference ID must remain stable");
@@ -34,6 +34,9 @@ public final class CodingKeyboardModeRegression {
                 "No corrections preference ID must remain stable");
         check("normal".equals(CodingKeyboardMode.NORMAL.getStorageValue()),
                 "Normal preference ID must remain stable");
+        check("classic".equals(CodingKeyboardMode.CLASSIC.getStorageValue()),
+                "Classic preference must restore the key-event layout");
+        check(!CodingKeyboardMode.CLASSIC.allowsWordCorrections(), "Classic must disable corrections");
         check(!CodingKeyboardMode.COMPACT.allowsWordCorrections(), "Compact must disable corrections");
         check(!CodingKeyboardMode.NO_CORRECTIONS.allowsWordCorrections(), "Compatibility mode must disable corrections");
         check(CodingKeyboardMode.NORMAL.allowsWordCorrections(), "Normal must allow corrections");

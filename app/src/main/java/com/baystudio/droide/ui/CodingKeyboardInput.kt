@@ -17,6 +17,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.baystudio.droide.core.CodingKeyboardMode
 
 
@@ -53,8 +55,13 @@ internal class CodingKeyboardController(private val terminal: Boolean = false) {
     fun handlePendingTerminalKey(event: KeyEvent): Boolean? =
         (connection as? NativeTerminalInputConnection)?.handlePendingKey(event)
 
+    fun forgetTerminalReplay() {
+        (connection as? NativeTerminalInputConnection)?.forgetSentWord()
+    }
+
     fun finishPendingTerminalText(): Boolean {
         val input = connection as? NativeTerminalInputConnection ?: return true
+        input.forgetSentWord()
         return input.editable.isNullOrEmpty() || input.finishComposingText()
     }
 
@@ -74,6 +81,7 @@ internal class CodingKeyboardController(private val terminal: Boolean = false) {
         this.connection = connection
         // A PTY starts with an empty composing buffer. Its transcript is never editable by the IME.
         if (terminal) {
+            (connection as? NativeTerminalInputConnection)?.acceptUnmarkedRawReplay = mode.requestsRawInput()
             info.initialSelStart = 0
             info.initialSelEnd = 0
         } else if (info.inputType == InputType.TYPE_NULL) {
@@ -81,6 +89,9 @@ internal class CodingKeyboardController(private val terminal: Boolean = false) {
             return
         }
         applyCodingKeyboardMetadata(info, mode, multiline)
+        // Classic restores the v1.03.7 keyboard layout on views that accept raw key events.
+        // The pipe terminal's Compose command field continues to use its text input connection.
+        if (mode.requestsRawInput()) info.inputType = InputType.TYPE_NULL
     }
 }
 
@@ -100,16 +111,19 @@ internal fun View.mouseUsesPhysicalKeyboardOnly(event: MotionEvent): Boolean {
 /** Focus first so the IME, when requested, is connected to this terminal. */
 internal fun View.requestTerminalKeyboard(pointer: MotionEvent? = null, isCurrent: () -> Boolean) {
     val token = windowToken ?: return
-    fun ready() = isEnabled && isShown && isFocusable && windowVisibility == View.VISIBLE &&
-        hasWindowFocus() && windowToken === token && isCurrent()
-    if (!ready() || !requestFocus()) return
+    fun presented() = isEnabled && isShown && isFocusable && windowVisibility == View.VISIBLE &&
+        windowToken === token && isCurrent()
+    if (!presented() || !requestFocus()) return
     if (pointer != null && mouseUsesPhysicalKeyboardOnly(pointer)) return
     val manager = context.getSystemService(InputMethodManager::class.java) ?: return
-    fun canShow() = isFocused && ready() && onCheckIsTextEditor()
+    fun canShow() = isFocused && hasWindowFocus() && presented() && onCheckIsTextEditor()
     post {
-        if (canShow() && !manager.showSoftInput(this, 0)) {
-            // Focus can take another traversal when returning from selection or another pane.
-            postOnAnimation { if (canShow()) manager.showSoftInput(this, 0) }
+        if (canShow() && manager.showSoftInput(this, 0)) return@post
+        // Focus and the served input connection can settle after the next traversal.
+        postOnAnimation {
+            if (canShow() && !manager.showSoftInput(this, 0) && manager.isActive(this)) {
+                ViewCompat.getWindowInsetsController(this)?.show(WindowInsetsCompat.Type.ime())
+            }
         }
     }
 }

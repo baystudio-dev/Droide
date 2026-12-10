@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.baystudio.droide.core.CodingKeyboardMode
 import com.baystudio.droide.core.DevicePtySessionHandle
 import com.baystudio.droide.core.DeviceTerminalEmulator
 import com.baystudio.droide.core.ExecResult
@@ -97,7 +98,13 @@ class TerminalBottomClearanceTest {
 
     @After fun cleanUp() { root.deleteRecursively() }
 
-    private fun mount(session: ITerminalSession, width: Int = 360, height: Int = 560, withWindowHost: Boolean = false) {
+    private fun mount(
+        session: ITerminalSession,
+        width: Int = 360,
+        height: Int = 560,
+        withWindowHost: Boolean = false,
+        keyboardMode: CodingKeyboardMode = CodingKeyboardMode.DEFAULT,
+    ) {
         val theme = ThemeManager(root).snapshot()
         compose.setContent {
             val view = LocalView.current
@@ -114,6 +121,7 @@ class TerminalBottomClearanceTest {
                     SideEffect { focusController = focus }
                     val pane = @Composable {
                         TerminalPane(session, TerminalManager.Profile.LOCAL_QEMU, theme = theme,
+                            codingKeyboardMode = keyboardMode,
                             accessoryInputFocus = focus, accessoryKeysExpanded = expanded,
                             onAccessoryKeysExpandedChange = { expanded = it })
                     }
@@ -323,9 +331,15 @@ class TerminalBottomClearanceTest {
         action.assertDoesNotExist()
     }
 
-    @Test fun fallbackCommandFieldExposesTextInputAndSendsTheComposedCommandOnce() {
+    @Test fun fallbackCommandFieldExposesTextInputAndSendsTheComposedCommandOnce() =
+        assertFallbackTextInput(CodingKeyboardMode.DEFAULT)
+
+    @Test fun classicNativeProfileStillAllowsCompositionInTheFallbackCommandField() =
+        assertFallbackTextInput(CodingKeyboardMode.CLASSIC)
+
+    private fun assertFallbackTextInput(mode: CodingKeyboardMode) {
         val session = PipeSession()
-        mount(session)
+        mount(session, keyboardMode = mode)
         val field = compose.onNode(hasSetTextAction())
         field.performClick()
         field.performTextInput("echo ")

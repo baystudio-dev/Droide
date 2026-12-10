@@ -1070,6 +1070,8 @@ private fun LegalPageTitle(title: String, onBack: () -> Unit, showBackHeader: Bo
                     "Keeps language input without word suggestions or corrections."
                 CodingKeyboardMode.NORMAL -> "Normal" to
                     "Turns on your keyboard's word suggestions and autocorrect in the editor and terminal."
+                CodingKeyboardMode.CLASSIC -> "Classic (v1.03.7)" to
+                    "Requests the original key layout in the editor and interactive terminals. Choose Compact if your keyboard needs text input."
             }
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

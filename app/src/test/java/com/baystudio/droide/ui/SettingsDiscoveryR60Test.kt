@@ -62,7 +62,7 @@ class SettingsDiscoveryR60Test {
         listOf("KEYBOARD", "TERMINAL").forEach { key ->
             assertMatches(
                 key, "Compact (default)", "compact mode", "No corrections", "Normal", "autocorrect", "number row",
-                "autocorrection", "soft keyboard", "IME",
+                "Classic (v1.03.7)", "raw key layout", "autocorrection", "soft keyboard", "IME",
                 "word suggestions", "Hardware keyboard shortcuts", "Comfortable accessory keys",
             )
         }

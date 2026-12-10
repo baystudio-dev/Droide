@@ -162,6 +162,17 @@ class EditorAccessibilityActivationTest {
         assertEquals(4, editor.cursor.right)
     }
 
+    @Test
+    @Config(sdk = [29])
+    fun anEditableSurfaceCanFocusWithoutOpeningItsDisabledSoftwareKeyboard() = withEditor { _, editor, ime ->
+        editor.setSoftKeyboardEnabled(false)
+        editor.restoreInputFocus()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(editor.isEditable)
+        assertTrue(editor.isFocused)
+        assertFalse(shadowOf(ime).isSoftInputVisible)
+    }
+
     @Test fun hiddenDisabledDetachedFailedAndReleasedEditorsRejectActivation() = withEditor { container, editor, ime ->
         val clicks = ClickProbe(editor)
         fun assertRejected() {

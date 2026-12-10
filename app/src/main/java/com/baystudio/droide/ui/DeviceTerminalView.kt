@@ -370,6 +370,7 @@ class DeviceTerminalView @JvmOverloads constructor(
             },
             dispatchToTerminal = ::dispatchKeyEvent,
         )
+        connection.literalInputAllowed = { (accessoryModifiers?.androidMetaState() ?: 0) == 0 }
         codingKeyboard.configure(connection, outAttrs, multiline = false)
         return connection
     }
@@ -452,6 +453,7 @@ class DeviceTerminalView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) codingKeyboard.forgetTerminalReplay()
         scaleDetector.onTouchEvent(event)
         val terminal = model
         if (terminal != null && event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -502,6 +504,7 @@ class DeviceTerminalView @JvmOverloads constructor(
         super.performClick()
         if (!dispatchingTouchClick && canActivateTerminal()) {
             // Accessibility/keyboard activation has no terminal cell coordinates.
+            codingKeyboard.forgetTerminalReplay()
             clearSelection()
             requestTerminalFocus()
         }
@@ -616,7 +619,10 @@ class DeviceTerminalView @JvmOverloads constructor(
             if (text.isNotEmpty()) {
                 if (generation != screenGeneration || target !== model || !isAttachedToWindow || !isShown) {
                     Toast.makeText(context, "Terminal changed; the whole paste was rejected", Toast.LENGTH_LONG).show()
-                } else if (target.paste(text)) followLiveCursorForInput()
+                } else {
+                    codingKeyboard.forgetTerminalReplay()
+                    if (target.paste(text)) followLiveCursorForInput()
+                }
             }
         }
     }

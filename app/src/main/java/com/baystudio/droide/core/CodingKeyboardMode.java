@@ -4,7 +4,8 @@ package com.baystudio.droide.core;
 public enum CodingKeyboardMode {
     COMPACT("compact", false),
     NO_CORRECTIONS("no_corrections", false),
-    NORMAL("normal", true);
+    NORMAL("normal", true),
+    CLASSIC("classic", false);
 
     
     public static final CodingKeyboardMode DEFAULT = COMPACT;
@@ -18,9 +19,8 @@ public enum CodingKeyboardMode {
     }
 
     public String getStorageValue() { return storageValue; }
-    /** Kept for callers of the original keyboard preference API. All modes now accept text IMEs. */
-    @Deprecated
-    public boolean requestsRawInput() { return false; }
+    /** Classic requests the key-event layout on the native editor and terminal views. */
+    public boolean requestsRawInput() { return this == CLASSIC; }
     public boolean allowsWordCorrections() { return wordCorrections; }
 
     public static CodingKeyboardMode fromStoredValue(String value) {

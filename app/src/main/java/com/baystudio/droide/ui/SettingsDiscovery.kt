@@ -15,6 +15,7 @@ internal object SettingsDiscovery {
         "Compact (default) mode",
         "No corrections mode",
         "Normal mode",
+        "Classic (v1.03.7) raw key layout",
         "Word suggestions and corrections autocorrect autocorrection",
         "Number row controlled by the keyboard app",
         "Hardware keyboard shortcuts",

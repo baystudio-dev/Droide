@@ -236,6 +236,11 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
                     else -> false
                 }
             })
+        connection.literalInputAllowed = {
+            val client = terminalView.mClient
+            client == null || !client.readControlKey() && !client.readAltKey() &&
+                !client.readShiftKey() && !client.readFnKey()
+        }
         codingKeyboard.configure(connection, outAttrs, multiline = false)
         return connection
     }
@@ -313,6 +318,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
             val session = currentSession
             if (session != null && clipboardViewIsCurrent(session) && terminalView.mEmulator != null) {
                 // Never use TerminalView's direct emulator.paste path: the owner admits one safe paste.
+                codingKeyboard.forgetTerminalReplay()
                 session.onPasteTextFromClipboard()
             }
         }
@@ -326,6 +332,7 @@ internal class DroideNativeTerminalView(context: Context) : FrameLayout(context)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) codingKeyboard.forgetTerminalReplay()
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             val tracking = terminalView.mEmulator?.isMouseTrackingActive == true && !terminalView.isSelectingText
             val button = mousePress.buttonFor(event, tracking)

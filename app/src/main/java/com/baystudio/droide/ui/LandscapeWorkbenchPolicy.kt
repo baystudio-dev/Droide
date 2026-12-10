@@ -1,7 +1,6 @@
 package com.baystudio.droide.ui
 
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -43,5 +42,5 @@ internal fun droideHideLandscapeHeader(
 @Composable
 internal fun Modifier.landscapeWorkbenchImePadding(
     landscape: Boolean,
-    ime: WindowInsets = WindowInsets.ime,
+    ime: WindowInsets = dockedImeInsets(),
 ): Modifier = if (landscape) windowInsetsPadding(ime) else this

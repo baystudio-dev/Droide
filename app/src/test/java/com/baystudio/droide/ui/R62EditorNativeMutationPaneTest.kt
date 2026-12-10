@@ -126,11 +126,11 @@ class R62EditorNativeMutationPaneTest {
     }
 
     @Test @Config(sdk = [29, 30, 34, 35])
-    fun textKeyboardsCanComposeOverASelectionInEveryMode() {
+    fun textProfilesAllowComposingOverAnEditorSelection() {
         mount()
         compose.runOnIdle {
             assertEquals(InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, editor.inputType and InputType.TYPE_MASK_VARIATION)
-            for (mode in CodingKeyboardMode.values()) {
+            for (mode in CodingKeyboardMode.values().filterNot { it.requestsRawInput() }) {
                 editor.applyKeyboardMode(mode)
                 editor.setSelectionOffsets(1, editor.text.length)
                 val info = EditorInfo()
@@ -156,6 +156,30 @@ class R62EditorNativeMutationPaneTest {
                 assertEquals("a日本🙂", editor.text.toString())
                 assertEquals(editor.text.toString(), document.content)
             }
+        }
+    }
+
+    @Test @Config(sdk = [29, 35])
+    fun classicEditorAcceptsRawKeysAndCanSwitchBackToTextComposition() {
+        mount()
+        compose.runOnIdle {
+            editor.applyKeyboardMode(CodingKeyboardMode.CLASSIC)
+            editor.setSelectionOffsets(3)
+            val info = EditorInfo()
+            assertNotNull(editor.onCreateInputConnection(info))
+            assertEquals(InputType.TYPE_NULL, info.inputType)
+            assertEquals(0, info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+            assertTrue(editor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z)))
+            editor.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z))
+            assertEquals("abcz", document.content)
+
+            editor.applyKeyboardMode(CodingKeyboardMode.COMPACT)
+            val textInfo = EditorInfo()
+            val textInput = requireNotNull(editor.onCreateInputConnection(textInfo))
+            assertEquals(InputType.TYPE_CLASS_TEXT, textInfo.inputType and InputType.TYPE_MASK_CLASS)
+            assertTrue(textInput.setComposingText("ni", 1))
+            assertTrue(textInput.commitText("に", 1))
+            assertEquals("abczに", document.content)
         }
     }
 
