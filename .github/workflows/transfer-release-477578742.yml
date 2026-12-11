@@ -1,0 +1,72 @@
+name: Transfer verified Droide 1.03.11 draft assets
+
+on:
+  push:
+    branches:
+      - 'transfer/droide-v1.03.11-draft-477578742-ab75ccdc1d'
+
+permissions: {}
+
+concurrency:
+  group: release-assets-v1.03.11
+  cancel-in-progress: false
+
+jobs:
+  transfer:
+    if: github.repository == 'baystudio-dev/Droide' && github.ref == 'refs/heads/transfer/droide-v1.03.11-draft-477578742-ab75ccdc1d' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Read this transfer's public assets
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: staged
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /release/
+      - name: Read the publisher from the verified release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: dda8a33b2ac03f3af0c8a3fb1116a5d536dfa501
+          path: pinned
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/upload_release_assets.py
+      - name: Verify the remaining public files and upload to draft 477578742
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: baystudio-dev/Droide
+          RELEASE_ID: '477578742'
+          RELEASE_TAG: v1.03.11
+          RELEASE_COMMIT: dda8a33b2ac03f3af0c8a3fb1116a5d536dfa501
+        shell: python3 -I -B {0}
+        run: |
+          import base64
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+
+          expected = {'Droide-1.03.11-Verification.zip': (36137, 'b5dad40b0a03270725ab9f607529c6c58dba2270c1e34673782d4aff5dbf8366'), 'SHA256SUMS': (481, 'ab75ccdc1d9361e5fe2d8a6a39fbb62a7ea0fc8d5712fcf2fb573ffce245ac5a'), 'VERIFICATION-SUMMARY.json': (5426, '39ccba8077ec7e32cc89ce8035342dfdd80704759015125f9103e23e9fc7918b')}
+          source = Path("staged/release")
+          publisher = Path("pinned/.github/scripts/upload_release_assets.py")
+          if hashlib.sha256(publisher.read_bytes()).hexdigest() != "bd7a285b3aeaaf061782791b0bd2b19ef1081ae38901c80e2c7824e78ac75d83":
+              raise SystemExit("Publisher identity changed")
+          if {f.name for f in source.iterdir()} != set(expected):
+              raise SystemExit("Unexpected or missing public artifact")
+          rows = []
+          for name, (size, sha256) in expected.items():
+              path = source / name
+              if not path.is_file() or path.is_symlink() or path.stat().st_size != size:
+                  raise SystemExit("Artifact size or path changed: " + name)
+              data = path.read_bytes()
+              if hashlib.sha256(data).hexdigest() != sha256:
+                  raise SystemExit("Artifact hash changed: " + name)
+              rows.append(dict(name=name, bytes=size, sha256=sha256, base64=base64.b64encode(data).decode("ascii")))
+          os.environ["RELEASE_ASSETS"] = json.dumps(rows, separators=(",", ":"))
+          del data, rows
+          runpy.run_path(str(publisher), run_name="__main__")
