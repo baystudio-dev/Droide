@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -74,7 +76,7 @@ private fun InstallerProgressIndicator(entry: InstallerProgressEntry, count: Int
                     color = if (entry.outcome == InstallerProgressOutcome.FAILED) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurface)
                 TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp).testTag("installer-progress-reopen")) {
-                    Text("Details")
+                    Text(stringResource(R.string.ui_details))
                 }
             }
             if (entry.running) {
@@ -101,9 +103,9 @@ private fun InstallerProgressDialog(
         onDismissRequest = onMinimize,
         title = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Install ${entry.details.familyName}", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(uiString(R.string.ui_install_x, entry.details.familyName), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = onMinimize, modifier = Modifier.size(48.dp).testTag("installer-progress-minimize")) {
-                    Icon(Icons.Default.Remove, contentDescription = "Minimize installation progress")
+                    Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.ui_minimize_installation_progress))
                 }
             }
         },
@@ -114,13 +116,13 @@ private fun InstallerProgressDialog(
                     val index = entries.indexOfFirst { it.id == entry.id }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { entries.getOrNull(index - 1)?.let { onOpen(it.id) } }, enabled = index > 0) { Text("Previous") }
+                        TextButton(onClick = { entries.getOrNull(index - 1)?.let { onOpen(it.id) } }, enabled = index > 0) { Text(stringResource(R.string.ui_previous)) }
                         Text("${index + 1} / ${entries.size}", style = MaterialTheme.typography.labelSmall)
-                        TextButton(onClick = { entries.getOrNull(index + 1)?.let { onOpen(it.id) } }, enabled = index < entries.lastIndex) { Text("Next") }
+                        TextButton(onClick = { entries.getOrNull(index + 1)?.let { onOpen(it.id) } }, enabled = index < entries.lastIndex) { Text(stringResource(R.string.ui_next)) }
                     }
                 }
-                Text("Version ${entry.details.version}", style = MaterialTheme.typography.bodyMedium)
-                Text("Will install:", style = MaterialTheme.typography.labelMedium)
+                Text(uiString(R.string.ui_version_x, entry.details.version), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.ui_will_install), style = MaterialTheme.typography.labelMedium)
                 entry.details.components.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                 Text(entry.statusLabel(), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.labelLarge)
@@ -136,11 +138,11 @@ private fun InstallerProgressDialog(
             }
         },
         confirmButton = {
-            if (!entry.running) TextButton(onClick = onClose, modifier = Modifier.testTag("installer-progress-close")) { Text("Close") }
+            if (!entry.running) TextButton(onClick = onClose, modifier = Modifier.testTag("installer-progress-close")) { Text(stringResource(R.string.ui_close)) }
         },
         dismissButton = {
             if (entry.running) TextButton(onClick = onCancel, enabled = !entry.cancelRequested,
-                modifier = Modifier.testTag("installer-progress-cancel")) { Text("Cancel") }
+                modifier = Modifier.testTag("installer-progress-cancel")) { Text(stringResource(R.string.ui_cancel)) }
         },
     )
 }

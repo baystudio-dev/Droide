@@ -264,7 +264,7 @@ internal class EditorSaveCoordinator(
             val receipt = result.getOrNull()
             if (receipt == null) {
                 val error = checkNotNull(result.exceptionOrNull())
-                document.status = "Not saved · ${error.message ?: error::class.java.simpleName}"
+                document.status = "Not saved · ${error.userMessage()}"
                 issues += EditorSaveIssue(document.path, EditorSaveIssueKind.NOT_SAVED, error)
                 continue
             }

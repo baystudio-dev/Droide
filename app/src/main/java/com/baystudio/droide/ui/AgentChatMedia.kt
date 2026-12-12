@@ -3,10 +3,12 @@ package com.baystudio.droide.ui
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -23,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +34,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.baystudio.droide.R
 import com.baystudio.droide.core.ChatMediaRef
 import com.baystudio.droide.core.ChatMediaStore
 import com.baystudio.droide.core.ChatMediaCleanup
@@ -118,12 +122,18 @@ internal fun AgentAttachmentMenu(enabled: Boolean, onVisual: () -> Unit, onFile:
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Add, "Add attachment", Modifier.size(18.dp), tint = DroideColors.Muted)
+            val tint = if (enabled) DroideColors.Text else DroideColors.Muted.copy(alpha = .5f)
+            Box(
+                Modifier.size(34.dp).border(1.dp, if (expanded) DroideColors.Primary else DroideColors.Border, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Add, stringResource(R.string.agent_composer_add_attachment), Modifier.size(20.dp), tint = tint)
+            }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text("Images & videos") }, leadingIcon = { Icon(Icons.Default.Image, null) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.agent_composer_attach_visual)) }, leadingIcon = { Icon(Icons.Default.Image, null) },
                 onClick = { expanded = false; onVisual() }, modifier = Modifier.heightIn(min = 48.dp))
-            DropdownMenuItem(text = { Text("Files") }, leadingIcon = { Icon(Icons.Default.Description, null) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.agent_composer_attach_files)) }, leadingIcon = { Icon(Icons.Default.Description, null) },
                 onClick = { expanded = false; onFile() }, modifier = Modifier.heightIn(min = 48.dp))
         }
     }
@@ -192,7 +202,7 @@ internal fun AgentDraftMediaRow(
                         Text(attachment.name, Modifier.widthIn(max = 124.dp).padding(start = 3.dp), style = MaterialTheme.typography.labelSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         IconButton(onClick = { onRemove(index) }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Close, "Remove ${attachment.name}", Modifier.size(17.dp), tint = DroideColors.Muted)
+                            Icon(Icons.Default.Close, uiString(R.string.ui_remove_x, attachment.name), Modifier.size(17.dp), tint = DroideColors.Muted)
                         }
                     }
                 }
@@ -201,8 +211,8 @@ internal fun AgentDraftMediaRow(
         if (importing) Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
-            Text("Attaching file…", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
-            IconButton(onClick = onCancelImport, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Close, "Cancel attachment import", Modifier.size(18.dp), tint = DroideColors.Muted) }
+            Text(stringResource(R.string.ui_attaching_file), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            IconButton(onClick = onCancelImport, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Close, stringResource(R.string.ui_cancel_attachment_import), Modifier.size(18.dp), tint = DroideColors.Muted) }
         }
         error?.let { PendingNotice(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -227,9 +237,9 @@ internal fun AgentMessageMedia(media: List<ChatMediaRef>, workDir: File, alignTo
         // Even a damaged history file cannot start hundreds of thumbnail jobs in one row.
         media.subList(first, end).forEach { ref -> key(ref.id) { AgentMediaCard(ref, workDir) } }
         if (media.size > 4) Row((if (alignToEnd) Modifier.widthIn(max = 340.dp) else Modifier).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Attachments ${first + 1}–$end of ${media.size}", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
-            TextButton(onClick = { page = effectivePage - 1 }, enabled = effectivePage > 0, modifier = Modifier.heightIn(min = 48.dp)) { Text("Previous") }
-            TextButton(onClick = { page = effectivePage + 1 }, enabled = effectivePage < lastPage, modifier = Modifier.heightIn(min = 48.dp)) { Text("Next") }
+            Text(uiString(R.string.ui_attachments_x_x_of_x, first + 1, end, media.size), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            TextButton(onClick = { page = effectivePage - 1 }, enabled = effectivePage > 0, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_previous)) }
+            TextButton(onClick = { page = effectivePage + 1 }, enabled = effectivePage < lastPage, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_next)) }
         }
     }
 }
@@ -275,13 +285,13 @@ internal fun AgentMediaCard(ref: ChatMediaRef, workDir: File) {
                     Text(agentMediaSize(ref.bytes), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 }
                 IconButton(onClick = { open() }, enabled = available, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.OpenInNew, "Open ${ref.name}", Modifier.size(20.dp), tint = DroideColors.Muted)
+                    Icon(Icons.Default.OpenInNew, uiString(R.string.ui_open_x, ref.name), Modifier.size(20.dp), tint = DroideColors.Muted)
                 }
                 IconButton(onClick = { open(share = true) }, enabled = available, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Download, "Export ${ref.name}", Modifier.size(20.dp), tint = DroideColors.Muted)
+                    Icon(Icons.Default.Download, uiString(R.string.ui_export_x, ref.name), Modifier.size(20.dp), tint = DroideColors.Muted)
                 }
             }
-            if (!available && availability.loaded) Text(if (ref.expiresAt <= System.currentTimeMillis()) "Media removed after 7 days" else "Media unavailable",
+            if (!available && availability.loaded) Text(if (ref.expiresAt <= System.currentTimeMillis()) stringResource(R.string.ui_media_removed_after_7_days) else stringResource(R.string.ui_media_unavailable),
                 style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
         }
@@ -345,7 +355,7 @@ private fun AgentImagePreview(ref: ChatMediaRef, file: File, onDismiss: () -> Un
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(ref.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Close, "Close image preview") }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_image_preview)) }
                 }
                 AsyncImage(model = agentMediaImageRequest(context, file, 1_024), contentDescription = ref.name,
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentScale = ContentScale.Fit, imageLoader = agentMediaImageLoader(context))

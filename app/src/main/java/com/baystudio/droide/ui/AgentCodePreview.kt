@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -52,7 +54,7 @@ internal fun AgentReadCodePreview(output: String, path: String) {
                 }
             }
             if (output.length > 12_000 || output.lineSequence().take(401).count() > 200) {
-                Text("Code preview shortened. Open the file to read more.", Modifier.padding(7.dp),
+                Text(stringResource(R.string.ui_code_preview_shortened_open_the_file_to_read), Modifier.padding(7.dp),
                     style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
         }
@@ -90,7 +92,7 @@ internal fun AgentChangeCounts(totals: AgentChangeTotals?, proposed: Boolean = f
             Text("-${totals.removedLines}", color = DroideColors.Error, style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace)
         } else {
-            Text(if (proposed) "Count unavailable" else "Preview limited", color = DroideColors.Muted, style = MaterialTheme.typography.labelSmall)
+            Text(if (proposed) stringResource(R.string.ui_count_unavailable) else stringResource(R.string.ui_preview_limited), color = DroideColors.Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -114,7 +116,7 @@ internal fun AgentFileChangesPreview(changes: List<AgentFileChange>) {
                         Modifier.padding(horizontal = 7.dp), iconSize = 14.dp, maxLines = Int.MAX_VALUE,
                         style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
                     AgentFileDiffText(change)
-                    if (change.truncated) Text("Preview shortened. Open the file to review all changes.", Modifier.padding(7.dp),
+                    if (change.truncated) Text(stringResource(R.string.ui_preview_shortened_open_the_file_to_review_al), Modifier.padding(7.dp),
                         style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 }
             }

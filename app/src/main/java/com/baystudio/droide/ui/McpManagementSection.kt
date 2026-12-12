@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -66,17 +68,17 @@ internal fun McpManagementSection(
             val server = current?.servers?.firstOrNull { it.name == item.serverName && item.source == "Workspace" }
             if (current != null && server != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Enabled", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.ui_enabled), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     Switch(checked = server.enabled, enabled = !busy, onCheckedChange = { enabled ->
                         perform { snapshot = management.setEnabled(current, server.name, enabled) }
                     })
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { error = null; editingName = server.name }, enabled = !busy) { Text("Edit") }
-                    TextButton(onClick = { error = null; deletingName = server.name }, enabled = !busy) { Text("Remove") }
+                    TextButton(onClick = { error = null; editingName = server.name }, enabled = !busy) { Text(stringResource(R.string.ui_edit)) }
+                    TextButton(onClick = { error = null; deletingName = server.name }, enabled = !busy) { Text(stringResource(R.string.ui_remove)) }
                 }
             } else if (item.source != "Workspace") {
-                Text("Managed by its contributing plugin.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_managed_by_its_contributing_plugin), style = MaterialTheme.typography.bodySmall)
             }
         },
     )
@@ -101,21 +103,21 @@ internal fun McpManagementSection(
     deletingName?.let { name ->
         AlertDialog(
             onDismissRequest = { if (!busy) deletingName = null },
-            title = { Text("Remove MCP server?") },
-            text = { Column { Text("Remove $name from this workspace and close its Droide connection."); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+            title = { Text(stringResource(R.string.ui_remove_mcp_server)) },
+            text = { Column { Text(uiString(R.string.ui_remove_x_from_this_workspace_and_close_its_d, name)); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
             confirmButton = { TextButton(enabled = !busy && current != null, onClick = {
                 current?.let { perform { snapshot = management.remove(it, name); deletingName = null } }
-            }) { Text("Remove") } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { deletingName = null; error = null }) { Text("Cancel") } },
+            }) { Text(stringResource(R.string.ui_remove)) } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { deletingName = null; error = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
     review?.let { selected ->
         AlertDialog(
             onDismissRequest = { if (!busy) review = null },
-            title = { Text("Connect to ${selected.server.name}?") },
+            title = { Text(uiString(R.string.ui_connect_to_x, selected.server.name)) },
             text = {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This runs the configured program to discover its MCP tools. Agent tool calls still follow Agent Permissions.")
+                    Text(stringResource(R.string.ui_this_runs_the_configured_program_to_discover))
                     Text(selected.server.argv.first(), fontFamily = FontFamily.Monospace)
                     Text(McpServerDraft.from(selected.server).arguments, fontFamily = FontFamily.Monospace)
                 }
@@ -123,8 +125,8 @@ internal fun McpManagementSection(
             confirmButton = { TextButton(enabled = !busy, onClick = {
                 review = null // A one-use review cannot be retried without reviewing the current configuration.
                 perform { management.connect(selected) }
-            }) { Text("Connect once") } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { review = null }) { Text("Cancel") } },
+            }) { Text(stringResource(R.string.ui_connect_once)) } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { review = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 }
@@ -149,30 +151,30 @@ private fun McpServerEditor(
     var protocolMenu by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (adding) "Add MCP server" else "Edit MCP server") },
+        title = { Text(if (adding) stringResource(R.string.ui_add_mcp_server) else stringResource(R.string.ui_edit_mcp_server)) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Local stdio server", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(name, { name = it }, label = { Text("Server name") }, singleLine = true, enabled = !busy)
-                OutlinedTextField(command, { command = it }, label = { Text("Command") }, placeholder = { Text("node") }, singleLine = true, enabled = !busy)
-                OutlinedTextField(arguments, { arguments = it }, label = { Text("Arguments (JSON array)") },
-                    supportingText = { Text("Example: [\"server.js\", \"--port\", \"3000\"]") }, minLines = 2, maxLines = 4, enabled = !busy)
+                Text(stringResource(R.string.ui_local_stdio_server), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.ui_server_name)) }, singleLine = true, enabled = !busy)
+                OutlinedTextField(command, { command = it }, label = { Text(stringResource(R.string.ui_command)) }, placeholder = { Text("node") }, singleLine = true, enabled = !busy)
+                OutlinedTextField(arguments, { arguments = it }, label = { Text(stringResource(R.string.ui_arguments_json_array)) },
+                    supportingText = { Text(stringResource(R.string.ui_example_server_js_port_3000)) }, minLines = 2, maxLines = 4, enabled = !busy)
                 Box {
-                    TextButton(enabled = !busy, onClick = { protocolMenu = true }) { Text("Protocol: ${protocol.label()}") }
+                    TextButton(enabled = !busy, onClick = { protocolMenu = true }) { Text(uiString(R.string.ui_protocol_x_2, protocol.label())) }
                     DropdownMenu(expanded = protocolMenu, onDismissRequest = { protocolMenu = false }) {
                         McpProtocolPreference.entries.forEach { option ->
                             DropdownMenuItem(text = { Text(option.label()) }, onClick = { protocol = option; protocolMenu = false })
                         }
                     }
                 }
-                Text("Saved for this workspace. Connect to check the server.", style = MaterialTheme.typography.bodySmall)
-                if (!configurationCurrent) Text("Configuration changed while this form was open. Cancel and reopen the server to review the current configuration.", color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.ui_saved_for_this_workspace_connect_to_check_th), style = MaterialTheme.typography.bodySmall)
+                if (!configurationCurrent) Text(stringResource(R.string.ui_configuration_changed_while_this_form_was_op), color = MaterialTheme.colorScheme.error)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = { TextButton(enabled = !busy && configurationCurrent && name.isNotBlank() && command.isNotBlank(),
-            onClick = { onSave(McpServerDraft(name.trim(), command.trim(), arguments, protocol, initial.enabled)) }) { Text("Save") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+            onClick = { onSave(McpServerDraft(name.trim(), command.trim(), arguments, protocol, initial.enabled)) }) { Text(stringResource(R.string.ui_save)) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }
 
@@ -191,29 +193,29 @@ private fun McpManagementHeader(
     var menu by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("MCP servers", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+        Text(stringResource(R.string.ui_mcp_servers), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        IconButton(enabled = canAdd, onClick = onAdd) { Icon(Icons.Default.Add, "Add server") }
-        IconButton(enabled = !busy, onClick = onReload) { Icon(Icons.Default.Refresh, "Reload MCP configuration") }
+        IconButton(enabled = canAdd, onClick = onAdd) { Icon(Icons.Default.Add, stringResource(R.string.ui_add_server)) }
+        IconButton(enabled = !busy, onClick = onReload) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_reload_mcp_configuration)) }
         Box {
-            IconButton(enabled = !busy, onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More MCP actions") }
+            IconButton(enabled = !busy, onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.ui_more_mcp_actions)) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Open config") }, onClick = { menu = false; onOpenConfig() })
-                DropdownMenuItem(text = { Text("Agent Permissions") }, onClick = { menu = false; onOpenPermissions() })
-                DropdownMenuItem(text = { Text("About MCP") }, onClick = { menu = false; help = true })
+                DropdownMenuItem(text = { Text(stringResource(R.string.ui_open_config)) }, onClick = { menu = false; onOpenConfig() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.ui_agent_permissions)) }, onClick = { menu = false; onOpenPermissions() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.ui_about_mcp)) }, onClick = { menu = false; help = true })
             }
         }
     }
     if (help) AlertDialog(
         onDismissRequest = { help = false },
-        title = { Text("Workspace MCP") },
+        title = { Text(stringResource(R.string.ui_workspace_mcp)) },
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Connect local stdio servers to make their tools available to the agent. Remote HTTP, OAuth and custom environment variables are not supported yet.")
-                Text("Saving or enabling does not start a server. Connect once checks its tools; Agent Permissions still control tool calls.")
-                Text("Disabling closes the Droide connection. Restart existing external CLI sessions to apply configuration changes there.")
+                Text(stringResource(R.string.ui_connect_local_stdio_servers_to_make_their_to))
+                Text(stringResource(R.string.ui_saving_or_enabling_does_not_start_a_server_c))
+                Text(stringResource(R.string.ui_disabling_closes_the_droide_connection_resta))
             }
         },
-        confirmButton = { TextButton(onClick = { help = false }) { Text("Close") } },
+        confirmButton = { TextButton(onClick = { help = false }) { Text(stringResource(R.string.ui_close)) } },
     )
 }

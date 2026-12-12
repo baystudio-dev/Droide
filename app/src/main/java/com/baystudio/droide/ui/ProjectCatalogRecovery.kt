@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,7 +39,7 @@ import kotlinx.coroutines.withContext
 internal fun ProjectCatalogRecoveryEntry(manager: ProjectManager) {
     if (!manager.supportsCatalogRecoveryReview) return
     var open by rememberSaveable(manager) { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text("Review project changes") }
+    TextButton(onClick = { open = true }) { Text(stringResource(R.string.ui_review_project_changes)) }
     if (open) ProjectCatalogRecoveryDialog(manager, onDismiss = { open = false })
 }
 
@@ -125,9 +127,9 @@ internal fun ProjectCatalogRecoveryDialog(manager: ProjectManager, onDismiss: ()
         ) {
             Column(Modifier.padding(16.dp).testTag("catalog-recovery")) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Saved project changes", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.ui_saved_project_changes), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     IconButton(onClick = onDismiss, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close project recovery")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ui_close_project_recovery))
                     }
                 }
                 displayedCopyMessage?.let { message ->
@@ -139,13 +141,13 @@ internal fun ProjectCatalogRecoveryDialog(manager: ProjectManager, onDismiss: ()
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (operationId != null) TextButton(onClick = { operationId = null }, modifier = Modifier.weight(1f)) {
-                        Text("Back")
+                        Text(stringResource(R.string.ui_back))
                     }
                     TextButton(onClick = { copyAttempt++; copyMessage = null; copying = true },
                         enabled = displayedPage !is CatalogRecoveryPage.Loading && !copying,
-                        modifier = Modifier.weight(1f)) { Text("Copy report") }
+                        modifier = Modifier.weight(1f)) { Text(stringResource(R.string.ui_copy_report)) }
                     TextButton(onClick = { refresh++ }, enabled = displayedPage !is CatalogRecoveryPage.Loading && !copying,
-                        modifier = Modifier.weight(1f)) { Text("Refresh") }
+                        modifier = Modifier.weight(1f)) { Text(stringResource(R.string.ui_refresh)) }
                 }
             }
         }
@@ -156,22 +158,22 @@ internal fun ProjectCatalogRecoveryDialog(manager: ProjectManager, onDismiss: ()
 private fun CatalogRecoveryBody(page: CatalogRecoveryPage, modifier: Modifier, onInspect: (String) -> Unit) {
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
         item(key = "scope") {
-            Text("Retained changes to your saved project list. Inspection does not restore or delete files.",
+            Text(stringResource(R.string.ui_retained_changes_to_your_saved_project_list),
                 style = MaterialTheme.typography.bodySmall)
         }
         when (page) {
             CatalogRecoveryPage.Loading -> item(key = "loading") {
                 Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Inspecting saved changes…")
+                    Text(stringResource(R.string.ui_inspecting_saved_changes))
                 }
             }
             is CatalogRecoveryPage.Unavailable -> item(key = "unavailable") {
                 SelectionContainer {
                     Column {
-                        Text("Inspection unavailable", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.ui_inspection_unavailable), color = MaterialTheme.colorScheme.error)
                         Text(page.reason)
-                        Text("No recovery action was performed. Refresh to inspect again.", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.ui_no_recovery_action_was_performed_refresh_to), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -179,23 +181,23 @@ private fun CatalogRecoveryBody(page: CatalogRecoveryPage, modifier: Modifier, o
                 val history = page.value
                 item(key = "retention-capacity") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Recovery storage budget", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.ui_recovery_storage_budget), style = MaterialTheme.typography.titleMedium)
                         val usage = history.retentionUsage
-                        if (usage == null) Text("Completion retention is not enabled for this journal.")
+                        if (usage == null) Text(stringResource(R.string.ui_completion_retention_is_not_enabled_for_this))
                         else {
-                            Text("Completed entries: ${usage.completedEntries} / ${usage.maxEntries}")
-                            Text("Retained bytes: ${usage.retainedBytes} / ${usage.maxRetainedBytes}")
-                            Text("Metadata bytes: ${usage.metadataBytes} / ${usage.maxMetadataBytes}")
-                            Text("Admission budgets up to ${usage.nextRecordReserveBytes} metadata bytes for the next record.")
+                            Text(uiString(R.string.ui_completed_entries_x_x, usage.completedEntries, usage.maxEntries))
+                            Text(uiString(R.string.ui_retained_bytes_x_x, usage.retainedBytes, usage.maxRetainedBytes))
+                            Text(uiString(R.string.ui_metadata_bytes_x_x, usage.metadataBytes, usage.maxMetadataBytes))
+                            Text(uiString(R.string.ui_admission_budgets_up_to_x_metadata_bytes_for, usage.nextRecordReserveBytes))
                         }
-                        if (history.pending != null) Text("A pending change must be reviewed before another update.")
-                        Text("Observed journal accounting only, not available disk space or permission to update. " +
+                        if (history.pending != null) Text(stringResource(R.string.ui_a_pending_change_must_be_reviewed_before_ano))
+                        Text(stringResource(R.string.ui_observed_journal_accounting_only_not_availab) +
                             "Each update rechecks its full budget. Completed-entry release is not available; " +
                             "default journaled catalog migration remains disabled.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (history.pending == null && history.completed.isEmpty()) item(key = "empty") {
-                    Text("No recorded project-list changes in this journal.")
+                    Text(stringResource(R.string.ui_no_recorded_project_list_changes_in_this_jou))
                 }
                 history.pending?.let { pending -> item(key = "pending:${pending.id}") {
                     CatalogRecoveryOperationRow(pending, "Pending change", onInspect)
@@ -209,10 +211,10 @@ private fun CatalogRecoveryBody(page: CatalogRecoveryPage, modifier: Modifier, o
                 item(key = "operation") {
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(if (review.archived) "Recorded completion" else "Pending change", style = MaterialTheme.typography.titleMedium)
-                            Text("Operation: ${review.intent.id}")
-                            Text("Recorded stage: ${review.intent.phase.name}")
-                            Text("These are observations from this inspection. A recorded version does not make a file immutable.",
+                            Text(if (review.archived) stringResource(R.string.ui_recorded_completion) else stringResource(R.string.ui_pending_change), style = MaterialTheme.typography.titleMedium)
+                            Text(uiString(R.string.ui_operation_x, review.intent.id))
+                            Text(uiString(R.string.ui_recorded_stage_x, review.intent.phase.name))
+                            Text(stringResource(R.string.ui_these_are_observations_from_this_inspection),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -241,7 +243,7 @@ private fun CatalogRecoveryOperationRow(intent: CanonicalFileOperationJournal.In
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(intent.id)
-            Text("Recorded stage: ${intent.phase.name}", style = MaterialTheme.typography.bodySmall)
+            Text(uiString(R.string.ui_recorded_stage_x, intent.phase.name), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -273,6 +275,6 @@ private fun CatalogRecoveryFile(title: String, path: String, observed: Canonical
 
 @Composable
 private fun CatalogRecoveryVersion(label: String, version: CanonicalFileSnapshot.Version) {
-    Text("$label: ${version.size} bytes · permissions 0${version.mode.toString(8)}\nIdentity: ${version.identity}\nSHA-256: ${version.sha256}",
+    Text(uiString(R.string.ui_x_x_bytes_permissions_0_x_identity_x_sha_256, label, version.size, version.mode.toString(8), version.identity, version.sha256),
         style = MaterialTheme.typography.bodySmall)
 }

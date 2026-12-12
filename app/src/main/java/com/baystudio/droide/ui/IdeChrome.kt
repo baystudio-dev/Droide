@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.selection.selectable
@@ -317,7 +319,7 @@ fun DroideTopBar(
                 ) {
                     Icon(if (running) Icons.Default.HourglassTop else Icons.Default.PlayArrow, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text(if (running) "Running" else runLabel, style = MaterialTheme.typography.labelMedium)
+                    Text(if (running) stringResource(R.string.ui_running) else runLabel, style = MaterialTheme.typography.labelMedium)
                 }
             } else {
                 Box(Modifier.headerPart(HeaderPart.RUN)) { DroideIconButton(Icons.Default.PlayArrow, runDescription, onRun, enabled = !running) }
@@ -339,7 +341,7 @@ fun DroideTopBar(
                     onClick = onFocusMode,
                     modifier = Modifier.size(34.dp),
                     colors = IconButtonDefaults.iconButtonColors(contentColor = if (focusMode) DroideColors.Primary else DroideColors.Muted),
-                ) { Icon(if (focusMode) Icons.Default.Visibility else Icons.Outlined.Visibility, if (focusMode) "Landscape focus mode on" else "Landscape focus mode off", Modifier.size(if (focusMode) 19.dp else 18.dp)) }
+                ) { Icon(if (focusMode) Icons.Default.Visibility else Icons.Outlined.Visibility, if (focusMode) stringResource(R.string.ui_landscape_focus_mode_on) else stringResource(R.string.ui_landscape_focus_mode_off), Modifier.size(if (focusMode) 19.dp else 18.dp)) }
             }
             FilledTonalIconButton(
                 onClick = onAgent,
@@ -348,7 +350,7 @@ fun DroideTopBar(
                     containerColor = if (agentOpen) DroideColors.Primary.copy(alpha = .16f) else Color.Transparent,
                     contentColor = if (agentOpen) DroideColors.Primary else DroideColors.Muted,
                 ),
-            ) { Icon(if (agentOpen) Icons.Default.Close else Icons.Default.SmartToy, if (agentOpen) "Close AI" else "Open AI") }
+            ) { Icon(if (agentOpen) Icons.Default.Close else Icons.Default.SmartToy, if (agentOpen) stringResource(R.string.ui_close_ai) else stringResource(R.string.ui_open_ai)) }
             Box(Modifier.headerPart(HeaderPart.MORE)) { DroideIconButton(Icons.Default.MoreVert, "More", onMore) }
         }
     }
@@ -512,7 +514,7 @@ fun DroideEditorToolbar(
             }
             if (availableWidth >= 92.dp) {
                 if (path.isNotBlank()) FileIdentityLabel(path, path, Modifier.weight(1f).padding(horizontal = 4.dp), iconSize = 14.dp, color = DroideColors.Muted)
-                else Text("No file selected", Modifier.weight(1f).padding(horizontal = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, color = DroideColors.Muted, style = MaterialTheme.typography.labelSmall)
+                else Text(stringResource(R.string.ui_no_file_selected), Modifier.weight(1f).padding(horizontal = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, color = DroideColors.Muted, style = MaterialTheme.typography.labelSmall)
             } else Spacer(Modifier.weight(1f))
             if (showContextActions) {
                 DroideIconButton(Icons.Default.AccountTree, "Workspace symbols", onSymbols, size = 34.dp)
@@ -534,17 +536,17 @@ fun DroideEditorToolbar(
                     DroideIconButton(previewIcon, "Markdown view", { markdownMenu = true }, size = 34.dp)
                     DropdownMenu(expanded = markdownMenu, onDismissRequest = { markdownMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Editor") },
+                            text = { Text(stringResource(R.string.ui_editor)) },
                             leadingIcon = { Icon(Icons.Default.Edit, null) },
                             onClick = { markdownMenu = false; onMarkdownPreviewModeChange(MarkdownPreviewMode.EDITOR) },
                         )
                         DropdownMenuItem(
-                            text = { Text("Preview") },
+                            text = { Text(stringResource(R.string.ui_preview)) },
                             leadingIcon = { Icon(Icons.Outlined.Visibility, null) },
                             onClick = { markdownMenu = false; onMarkdownPreviewModeChange(MarkdownPreviewMode.PREVIEW) },
                         )
                         DropdownMenuItem(
-                            text = { Text("Split") },
+                            text = { Text(stringResource(R.string.ui_split)) },
                             leadingIcon = { Icon(Icons.Default.VerticalSplit, null) },
                             onClick = { markdownMenu = false; onMarkdownPreviewModeChange(MarkdownPreviewMode.SPLIT) },
                         )

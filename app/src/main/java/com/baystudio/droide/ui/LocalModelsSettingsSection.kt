@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -72,9 +74,9 @@ fun LocalModelsSettingsSection(deviceBridge: DeviceBridgeManager) {
 
     LaunchedEffect(coordinator) { coordinator.refresh() }
 
-    Text("Local models", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    Text(stringResource(R.string.ui_local_models), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     Text(
-        "Import GGUF files, then certify them with a short device decode.",
+        stringResource(R.string.ui_import_gguf_files_then_certify_them_with_a_s),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
@@ -96,14 +98,14 @@ fun LocalModelsSettingsSection(deviceBridge: DeviceBridgeManager) {
             enabled = !state.loading && state.operation == null && operationJob?.isActive != true,
         ) {
             Icon(Icons.Default.Memory, contentDescription = null)
-            Text("Import GGUF", Modifier.padding(start = 6.dp))
+            Text(stringResource(R.string.ui_import_gguf), Modifier.padding(start = 6.dp))
         }
         TextButton(
             onClick = { operationJob = scope.launchUiCatching(onError = { actionError = "Model refresh failed: ${it.message}" }) { try { coordinator.refresh(); actionError = null } finally { operationJob = null } } },
             enabled = !state.loading && state.operation == null && operationJob?.isActive != true,
         ) {
             Icon(Icons.Default.Refresh, contentDescription = null)
-            Text("Refresh", Modifier.padding(start = 4.dp))
+            Text(stringResource(R.string.ui_refresh), Modifier.padding(start = 4.dp))
         }
     }
 
@@ -121,7 +123,7 @@ fun LocalModelsSettingsSection(deviceBridge: DeviceBridgeManager) {
         } else {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
-        TextButton(onClick = { operationJob?.cancel() }) { Text("Cancel") }
+        TextButton(onClick = { operationJob?.cancel() }) { Text(stringResource(R.string.ui_cancel)) }
     }
 
     state.message?.let { message ->
@@ -132,11 +134,11 @@ fun LocalModelsSettingsSection(deviceBridge: DeviceBridgeManager) {
     if (state.loading && state.models.isEmpty()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.padding(end = 10.dp))
-            Text("Checking local models…", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.ui_checking_local_models), style = MaterialTheme.typography.bodySmall)
         }
     } else if (state.models.isEmpty()) {
         Text(
-            "No local models yet.",
+            stringResource(R.string.ui_no_local_models_yet),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 12.dp),
@@ -162,7 +164,7 @@ fun LocalModelsSettingsSection(deviceBridge: DeviceBridgeManager) {
 
     Text(
         LocalAgentCompatibility.incompatibilityReason()
-            ?: "Agent use requires a certified model and managed local server.",
+            ?: stringResource(R.string.ui_agent_use_requires_a_certified_model_and_man),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 8.dp),
@@ -186,7 +188,7 @@ internal fun LocalModelRow(
         },
         supportingContent = {
             Column {
-                Text("${LocalLlamaModelCoordinator.formatBytes(model.sizeBytes)} · GGUF v${model.ggufVersion} · ${model.id.take(12)}")
+                Text(uiString(R.string.ui_x_gguf_v_x_x, LocalLlamaModelCoordinator.formatBytes(model.sizeBytes), model.ggufVersion, model.id.take(12)))
                 Text(status)
             }
         },
@@ -198,7 +200,7 @@ internal fun LocalModelRow(
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary)
-                    Text("Certified", style = MaterialTheme.typography.labelMedium,
+                    Text(stringResource(R.string.ui_certified), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary)
                 }
                 LocalLlamaModelCoordinator.Availability.IMPORTED,
@@ -206,7 +208,7 @@ internal fun LocalModelRow(
                     onClick = onCertify,
                     enabled = !busy,
                 ) {
-                    Text(if (model.availability == LocalLlamaModelCoordinator.Availability.REJECTED) "Retry" else "Certify")
+                    Text(if (model.availability == LocalLlamaModelCoordinator.Availability.REJECTED) stringResource(R.string.ui_retry) else stringResource(R.string.ui_certify))
                 }
             }
         },

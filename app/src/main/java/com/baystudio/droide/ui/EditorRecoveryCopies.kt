@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -151,19 +153,19 @@ internal fun EditorRecoveryCopiesDialog(
     val dismiss = { closed = true; revokePreview(); recovery.close(); onDismiss() }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Older editor recovery copies") },
+        title = { Text(stringResource(R.string.ui_older_editor_recovery_copies)) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Open an older recovery copy in a new unsaved tab. The original recovery copy and current edits stay unchanged. Nothing is written to the project until you Save.")
-                if (retryRecovery != null) TextButton(onClick = retryRecovery) { Text("Retry reading recovery") }
+                Text(stringResource(R.string.ui_open_an_older_recovery_copy_in_a_new_unsaved))
+                if (retryRecovery != null) TextButton(onClick = retryRecovery) { Text(stringResource(R.string.ui_retry_reading_recovery)) }
                 if (archivedIssues.isNotEmpty()) {
-                    Text("Archived recovery evidence needs attention", color = MaterialTheme.colorScheme.error)
-                    Text("Healthy drafts remain available. These archived records were kept unchanged and cannot be opened or removed here.")
+                    Text(stringResource(R.string.ui_archived_recovery_evidence_needs_attention), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.ui_healthy_drafts_remain_available_these_archiv))
                     archivedIssues.forEach { issue ->
                         Text("${if (issue.missing) "Missing" else "Changed"} archived evidence: ${issue.blobName}")
                     }
                 }
-                if (copies.isEmpty()) Text("No older editor recovery copies are retained.")
+                if (copies.isEmpty()) Text(stringResource(R.string.ui_no_older_editor_recovery_copies_are_retained))
                 copies.forEach { copy ->
                     OutlinedButton(enabled = !actionBusy && discardPreview == null, onClick = {
                         revokePreview()
@@ -171,7 +173,7 @@ internal fun EditorRecoveryCopiesDialog(
                     }) { Text((if (selected === copy) "Selected: " else "") + copy.path) }
                 }
                 if (selected != null) OutlinedTextField(destination, { destination = it }, enabled = !actionBusy,
-                    label = { Text("New filename in an existing folder") }, singleLine = true)
+                    label = { Text(stringResource(R.string.ui_new_filename_in_an_existing_folder)) }, singleLine = true)
                 if (discardActions != null && selected != null) {
                     TextButton(enabled = allowed && !actionBusy && discardPreview == null, onClick = {
                         val copy = selected ?: return@TextButton
@@ -197,23 +199,23 @@ internal fun EditorRecoveryCopiesDialog(
                                 if (request == prepareGeneration) preparationBusy = false
                             }
                         }
-                    }) { Text("Prepare permanent removal") }
+                    }) { Text(stringResource(R.string.ui_prepare_permanent_removal)) }
                 }
                 when (discardStatus.mode) {
-                    EditorRecoveryDiscardMode.WORKING -> Text("Removing the confirmed older recovery copy…")
+                    EditorRecoveryDiscardMode.WORKING -> Text(stringResource(R.string.ui_removing_the_confirmed_older_recovery_copy))
                     EditorRecoveryDiscardMode.PENDING -> {
-                        Text("Confirmed removal needs reconciliation. Completion is not yet verified.", color = MaterialTheme.colorScheme.error)
-                        TextButton(enabled = allowed && !busy && !preparationBusy, onClick = { discardActions?.reconcile() }) { Text("Finish confirmed removal") }
+                        Text(stringResource(R.string.ui_confirmed_removal_needs_reconciliation_compl), color = MaterialTheme.colorScheme.error)
+                        TextButton(enabled = allowed && !busy && !preparationBusy, onClick = { discardActions?.reconcile() }) { Text(stringResource(R.string.ui_finish_confirmed_removal)) }
                     }
-                    EditorRecoveryDiscardMode.REMOVED -> Text("Selected older recovery copy removed. Physical disk space released was not measured.")
-                    EditorRecoveryDiscardMode.KEPT -> Text("Older recovery copy kept. No completed removal is reported.")
+                    EditorRecoveryDiscardMode.REMOVED -> Text(stringResource(R.string.ui_selected_older_recovery_copy_removed_physica))
+                    EditorRecoveryDiscardMode.KEPT -> Text(stringResource(R.string.ui_older_recovery_copy_kept_no_completed_remova))
                     EditorRecoveryDiscardMode.IDLE -> Unit
                 }
-                discardStatus.path?.let { if (discardStatus.mode != EditorRecoveryDiscardMode.IDLE) Text("Selected copy: $it") }
+                discardStatus.path?.let { if (discardStatus.mode != EditorRecoveryDiscardMode.IDLE) Text(uiString(R.string.ui_selected_copy_x, it)) }
                 discardStatus.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (busy) Text("Reading the retained copy…")
-                if (preparationBusy) Text("Checking the selected recovery copy…")
+                if (busy) Text(stringResource(R.string.ui_reading_the_retained_copy))
+                if (preparationBusy) Text(stringResource(R.string.ui_checking_the_selected_recovery_copy))
             }
         },
         confirmButton = {
@@ -231,20 +233,20 @@ internal fun EditorRecoveryCopiesDialog(
                     catch (failure: Exception) { error = failure.message ?: "Cannot open recovery copy. Original was kept." }
                     finally { busy = false }
                 }
-            }) { Text("Open unsaved copy") }
+            }) { Text(stringResource(R.string.ui_open_unsaved_copy)) }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.ui_close)) } },
     )
     discardPreview?.let { preview ->
         AlertDialog(
             onDismissRequest = { revokePreview() },
-            title = { Text("Permanently remove older copy?") },
+            title = { Text(stringResource(R.string.ui_permanently_remove_older_copy)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Older recovery copy: ${preview.path}")
-                    Text("Encrypted copy size: ${preview.ciphertextBytes} bytes")
-                    Text("This permanently removes only the selected older recovery copy. It cannot be undone. Current editor contents and other recovery copies are not selected.")
-                    Text("Preparing this action checkpoints encrypted recovery only; it does not Save files to your project. Physical disk space released is not guaranteed.")
+                    Text(uiString(R.string.ui_older_recovery_copy_x, preview.path))
+                    Text(uiString(R.string.ui_encrypted_copy_size_x_bytes, preview.ciphertextBytes))
+                    Text(stringResource(R.string.ui_this_permanently_removes_only_the_selected_o))
+                    Text(stringResource(R.string.ui_preparing_this_action_checkpoints_encrypted))
                 }
             },
             confirmButton = {
@@ -254,9 +256,9 @@ internal fun EditorRecoveryCopiesDialog(
                     discardPreview = null; prepareGeneration++
                     try { actions.confirm(preview) }
                     catch (failure: Exception) { error = failure.message ?: "Removal could not start. Review its status before retrying." }
-                }) { Text("Permanently remove") }
+                }) { Text(stringResource(R.string.ui_permanently_remove)) }
             },
-            dismissButton = { TextButton(onClick = { revokePreview() }) { Text("Keep copy") } },
+            dismissButton = { TextButton(onClick = { revokePreview() }) { Text(stringResource(R.string.ui_keep_copy)) } },
         )
     }
 }

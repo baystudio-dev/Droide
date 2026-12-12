@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,8 +47,8 @@ fun QuickOpenDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Quick Open", Modifier.weight(1f))
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close quick open") }
+                Text(stringResource(R.string.ui_quick_open), Modifier.weight(1f))
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_quick_open)) }
             }
         },
         text = {
@@ -59,7 +61,7 @@ fun QuickOpenDialog(
                         query = next
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("File name or path") },
+                    label = { Text(stringResource(R.string.ui_file_name_or_path)) },
                     singleLine = true,
                 )
                 when {
@@ -76,10 +78,10 @@ fun QuickOpenDialog(
                         )
                     }
                     results?.let { page ->
-                        if (page.scanLimitReached) item { Text("Scan stopped after ${page.scannedEntries} entries; results may be incomplete.", Modifier.padding(12.dp)) }
-                        else if (page.resultLimitReached) item { Text("Showing first ${page.paths.size} files; refine the name to search further.", Modifier.padding(12.dp)) }
+                        if (page.scanLimitReached) item { Text(uiString(R.string.ui_scan_stopped_after_x_entries_results_may_be, page.scannedEntries), Modifier.padding(12.dp)) }
+                        else if (page.resultLimitReached) item { Text(uiString(R.string.ui_showing_first_x_files_refine_the_name_to_sea, page.paths.size), Modifier.padding(12.dp)) }
                         if (page.paths.isEmpty()) item {
-                            Text("No matching files in the first 20 folder levels", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.ui_no_matching_files_in_the_first_20_folder_lev), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

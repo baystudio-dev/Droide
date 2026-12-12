@@ -1,5 +1,6 @@
 package com.baystudio.droide
 
+import androidx.compose.ui.res.stringResource
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
@@ -61,7 +62,7 @@ class AndroidAppInstallActivity : ComponentActivity() {
                     Column(Modifier.padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                         CircularProgressIndicator()
                         Text(status)
-                        TextButton(onClick = { finish() }) { Text("Cancel") }
+                        TextButton(onClick = { finish() }) { Text(stringResource(R.string.ui_cancel)) }
                     }
                 }
             }

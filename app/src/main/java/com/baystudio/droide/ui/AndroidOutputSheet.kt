@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,9 +27,9 @@ fun AndroidOutputSheet(title: String, output: String, onDismiss: () -> Unit) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleLarge)
-                Text("${lines.size} line(s)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(uiString(R.string.ui_x_line_s, lines.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close output") }
+            IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_output)) }
         }
         HorizontalDivider()
         SelectionContainer {

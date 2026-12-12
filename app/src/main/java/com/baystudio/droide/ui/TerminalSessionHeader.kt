@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -89,7 +91,7 @@ internal fun TerminalSessionHeader(
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     SelectionContainer {
-                        Text(if (session is TerminalSession) "Command mode (no PTY)" else
+                        Text(if (session is TerminalSession) stringResource(R.string.ui_command_mode_no_pty) else
                             directory?.let(TerminalPromptPresentation::displayDirectory) ?: guide.label,
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = if (directory != null && session !is TerminalSession) FontFamily.Monospace else null,
@@ -106,7 +108,7 @@ internal fun TerminalSessionHeader(
                     }
                 }
                 TextButton(onClick = { showGuide = true }, modifier = Modifier.heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Commands", maxLines = 1) }
+                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text(stringResource(R.string.ui_commands), maxLines = 1) }
                 IconButton(onClick = { runAction { session.interrupt() } }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Stop, controlAction.label)
                 }
@@ -138,18 +140,18 @@ internal fun TerminalSessionHeader(
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(guide.summary)
-                    if (session is TerminalDiagnosticsSession) TextButton(onClick = { showGuide = false; showDetails = true }) { Text("Execution details / Record output") }
-                    Text("Ctrl+C interrupts the foreground terminal program. Stop agent command cancels the displayed agent job. Command mode restarts its shell. Closing a tab stops that session; hiding the panel keeps it running. Detached jobs may outlive a shell. Exit saves drafts and waits for owned work to stop; it cannot confirm untracked detached processes.", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { showGuide = false; showHistory = true }) { Text("Find / Export retained history") }
-                    Text("Search or save retained terminal output. Agent logs and discarded output are not included.", style = MaterialTheme.typography.bodySmall)
+                    if (session is TerminalDiagnosticsSession) TextButton(onClick = { showGuide = false; showDetails = true }) { Text(stringResource(R.string.ui_execution_details_record_output)) }
+                    Text(stringResource(R.string.ui_ctrl_c_interrupts_the_foreground_terminal_pr), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { showGuide = false; showHistory = true }) { Text(stringResource(R.string.ui_find_export_retained_history)) }
+                    Text(stringResource(R.string.ui_search_or_save_retained_terminal_output_agen), style = MaterialTheme.typography.bodySmall)
                     if (session is TerminalCpuProtectionSession) {
-                        Text("CPU protection is automatic for foreground commands. For background jobs (& or detached), enable the manual CPU lock before leaving Droide and release it when done. This uses battery; Android may still restrict network or stop the app.",
+                        Text(stringResource(R.string.ui_cpu_protection_is_automatic_for_foreground_c),
                             style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = { runAction {
                             check(DevelopmentForegroundService.setManualWakeLock(context, !manualWake)) {
                                 "CPU wake-lock request could not start"
                             }
-                        } }) { Text(if (manualWake) "Release manual WakeLock" else "Acquire manual WakeLock") }
+                        } }) { Text(if (manualWake) stringResource(R.string.ui_release_manual_wakelock) else stringResource(R.string.ui_acquire_manual_wakelock)) }
                     }
                     actionError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = session) }
                     directory?.let { path ->
@@ -158,7 +160,7 @@ internal fun TerminalSessionHeader(
                             runAction { (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                                 ?.setPrimaryClip(ClipData.newPlainText("Terminal directory", path))
                                 ?: error("Clipboard is unavailable") }
-                        }) { Text("Copy directory") }
+                        }) { Text(stringResource(R.string.ui_copy_directory)) }
                     }
                     feedback.forEach { (label, failed) ->
                         Text(label, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -174,10 +176,10 @@ internal fun TerminalSessionHeader(
                                     ?.setPrimaryClip(ClipData.newPlainText("Terminal geometry", measured.description()))
                                     ?: error("Clipboard is unavailable")
                             }
-                        }) { Text("Copy geometry") }
+                        }) { Text(stringResource(R.string.ui_copy_geometry)) }
                     }
                     IconButton(onClick = { runAction { session.clear() }; showGuide = false }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ClearAll, "Clear terminal output")
+                        Icon(Icons.Default.ClearAll, stringResource(R.string.ui_clear_terminal_output))
                     }
                     guide.sections.forEach { section ->
                         Text(section.title, style = MaterialTheme.typography.titleSmall)
@@ -189,16 +191,16 @@ internal fun TerminalSessionHeader(
                                     runAction { (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                                         ?.setPrimaryClip(ClipData.newPlainText("Terminal command", example))
                                         ?: error("Clipboard is unavailable") }
-                                }) { Text("Copy") }
+                                }) { Text(stringResource(R.string.ui_copy)) }
                             }
                         }
                     }
-                    Text("Copy an example, adjust it, then run it in the terminal. Commands do not run automatically.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.ui_copy_an_example_adjust_it_then_run_it_in_the), style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { showGuide = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showGuide = false }) { Text(stringResource(R.string.ui_close)) } },
             dismissButton = if (profile == TerminalManager.Profile.LOCAL && onOpenLinux != null) {
-                { TextButton(onClick = { showGuide = false; onOpenLinux() }) { Text("Open Linux") } }
+                { TextButton(onClick = { showGuide = false; onOpenLinux() }) { Text(stringResource(R.string.ui_open_linux)) } }
             } else null,
         )
     }

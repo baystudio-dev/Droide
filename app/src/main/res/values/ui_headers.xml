@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_header_agent_sessions">Agent Sessions</string>
+    <string name="ui_header_agent_history">Agent History</string>
+    <string name="ui_header_apk_analyzer">APK Analyzer</string>
+    <string name="ui_header_apk_build_first">Build an APK first to analyze it.</string>
+    <string name="ui_header_android_device">Android &amp; Device</string>
+    <string name="ui_header_android_device_subtitle">Wireless debugging · toolchain · device certification</string>
+    <string name="ui_header_capability_health">Capability Health</string>
+    <string name="ui_header_token_usage">Token Usage</string>
+    <string name="ui_header_review_changes">Review Changes</string>
+    <string name="ui_header_test_tasks">Test Tasks</string>
+    <string name="ui_header_isolated_workspaces">Isolated Workspaces</string>
+    <string name="ui_header_problem_count_one">%1$s issue</string>
+    <string name="ui_header_problem_count_other">%1$s issues</string>
+    <string name="ui_agent_header_subtitle">%1$s · Droide Agent · current project</string>
+    <string name="ui_agent_session_placeholder_title">Agent session</string>
+    <string name="ui_new_x_session">New %1$s session</string>
+    <string name="ui_editor_recovery_read_failed">Editor recovery could not be read. Saved drafts were kept.</string>
+    <string name="ui_copy_address">Copy address</string>
+</resources>

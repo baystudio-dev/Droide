@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
@@ -64,8 +66,8 @@ private fun Context.supportActivity(): ComponentActivity? {
 @Composable
 internal fun NativeReportBugRow(onOpen: () -> Unit) {
     ListItem(
-        headlineContent = { Text("Report a bug") },
-        supportingContent = { Text("Send a text report to BayStudio inside Droide") },
+        headlineContent = { Text(stringResource(R.string.ui_report_a_bug)) },
+        supportingContent = { Text(stringResource(R.string.ui_send_a_text_report_to_baystudio_inside_droid)) },
         leadingContent = { Icon(Icons.Default.BugReport, contentDescription = null) },
         trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
@@ -90,17 +92,17 @@ internal fun SettingsBugReportHost(model: SettingsBugReportViewModel, onOpenPriv
         }
         if (model.confirmRetry) AlertDialog(
             onDismissRequest = model::dismissRetryPrompt,
-            title = { Text("Send again?") },
-            text = { Text("Delivery is unconfirmed. BayStudio may already have the report; resending could create a duplicate.") },
-            confirmButton = { TextButton(onClick = { model.send(confirmUnknownRetry = true) }) { Text("Send another report") } },
-            dismissButton = { TextButton(onClick = model::dismissRetryPrompt) { Text("Keep draft") } },
+            title = { Text(stringResource(R.string.ui_send_again)) },
+            text = { Text(stringResource(R.string.ui_delivery_is_unconfirmed_baystudio_may_alread)) },
+            confirmButton = { TextButton(onClick = { model.send(confirmUnknownRetry = true) }) { Text(stringResource(R.string.ui_send_another_report)) } },
+            dismissButton = { TextButton(onClick = model::dismissRetryPrompt) { Text(stringResource(R.string.ui_keep_draft)) } },
         )
         if (model.confirmClose) AlertDialog(
             onDismissRequest = model::dismissClosePrompt,
-            title = { Text("Close bug report?") },
-            text = { Text(if (model.sending) "This stops the request on this device. A report already accepted by BayStudio cannot be recalled. Keep or discard your local draft?" else "Keep this draft for later in this Droide session, or discard it?") },
-            confirmButton = { TextButton(onClick = model::closeKeepingDraft) { Text("Keep draft") } },
-            dismissButton = { TextButton(onClick = model::discardAndClose) { Text("Discard draft") } },
+            title = { Text(stringResource(R.string.ui_close_bug_report)) },
+            text = { Text(if (model.sending) stringResource(R.string.ui_this_stops_the_request_on_this_device_a_repo) else stringResource(R.string.ui_keep_this_draft_for_later_in_this_droide_ses)) },
+            confirmButton = { TextButton(onClick = model::closeKeepingDraft) { Text(stringResource(R.string.ui_keep_draft)) } },
+            dismissButton = { TextButton(onClick = model::discardAndClose) { Text(stringResource(R.string.ui_discard_draft)) } },
         )
     }
 }
@@ -129,23 +131,23 @@ internal fun SettingsBugReportForm(
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Report a bug", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close bug report") }
+            Text(stringResource(R.string.ui_report_a_bug), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ui_close_bug_report_2)) }
         }
         HorizontalDivider()
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("To BayStudio support", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ui_to_baystudio_support), style = MaterialTheme.typography.titleMedium)
             if (notice.isNotBlank()) DismissibleNotice(notice, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = if (accepted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             if (accepted) {
-                Button(onClick = onClose) { Text("Done") }
+                Button(onClick = onClose) { Text(stringResource(R.string.ui_done)) }
             } else {
-                Text("Reports include only the details you provide. Logs, files and screenshots are not collected. Do not include passwords, keys, tokens or private code.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_reports_include_only_the_details_you_provide), style = MaterialTheme.typography.bodySmall)
                 if (preparing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text("Preparing secure form…")
+                    Text(stringResource(R.string.ui_preparing_secure_form))
                 }
-                if (!ready && !preparing && !sending) OutlinedButton(onClick = onPrepare) { Text("Prepare secure form") }
+                if (!ready && !preparing && !sending) OutlinedButton(onClick = onPrepare) { Text(stringResource(R.string.ui_prepare_secure_form)) }
                 ReportTextField("Issue title *", draft.title, 120, BugReportField.TITLE, errors, focus, !sending,
                     singleLine = true, onChange = { onEdit(draft.copy(title = it)) })
                 ReportChoice("Area *", draft.category?.label ?: "Choose an area", BugReportCategory.entries, { it.label }, !sending,
@@ -161,8 +163,8 @@ internal fun SettingsBugReportForm(
                     onChange = { onEdit(draft.copy(expected = it)) })
                 ReportTextField("Actual result (optional)", draft.actual, 1200, BugReportField.ACTUAL, errors, focus, !sending,
                     onChange = { onEdit(draft.copy(actual = it)) })
-                Text("Optional details", style = MaterialTheme.typography.titleSmall)
-                Text("Share only the details you want BayStudio to receive.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_optional_details), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.ui_share_only_the_details_you_want_baystudio_to), style = MaterialTheme.typography.bodySmall)
                 ReportTextField("Droide version (optional)", draft.version, 50, BugReportField.VERSION, errors, focus, !sending,
                     singleLine = true, onChange = { onEdit(draft.copy(version = it)) })
                 ReportTextField("Android version (optional)", draft.android, 60, BugReportField.ANDROID, errors, focus, !sending,
@@ -171,22 +173,22 @@ internal fun SettingsBugReportForm(
                     singleLine = true, onChange = { onEdit(draft.copy(device = it)) })
                 ReportTextField("Your email (optional)", draft.email, 254, BugReportField.EMAIL, errors, focus, !sending,
                     singleLine = true, keyboardType = KeyboardType.Email, onChange = { onEdit(draft.copy(email = it)) })
-                Text("Add your email only if you would like a reply.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_add_your_email_only_if_you_would_like_a_repl), style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .focusRequester(focus.getValue(BugReportField.PRIVACY))
                     .toggleable(value = draft.privacyAcknowledged, enabled = !sending, role = Role.Checkbox) { onEdit(draft.copy(privacyAcknowledged = it)) },
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = draft.privacyAcknowledged, onCheckedChange = null, enabled = !sending)
-                    Text("I agree to BayStudio using these details to investigate the issue under its Privacy Policy.", modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.ui_i_agree_to_baystudio_using_these_details_to), modifier = Modifier.weight(1f))
                 }
                 errors[BugReportField.PRIVACY]?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onOpenPrivacy, enabled = !sending) { Text("Read website Privacy Policy (opens browser)") }
+                TextButton(onClick = onOpenPrivacy, enabled = !sending) { Text(stringResource(R.string.ui_read_website_privacy_policy_opens_browser)) }
                 if (sending) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel request") }
-                    Text("Cancelling cannot recall a submitted report.", style = MaterialTheme.typography.bodySmall)
-                } else Button(onClick = onSend, enabled = ready && !preparing, modifier = Modifier.fillMaxWidth()) { Text("Send bug report") }
-                Text("Tap Send to submit. Your draft is kept if submission fails or delivery is unconfirmed.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_cancel_request)) }
+                    Text(stringResource(R.string.ui_cancelling_cannot_recall_a_submitted_report), style = MaterialTheme.typography.bodySmall)
+                } else Button(onClick = onSend, enabled = ready && !preparing, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_send_bug_report)) }
+                Text(stringResource(R.string.ui_tap_send_to_submit_your_draft_is_kept_if_sub), style = MaterialTheme.typography.bodySmall)
             }
         }
     }

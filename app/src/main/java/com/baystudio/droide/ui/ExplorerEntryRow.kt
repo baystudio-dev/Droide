@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -50,7 +52,7 @@ internal fun ExplorerEntryRow(
         ) {
             if (entry.isDir) {
                 Icon(if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-                    if (expanded) "Collapse" else "Expand", Modifier.size(style.chevronSize), tint = DroideColors.Muted)
+                    if (expanded) stringResource(R.string.ui_collapse) else stringResource(R.string.ui_expand), Modifier.size(style.chevronSize), tint = DroideColors.Muted)
                 Icon(Icons.Default.Folder, null, Modifier.size(style.iconSize), tint = DroideColors.Warning)
             } else {
                 Spacer(Modifier.width(style.chevronSize))
@@ -60,7 +62,7 @@ internal fun ExplorerEntryRow(
             Text(entry.path.substringAfterLast('/'), Modifier.weight(1f), style = style.label,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton(onClick = onActions, Modifier.size(style.actionSize)) {
-                Icon(Icons.Default.MoreVert, "File actions", Modifier.size(style.actionIconSize), tint = DroideColors.Muted)
+                Icon(Icons.Default.MoreVert, stringResource(R.string.ui_file_actions), Modifier.size(style.actionIconSize), tint = DroideColors.Muted)
             }
         }
     }

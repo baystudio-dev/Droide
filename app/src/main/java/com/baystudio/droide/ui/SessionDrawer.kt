@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,11 +50,11 @@ fun SessionDrawer(
     fun refresh() { runAction { sessions = manager.listSummaries() } }
 
     Column(Modifier.fillMaxWidth()) {
-        if (showHeader) DroidePanelHeader(title = "Agent Sessions", onClose = onDismiss, actions = {
-            IconButton(onClick = { refresh() }, enabled = !working) { Icon(Icons.Default.Refresh, "Refresh sessions") }
+        if (showHeader) DroidePanelHeader(title = stringResource(R.string.ui_header_agent_sessions), onClose = onDismiss, actions = {
+            IconButton(onClick = { refresh() }, enabled = !working) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_sessions)) }
         })
         else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconButton(onClick = { refresh() }, enabled = !working) { Icon(Icons.Default.Refresh, "Refresh Droide history") }
+            IconButton(onClick = { refresh() }, enabled = !working) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_droide_history)) }
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         actionError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
@@ -67,8 +69,8 @@ fun SessionDrawer(
                             headlineContent = { Text(s.title, style = MaterialTheme.typography.titleSmall) },
                             supportingContent = {
                                 Column {
-                                    Text("${s.id} · ${s.messageCount} messages · ${s.mode}", style = MaterialTheme.typography.labelSmall)
-                                    if (s.parentId != null) Text("fork of ${s.parentId}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(uiString(R.string.ui_x_x_messages_x, s.id, s.messageCount, s.mode), style = MaterialTheme.typography.labelSmall)
+                                    if (s.parentId != null) Text(uiString(R.string.ui_fork_of_x, s.parentId), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
                             },
                             modifier = Modifier.clickable(enabled = !working && selectionEnabled) { runAction { onPick(manager.get(s.id) ?: error("This session is no longer available")) } }
@@ -77,17 +79,17 @@ fun SessionDrawer(
                             IconButton(onClick = { runAction {
                                 checkNotNull(manager.fork(s.id)) { "Cannot fork this session. It needs a complete conversation history." }
                                 sessions = manager.listSummaries()
-                            } }, enabled = !working && selectionEnabled, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.CallSplit, "Fork", modifier = Modifier.size(18.dp)) }
+                            } }, enabled = !working && selectionEnabled, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.CallSplit, stringResource(R.string.ui_fork), modifier = Modifier.size(18.dp)) }
                             IconButton(onClick = { runAction {
                                 manager.delete(s.id)
                                 onDeleted(s.id)
                                 sessions = manager.listSummaries()
-                            } }, enabled = !working && selectionEnabled, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Delete, "Delete", modifier = Modifier.size(18.dp)) }
+                            } }, enabled = !working && selectionEnabled, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Delete, stringResource(R.string.ui_delete), modifier = Modifier.size(18.dp)) }
                         }
                     }
                 }
             }
-            if (sessions.isEmpty()) item { Text("No saved sessions", style = MaterialTheme.typography.bodySmall) }
+            if (sessions.isEmpty()) item { Text(stringResource(R.string.ui_no_saved_sessions), style = MaterialTheme.typography.bodySmall) }
         }
         }
     }

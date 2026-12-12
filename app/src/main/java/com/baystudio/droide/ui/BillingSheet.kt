@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,7 +19,7 @@ fun BillingSheet(tracker: TokenTracker, onDismiss: () -> Unit) {
     val (usage, history, warning) = snapshot
     val visibleHistory = history.takeLast(20).reversed()
     Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
-        DroidePanelHeader(title = "Token Usage", onClose = onDismiss)
+        DroidePanelHeader(title = stringResource(R.string.ui_header_token_usage), onClose = onDismiss)
         // One bounded scroll owner keeps disclosures, history and reset reachable in short windows.
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f, fill = false),
@@ -28,7 +30,7 @@ fun BillingSheet(tracker: TokenTracker, onDismiss: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(AGENT_USAGE_SCOPE, style = MaterialTheme.typography.titleSmall)
                     Text(AGENT_USAGE_CONTEXT_NOTE, style = MaterialTheme.typography.labelSmall)
-                    Text("Kept in memory for this open Agent in this workspace. Excludes subagents and may exclude failed, interrupted or compaction work. Resetting clears these counters.",
+                    Text(stringResource(R.string.ui_kept_in_memory_for_this_open_agent_in_this_w),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -44,13 +46,13 @@ fun BillingSheet(tracker: TokenTracker, onDismiss: () -> Unit) {
                 ElevatedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         AgentUsageSummary(usage)
-                        Text("Prices can change. Check your provider dashboard for billing.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.ui_prices_can_change_check_your_provider_dashbo), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("History per request", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.ui_history_per_request), style = MaterialTheme.typography.labelLarge)
                     Text(usageHistoryLabel(visibleHistory.size, usage.requestCount), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -62,9 +64,9 @@ fun BillingSheet(tracker: TokenTracker, onDismiss: () -> Unit) {
                 )
                 HorizontalDivider()
             }
-            if (history.isEmpty()) item { Text("No recorded requests yet.", style = MaterialTheme.typography.bodySmall) }
+            if (history.isEmpty()) item { Text(stringResource(R.string.ui_no_recorded_requests_yet), style = MaterialTheme.typography.bodySmall) }
             item {
-                OutlinedButton(onClick = { tracker.reset() }, modifier = Modifier.fillMaxWidth()) { Text("Reset usage history") }
+                OutlinedButton(onClick = { tracker.reset() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_reset_usage_history)) }
             }
         }
     }

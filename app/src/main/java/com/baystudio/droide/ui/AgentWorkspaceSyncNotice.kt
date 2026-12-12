@@ -53,24 +53,24 @@ internal fun AgentWorkspaceSyncNotice(state: WorkspaceAgentSyncState, busy: Bool
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { chooseEarlier = false }) { Text("Close") } },
+        confirmButton = { TextButton(onClick = { chooseEarlier = false }) { Text(stringResource(R.string.ui_close)) } },
     )
     // Permission sheets own the modal surface while a requested review is running.
     if (details && !(reviewRequested && busy)) AlertDialog(
         onDismissRequest = { details = false },
-        title = { Text("CLI workspace synchronization") },
+        title = { Text(stringResource(R.string.ui_cli_workspace_synchronization)) },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(state.label)
                 state.publication?.lastPath?.let { Text(it, fontFamily = FontFamily.Monospace) }
-                Text("Editor, Explorer, terminal and Droide Agent use:\n${state.sourceRoot}", fontFamily = FontFamily.Monospace)
+                Text(uiString(R.string.ui_editor_explorer_terminal_and_droide_agent_us, state.sourceRoot), fontFamily = FontFamily.Monospace)
                 Text("External CLI works separately in:\n${state.executionRoot.ifBlank { "Not prepared yet" }}", fontFamily = FontFamily.Monospace)
-                Text("CLI commands run in this copy. Approved edits may already be in the project. Review files syncs eligible changes without another prompt. Permitted edits apply immediately; others need approval. Unsaved or concurrent edits remain as conflicts.")
-                Text("Automatic sync and Review files exclude dependency folders such as node_modules, Git and Gradle metadata, internal or sensitive files, and symbolic links. These stay in their original location.")
+                Text(stringResource(R.string.ui_cli_commands_run_in_this_copy_approved_edits))
+                Text(stringResource(R.string.ui_automatic_sync_and_review_files_exclude_depe))
                 state.notice?.let { Text(it) }
                 onRecovery?.let { recover ->
                     TextButton(enabled = !busy, onClick = { details = false; recover() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Retained versions")
+                        Text(stringResource(R.string.ui_retained_versions))
                     }
                 }
                 if (state.earlierCopies > 0 && onEarlier != null) {
@@ -85,7 +85,7 @@ internal fun AgentWorkspaceSyncNotice(state: WorkspaceAgentSyncState, busy: Bool
                     fontFamily = FontFamily.Monospace)
             }
         },
-        confirmButton = { TextButton(enabled = !busy, onClick = { reviewRequested = true; onReview() }) { Text("Review files") } },
-        dismissButton = { TextButton(onClick = { details = false }) { Text("Close") } },
+        confirmButton = { TextButton(enabled = !busy, onClick = { reviewRequested = true; onReview() }) { Text(stringResource(R.string.ui_review_files)) } },
+        dismissButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.ui_close)) } },
     )
 }

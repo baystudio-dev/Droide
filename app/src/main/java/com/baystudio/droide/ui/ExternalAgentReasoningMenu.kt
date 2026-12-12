@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -27,10 +29,10 @@ internal fun ExternalAgentReasoningMenu(
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(min = 220.dp, max = 320.dp).heightIn(max = 360.dp)) {
-        Text("CLI Reasoning", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.ui_cli_reasoning), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
         ExternalAgentConnectionNotice(state.connectionError)
         if (state.configuration?.reasoningOptions.isNullOrEmpty()) {
-            Text(if (busy) "Loading CLI configuration…" else "This CLI has not reported Reasoning choices. Its configured default is used.",
+            Text(if (busy) stringResource(R.string.ui_loading_cli_configuration) else stringResource(R.string.ui_this_cli_has_not_reported_reasoning_choices),
                 Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
         }
         state.configuration?.reasoningOptions.orEmpty().forEach { option ->
@@ -46,6 +48,6 @@ internal fun ExternalAgentReasoningMenu(
             )
         }
         HorizontalDivider(color = DroideColors.Border)
-        DropdownMenuItem(text = { Text(if (busy) "Loading…" else "Refresh configuration") }, enabled = !busy, onClick = onRefresh)
+        DropdownMenuItem(text = { Text(if (busy) stringResource(R.string.ui_loading) else stringResource(R.string.ui_refresh_configuration)) }, enabled = !busy, onClick = onRefresh)
     }
 }

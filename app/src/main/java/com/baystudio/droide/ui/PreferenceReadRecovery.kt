@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +37,6 @@ internal fun <T> rememberPreferenceReadRecovery(key: Any, initial: T, source: ()
 internal fun PreferenceReadFailureRow(label: String, failed: Boolean, onRetry: () -> Unit) {
     if (!failed) return
     DismissibleNotice("$label could not be read. Stored data was kept.", actions = {
-        TextButton(onClick = onRetry) { Text("Retry") }
+        TextButton(onClick = onRetry) { Text(stringResource(R.string.ui_retry)) }
     })
 }

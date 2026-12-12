@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -67,12 +69,12 @@ internal fun AgentArchivedPublicAnswer(message: AgentMessage, workDir: File, ses
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         val ready = answer
-        if (ready == null && error == null) Text("Loading response…", style = MaterialTheme.typography.labelSmall)
+        if (ready == null && error == null) Text(stringResource(R.string.ui_loading_response), style = MaterialTheme.typography.labelSmall)
         if (ready != null) {
             if (ready.textPreviewAvailable) AgentPublicTextContent(
                 markdown = ready.preview, presentation = message.textPresentation,
                 presentationId = message.presentationId, publicTextSpans = emptyList(), showActions = false,
-            ) else Text("Text preview is unavailable. Export preserves the received bytes.", style = MaterialTheme.typography.bodySmall)
+            ) else Text(stringResource(R.string.ui_text_preview_is_unavailable_export_preserves), style = MaterialTheme.typography.bodySmall)
             if (!ref.complete) Text(when (message.publicAbort?.tailStatus) {
                 PublicAnswerAbortTailStatus.FAILED_INPUT_PREFIX_ONLY -> "Partial response. Only the saved input prefix is available."
                 PublicAnswerAbortTailStatus.UNPAIRED_UTF16_NOT_REPRESENTABLE -> if (message.publicAbort.inputHadFailed)
@@ -80,18 +82,18 @@ internal fun AgentArchivedPublicAnswer(message: AgentMessage, workDir: File, ses
                 else "Partial response. An unfinished character could not be saved."
                 else -> "Partial response."
             }, style = MaterialTheme.typography.labelSmall)
-            if (ready.previewIsPartial) Text("Preview shown. Read or export the full saved response.", style = MaterialTheme.typography.labelSmall)
+            if (ready.previewIsPartial) Text(stringResource(R.string.ui_preview_shown_read_or_export_the_full_saved), style = MaterialTheme.typography.labelSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { viewing = true }, enabled = ready.textPreviewAvailable) { Text("Read response") }
+                TextButton(onClick = { viewing = true }, enabled = ready.textPreviewAvailable) { Text(stringResource(R.string.ui_read_response)) }
                 TextButton(onClick = {
                     if (sessionId != null) {
                         pendingExport = PublicAnswerExportRequest(workDir, sessionId, ref)
                         export.launch(if (ref.complete) "droide-response.txt" else "droide-response-incomplete.txt")
                     }
                 }, enabled = !exporting && sessionId != null) {
-                    Text(if (exporting) "Exporting…" else "Export response")
+                    Text(if (exporting) stringResource(R.string.ui_exporting) else stringResource(R.string.ui_export_response))
                 }
-                if (exported) Text("Exported", style = MaterialTheme.typography.labelSmall)
+                if (exported) Text(stringResource(R.string.ui_exported), style = MaterialTheme.typography.labelSmall)
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -135,8 +137,8 @@ private fun PublicAnswerPages(workDir: File, sessionId: String, ref: AgentPublic
     Dialog(onDismissRequest = dismiss) {
         Surface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 600.dp).padding(16.dp)) {
-                Text("Response · page ${page + 1}", style = MaterialTheme.typography.titleMedium)
-                if (!ref.complete) Text("Incomplete response", style = MaterialTheme.typography.labelSmall)
+                Text(uiString(R.string.ui_response_page_x, page + 1), style = MaterialTheme.typography.titleMedium)
+                if (!ref.complete) Text(stringResource(R.string.ui_incomplete_response), style = MaterialTheme.typography.labelSmall)
                 Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                     SelectionContainer { Text(when {
                         failure -> "This text page is unavailable. Export retains the saved bytes."
@@ -144,11 +146,11 @@ private fun PublicAnswerPages(workDir: File, sessionId: String, ref: AgentPublic
                         else -> text.orEmpty()
                     }, style = MaterialTheme.typography.bodyMedium) }
                 }
-                if (nextUnavailable) Text("Remaining bytes are not valid text. Export preserves them.", style = MaterialTheme.typography.labelSmall)
+                if (nextUnavailable) Text(stringResource(R.string.ui_remaining_bytes_are_not_valid_text_export_pr), style = MaterialTheme.typography.labelSmall)
                 Row {
-                    TextButton(onClick = { page-- }, enabled = page > 0 && text != null) { Text("Previous") }
-                    TextButton(onClick = { page++ }, enabled = hasNext && text != null && page < Int.MAX_VALUE - 1) { Text("Next") }
-                    TextButton(onClick = dismiss) { Text("Close") }
+                    TextButton(onClick = { page-- }, enabled = page > 0 && text != null) { Text(stringResource(R.string.ui_previous)) }
+                    TextButton(onClick = { page++ }, enabled = hasNext && text != null && page < Int.MAX_VALUE - 1) { Text(stringResource(R.string.ui_next)) }
+                    TextButton(onClick = dismiss) { Text(stringResource(R.string.ui_close)) }
                 }
             }
         }

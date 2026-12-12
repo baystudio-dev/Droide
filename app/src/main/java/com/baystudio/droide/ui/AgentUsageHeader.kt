@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -40,11 +42,11 @@ internal fun AgentCompactionSummary(activity: AgentCompactionActivity) {
     Text(activity.detail, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     if (activity.running) {
         LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
-        Text("Keeping recent requests and task state.", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+        Text(stringResource(R.string.ui_keeping_recent_requests_and_task_state), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
     } else activity.afterTokens?.let { after ->
-        Text("History ≈${formatUsageTokenCount(activity.beforeTokens.toLong())} → ≈${formatUsageTokenCount(after.toLong())} tokens",
+        Text(uiString(R.string.ui_history_x_x_tokens, formatUsageTokenCount(activity.beforeTokens.toLong()), formatUsageTokenCount(after.toLong())),
             style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
-        Text("Full chat history is preserved.", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+        Text(stringResource(R.string.ui_full_chat_history_is_preserved), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
     }
 }
 
@@ -63,17 +65,17 @@ internal fun agentContextLabel(context: AgentContextUsage?): String {
 
 @Composable
 internal fun AgentContextSummary(context: AgentContextUsage?) {
-    Text("Context · last request", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+    Text(stringResource(R.string.ui_context_last_request), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     if (context == null) {
-        Text("Available after a request with the selected model.", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+        Text(stringResource(R.string.ui_available_after_a_request_with_the_selected), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
     } else {
         val prefix = if (context.isEstimated) "≈" else ""
         val limit = context.contextLimit?.let { " / ${formatUsageTokenCount(it.toLong())}" }.orEmpty()
-        Text("$prefix${formatUsageTokenCount(context.usedTokens)}$limit tokens", style = MaterialTheme.typography.titleSmall)
-        Text(if (context.isEstimated) "Estimated request input; provider breakdown unavailable."
-            else "Provider-reported input + output, including cached input.",
+        Text(uiString(R.string.ui_x_x_x_tokens, prefix, formatUsageTokenCount(context.usedTokens), limit), style = MaterialTheme.typography.titleSmall)
+        Text(if (context.isEstimated) stringResource(R.string.ui_estimated_request_input_provider_breakdown_u)
+            else stringResource(R.string.ui_provider_reported_input_output_including_cac),
             style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
-        if (context.contextLimit == null) Text("Model context capacity unavailable.",
+        if (context.contextLimit == null) Text(stringResource(R.string.ui_model_context_capacity_unavailable),
             style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
     }
 }
@@ -133,16 +135,16 @@ private fun AgentUsageHeaderBadge(label: String, cost: String?, description: Str
 internal fun ExternalAgentUsageQuickMenu(usage: WorkspaceAgentUsageSnapshot?) {
     val reported = usage?.takeIf { it.used >= 0L && it.size > 0L }
     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Last reported context usage", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.ui_last_reported_context_usage), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         if (reported == null) {
-            Text("This CLI has not reported context usage.", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            Text(stringResource(R.string.ui_this_cli_has_not_reported_context_usage), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
         } else {
-            Text("${formatUsageTokenCount(reported.used)} / ${formatUsageTokenCount(reported.size)} tokens",
+            Text(uiString(R.string.ui_x_x_tokens, formatUsageTokenCount(reported.used), formatUsageTokenCount(reported.size)),
                 style = MaterialTheme.typography.titleSmall)
             val amount = reported.costAmount?.takeIf { it.isFinite() && it >= 0.0 }
             val currency = reported.costCurrency?.trim()?.takeIf { it.length in 3..12 && it.all { ch -> ch.isLetter() } }
             if (amount != null && currency != null) {
-                Text("CLI-reported cost", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                Text(stringResource(R.string.ui_cli_reported_cost), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 Text("$currency ${String.format(Locale.US, "%.2f", amount)}", style = MaterialTheme.typography.titleSmall)
             }
         }
@@ -171,12 +173,12 @@ internal fun AgentUsageQuickMenu(
     }
     HorizontalDivider(color = DroideColors.Border)
     DropdownMenuItem(
-        text = { Text("View Usage & Billing") },
+        text = { Text(stringResource(R.string.ui_view_usage_billing)) },
         leadingIcon = { Icon(Icons.Default.ReceiptLong, null) },
         onClick = onViewBilling,
     )
     DropdownMenuItem(
-        text = { Text("Compact session") },
+        text = { Text(stringResource(R.string.ui_compact_session)) },
         leadingIcon = { Icon(Icons.Default.Compress, null) },
         enabled = canCompact && compaction?.running != true,
         onClick = onCompact,
@@ -189,7 +191,7 @@ internal fun AgentUsageSummary(usage: TokenUsage) {
     if (usageHasKnownTokens(usage)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(usageTokenValue(usage), style = MaterialTheme.typography.titleSmall)
-            Text(" tokens", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            Text(stringResource(R.string.ui_tokens), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
         }
     }
     Text(usageTokenAuthorityLabel(usage), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)

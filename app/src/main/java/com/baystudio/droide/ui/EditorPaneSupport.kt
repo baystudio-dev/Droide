@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -100,8 +102,8 @@ internal fun editorCursorLineColumn(editor: CodeEditor?, document: EditorDocumen
 @Composable
 internal fun EditorLoadError(message: String, onRetry: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Could not open file", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ui_could_not_open_file), style = MaterialTheme.typography.titleMedium)
         DismissibleNotice(message, color = MaterialTheme.colorScheme.error)
-        Button(onClick = onRetry) { Text("Retry") }
+        Button(onClick = onRetry) { Text(stringResource(R.string.ui_retry)) }
     }
 }

@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,26 +28,26 @@ internal fun CSharpAnalysisSelectionDialog(
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("C# analysis selection") },
+        title = { Text(stringResource(R.string.ui_c_analysis_selection)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Save performs metadata-only checks of the existing root and solution. It never starts MSBuild or a language server. Enable analysis is a separate action.")
+                Text(stringResource(R.string.ui_save_performs_metadata_only_checks_of_the_ex))
                 OutlinedTextField(source, { if (it.length <= CSharpAnalysisSelections.MAX_PATH_CHARS) source = it },
-                    label = { Text("Analysis directory") }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("One explicit selection lasts until this workspace is closed. The directory must contain this document.", style = MaterialTheme.typography.bodySmall)
+                    label = { Text(stringResource(R.string.ui_analysis_directory)) }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.ui_one_explicit_selection_lasts_until_this_work), style = MaterialTheme.typography.bodySmall)
                 Row {
                     RadioButton(!configured, { configured = false }, enabled = !saving)
-                    Text("Native recursive directory discovery", Modifier.padding(top = 12.dp))
+                    Text(stringResource(R.string.ui_native_recursive_directory_discovery), Modifier.padding(top = 12.dp))
                 }
                 Row {
                     RadioButton(configured, { configured = true }, enabled = !saving)
-                    Text("Explicit existing .sln or .slnx", Modifier.padding(top = 12.dp))
+                    Text(stringResource(R.string.ui_explicit_existing_sln_or_slnx), Modifier.padding(top = 12.dp))
                 }
                 if (configured) {
                     OutlinedTextField(build, { if (it.length <= CSharpAnalysisSelections.MAX_PATH_CHARS) build = it },
-                        label = { Text("Solution file (.sln or .slnx)") }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("The solution must be a regular file inside the selected analysis directory. .csproj and .slnf are not solution overrides. Nothing is synthesized or restored.", style = MaterialTheme.typography.bodySmall)
-                } else Text("After Enable, native recursive discovery prefers .sln/.slnx by declared project count, otherwise discovered .csproj/.fsproj outside node_modules. This is not selected-file-only, offline or sandboxed analysis. MSBuild targets, resolvers and generators may execute.", style = MaterialTheme.typography.bodySmall)
+                        label = { Text(stringResource(R.string.ui_solution_file_sln_or_slnx)) }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.ui_the_solution_must_be_a_regular_file_inside_t), style = MaterialTheme.typography.bodySmall)
+                } else Text(stringResource(R.string.ui_after_enable_native_recursive_discovery_pref), style = MaterialTheme.typography.bodySmall)
                 Text(status.message, style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -60,8 +62,8 @@ internal fun CSharpAnalysisSelectionDialog(
                     catch (failure: Exception) { error = failure.message ?: "Selection validation failed. The previous selection is unchanged." }
                     finally { saving = false }
                 }
-            }) { Text(if (saving) "Validating…" else "Save selection") }
+            }) { Text(if (saving) stringResource(R.string.ui_validating) else stringResource(R.string.ui_save_selection)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }

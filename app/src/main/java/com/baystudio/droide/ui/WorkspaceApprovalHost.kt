@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -108,11 +110,11 @@ private fun WorkspaceApprovalIndicator(onReview: () -> Unit, projectAnalysis: Bo
         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             // Announce only the stable status, never streaming logs or a changing preview.
-            Text(if (projectAnalysis) "Project analysis waiting for permission" else "Agent waiting for permission", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            Text(if (projectAnalysis) stringResource(R.string.ui_project_analysis_waiting_for_permission) else stringResource(R.string.ui_agent_waiting_for_permission), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             TextButton(onClick = onReview, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Review approval")
+                Text(stringResource(R.string.ui_review_approval))
             }
         }
     }
@@ -135,35 +137,35 @@ internal fun BrowserApprovalDock(
         tonalElevation = 6.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Permission required", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                Text(stringResource(R.string.ui_permission_required), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold)
                 if (!browserVisible) {
                     TextButton(onClick = onOpenBrowser, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("View browser", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.ui_view_browser), style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                TextButton(onClick = onDetails, modifier = Modifier.heightIn(min = 48.dp)) { Text("Details") }
+                TextButton(onClick = onDetails, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_details)) }
             }
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(request.summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("Action: ${browser.operation}", style = MaterialTheme.typography.bodySmall)
-                Text("Site: ${browser.site}", style = MaterialTheme.typography.bodySmall)
+                Text(uiString(R.string.ui_action_x, browser.operation), style = MaterialTheme.typography.bodySmall)
+                Text(uiString(R.string.ui_site_x, browser.site), style = MaterialTheme.typography.bodySmall)
                 browser.target?.takeIf { it.isNotBlank() }?.let {
-                    Text("Target: $it", style = MaterialTheme.typography.bodySmall)
+                    Text(uiString(R.string.ui_target_x, it), style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Permission reason: ${browser.reason}", style = MaterialTheme.typography.bodySmall)
-                browser.outputScope?.let { Text("Output scope: $it", style = MaterialTheme.typography.bodySmall) }
+                Text(uiString(R.string.ui_permission_reason_x, browser.reason), style = MaterialTheme.typography.bodySmall)
+                browser.outputScope?.let { Text(uiString(R.string.ui_output_scope_x, it), style = MaterialTheme.typography.bodySmall) }
                 browser.outputDisclosure?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedButton({ onResolve(ApprovalResolution.DENY) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Reject") }
+                OutlinedButton({ onResolve(ApprovalResolution.DENY) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_reject)) }
                 val siteSession = request.canAllowForSession && browser.sessionAccess
                 Button({ onResolve(if (siteSession) ApprovalResolution.ALLOW_SESSION else ApprovalResolution.ALLOW_ONCE) },
-                    Modifier.weight(1f).heightIn(min = 48.dp)) { Text(if (siteSession) "Allow for session" else "Allow once") }
+                    Modifier.weight(1f).heightIn(min = 48.dp)) { Text(if (siteSession) stringResource(R.string.ui_allow_for_session) else stringResource(R.string.ui_allow_once)) }
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -73,20 +75,20 @@ fun IsolatedWorkspacesSheet(manager: WorktreeManager, onDismiss: () -> Unit) {
     }
 
     Column(Modifier.fillMaxWidth().fillMaxHeight(.86f)) {
-        DroidePanelHeader(title = "Isolated Workspaces", onClose = onDismiss)
-        Text("Create an isolated local Git workspace for parallel or branch work.", Modifier.padding(horizontal = 16.dp), color = DroideColors.Muted)
+        DroidePanelHeader(title = stringResource(R.string.ui_header_isolated_workspaces), onClose = onDismiss)
+        Text(stringResource(R.string.ui_create_an_isolated_local_git_workspace_for_p), Modifier.padding(horizontal = 16.dp), color = DroideColors.Muted)
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it.take(80) }, Modifier.weight(1f), label = { Text("Workspace name") }, singleLine = true)
-            OutlinedTextField(branch, { branch = it.take(200) }, Modifier.weight(1f), label = { Text("Branch (optional)") }, singleLine = true)
+            OutlinedTextField(name, { name = it.take(80) }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_workspace_name)) }, singleLine = true)
+            OutlinedTextField(branch, { branch = it.take(200) }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_branch_optional)) }, singleLine = true)
         }
         Button(onClick = ::create, enabled = name.isNotBlank() && !busy, modifier = Modifier.padding(horizontal = 16.dp)) {
-            Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(if (busy) "Creating…" else "Create isolated workspace")
+            Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(if (busy) stringResource(R.string.ui_creating) else stringResource(R.string.ui_create_isolated_workspace))
         }
         status?.let { DismissibleNotice(it, ownerKey = manager) }
         HorizontalDivider()
-        Text("Existing isolated workspaces (${workspaces.size})", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+        Text(uiString(R.string.ui_existing_isolated_workspaces_x, workspaces.size), Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
         LazyColumn(Modifier.weight(1f)) {
-            if (workspaces.isEmpty()) item { Text("None yet.", Modifier.padding(horizontal = 16.dp), color = DroideColors.Muted) }
+            if (workspaces.isEmpty()) item { Text(stringResource(R.string.ui_none_yet), Modifier.padding(horizontal = 16.dp), color = DroideColors.Muted) }
             items(workspaces, key = { it }) { workspace ->
                 ListItem(
                     leadingContent = { Icon(Icons.Default.AccountTree, null) },
@@ -94,9 +96,9 @@ fun IsolatedWorkspacesSheet(manager: WorktreeManager, onDismiss: () -> Unit) {
                     supportingContent = { Text(".droide/worktrees/$workspace", fontFamily = FontFamily.Monospace) },
                     trailingContent = {
                         Row {
-                            TextButton(onClick = { review(workspace) }, enabled = !busy) { Text("Review") }
+                            TextButton(onClick = { review(workspace) }, enabled = !busy) { Text(stringResource(R.string.ui_review)) }
                             IconButton(onClick = { pendingRemove = workspace }, enabled = !busy) {
-                                Icon(Icons.Default.DeleteOutline, "Remove $workspace")
+                                Icon(Icons.Default.DeleteOutline, uiString(R.string.ui_remove_x, workspace))
                             }
                         }
                     },
@@ -108,18 +110,18 @@ fun IsolatedWorkspacesSheet(manager: WorktreeManager, onDismiss: () -> Unit) {
     reviewing?.let { workspace ->
         AlertDialog(
             onDismissRequest = { reviewing = null },
-            title = { Text("Review · $workspace") },
+            title = { Text(uiString(R.string.ui_review_x, workspace)) },
             text = { Text(reviewText, Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) },
-            confirmButton = { TextButton(onClick = { reviewing = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { reviewing = null }) { Text(stringResource(R.string.ui_close)) } },
         )
     }
     pendingRemove?.let { workspace ->
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
-            title = { Text("Remove isolated workspace?") },
-            text = { Text("Remove $workspace only if it has no uncommitted changes and all its commits are already in the parent branch. Otherwise removal is refused.") },
-            confirmButton = { TextButton(onClick = { remove(workspace) }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text("Cancel") } },
+            title = { Text(stringResource(R.string.ui_remove_isolated_workspace)) },
+            text = { Text(uiString(R.string.ui_remove_x_only_if_it_has_no_uncommitted_chang, workspace)) },
+            confirmButton = { TextButton(onClick = { remove(workspace) }) { Text(stringResource(R.string.ui_remove)) } },
+            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 }

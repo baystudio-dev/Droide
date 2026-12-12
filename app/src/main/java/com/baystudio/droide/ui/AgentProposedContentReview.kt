@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -42,10 +44,10 @@ internal fun AgentProposedContentReview(content: ProposedFileContent) {
         }
     }
     Column {
-        Text("Preview only · ${content.byteLength} bytes proposed", style = MaterialTheme.typography.labelSmall)
+        Text(uiString(R.string.ui_preview_only_x_bytes_proposed, content.byteLength), style = MaterialTheme.typography.labelSmall)
         Row {
-            TextButton(onClick = { viewing = true }) { Text("Read full proposed file") }
-            TextButton(onClick = { pending = content; export.launch("droide-proposed-file.txt") }, enabled = !exporting) { Text("Export proposal") }
+            TextButton(onClick = { viewing = true }) { Text(stringResource(R.string.ui_read_full_proposed_file)) }
+            TextButton(onClick = { pending = content; export.launch("droide-proposed-file.txt") }, enabled = !exporting) { Text(stringResource(R.string.ui_export_proposal)) }
         }
         error?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
     }
@@ -61,14 +63,14 @@ internal fun AgentProposedContentReview(content: ProposedFileContent) {
         Dialog(onDismissRequest = { viewing = false }) {
             Surface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 600.dp).padding(16.dp)) {
-                    Text("Proposed file · page ${page + 1}", style = MaterialTheme.typography.titleMedium)
+                    Text(uiString(R.string.ui_proposed_file_page_x, page + 1), style = MaterialTheme.typography.titleMedium)
                     Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(page) { rememberScrollState() })) {
-                        SelectionContainer { Text(if (failed) "Proposal unavailable. No change has been applied." else loaded?.text ?: "Loading…") }
+                        SelectionContainer { Text(if (failed) stringResource(R.string.ui_proposal_unavailable_no_change_has_been_appl) else loaded?.text ?: "Loading…") }
                     }
                     Row {
-                        TextButton({ page-- }, enabled = page > 0 && loaded != null) { Text("Previous") }
-                        TextButton({ page++ }, enabled = loaded?.hasNext == true && page < Int.MAX_VALUE - 1) { Text("Next") }
-                        TextButton({ viewing = false }) { Text("Close") }
+                        TextButton({ page-- }, enabled = page > 0 && loaded != null) { Text(stringResource(R.string.ui_previous)) }
+                        TextButton({ page++ }, enabled = loaded?.hasNext == true && page < Int.MAX_VALUE - 1) { Text(stringResource(R.string.ui_next)) }
+                        TextButton({ viewing = false }) { Text(stringResource(R.string.ui_close)) }
                     }
                 }
             }

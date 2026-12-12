@@ -25,7 +25,7 @@ internal fun EditorAndroidSurface(
     val currentRelease by rememberUpdatedState(onReleaseEditor)
     fun reportFailure(error: Throwable) {
         Log.e("DroideEditor", "Editor surface failed", error)
-        failure = error.message ?: error::class.java.simpleName
+        failure = error.userMessage()
     }
     fun release(editor: DroideCodeEditor) {
         editor.onEditorFailure = null

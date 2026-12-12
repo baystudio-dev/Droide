@@ -312,7 +312,7 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.fillMaxSize()) {
                             if (rt.startupMode == com.baystudio.droide.core.WorkspaceStartupMode.TEMPORARY_BUILTINS) {
                                 Text(
-                                    "Temporary built-in startup. " + com.baystudio.droide.core.TEMPORARY_COMPONENTS_UNAVAILABLE +
+                                    stringResource(R.string.ui_temporary_built_in_startup) + com.baystudio.droide.core.TEMPORARY_COMPONENTS_UNAVAILABLE +
                                         " Normal startup returns after the app process restarts.",
                                     modifier = Modifier.fillMaxWidth().padding(8.dp),
                                     style = MaterialTheme.typography.bodySmall,
@@ -552,7 +552,7 @@ private fun FolderImportProgressDialog(
 
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("Opening folder") },
+        title = { Text(stringResource(R.string.ui_opening_folder)) },
         text = {
             Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 Text(phaseLabel, style = MaterialTheme.typography.bodyMedium)
@@ -572,7 +572,7 @@ private fun FolderImportProgressDialog(
         },
         confirmButton = {},
         dismissButton = {
-            if (progress.cancellable) TextButton(onClick = onCancel) { Text("Cancel") }
+            if (progress.cancellable) TextButton(onClick = onCancel) { Text(stringResource(R.string.ui_cancel)) }
         },
     )
 }
@@ -593,20 +593,20 @@ internal fun WorkspaceStartupFailureContent(
     onFinishEmptySetup: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Cannot initialize workspace", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ui_cannot_initialize_workspace), style = MaterialTheme.typography.titleMedium)
         Text(error, style = MaterialTheme.typography.bodySmall)
         if (onFinishEmptySetup != null) {
-            Button(onClick = onFinishEmptySetup) { Text("Finish setup for empty workspace") }
+            Button(onClick = onFinishEmptySetup) { Text(stringResource(R.string.ui_finish_setup_for_empty_workspace)) }
         }
-        Button(onClick = onRetry) { Text("Retry normal startup") }
+        Button(onClick = onRetry) { Text(stringResource(R.string.ui_retry_normal_startup)) }
         if (onFinishEmptySetup != null) return@Column
         Text(
-            "You can open the saved project temporarily with built-in components. " +
+            stringResource(R.string.ui_you_can_open_the_saved_project_temporarily_w) +
                 "Installed extensions, language servers and automatic tool setup will be unavailable. " +
                 "Extensions and project data will not be deleted. Normal startup returns after the app process restarts.",
             style = MaterialTheme.typography.bodySmall,
         )
-        OutlinedButton(onClick = onTemporaryBuiltins) { Text("Open temporarily with built-ins") }
+        OutlinedButton(onClick = onTemporaryBuiltins) { Text(stringResource(R.string.ui_open_temporarily_with_built_ins)) }
     }
 }
 
@@ -618,8 +618,8 @@ private fun ExitStatusContent(state: ApplicationExitSequence.State, retry: () ->
         Text(stringResource(R.string.session_exit_time_limit, ApplicationExitDeadline.TIMEOUT_SECONDS))
         state.failure?.let { Text(it) }
         if (!state.running && !state.completed) {
-            Button(onClick = retry) { Text("Retry Exit") }
-            TextButton(onClick = onReviewDrafts) { Text("Review saved chat drafts") }
+            Button(onClick = retry) { Text(stringResource(R.string.ui_retry_exit)) }
+            TextButton(onClick = onReviewDrafts) { Text(stringResource(R.string.ui_review_saved_chat_drafts)) }
         }
     }
 }

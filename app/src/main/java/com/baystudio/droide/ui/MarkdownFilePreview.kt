@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -58,14 +60,14 @@ internal fun MarkdownFilePreview(
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             }
             document.kind != EditorDocumentKind.TEXT -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Markdown preview is available for text documents only.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.ui_markdown_preview_is_available_for_text_docum), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             document.largeFileOptimized -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Preview paused in Large File Performance Mode", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.ui_preview_paused_in_large_file_performance_mod), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Markdown preview is paused for this large file.",
+                        stringResource(R.string.ui_markdown_preview_is_paused_for_this_large_fi),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -82,7 +84,7 @@ internal fun MarkdownFilePreview(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (blocks.isEmpty() && document.content.isBlank()) {
-                            Text("Nothing to preview", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.ui_nothing_to_preview), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
                             blocks.forEachIndexed { index, block ->
                                 key(index) { MarkdownPreviewBlock(block) }

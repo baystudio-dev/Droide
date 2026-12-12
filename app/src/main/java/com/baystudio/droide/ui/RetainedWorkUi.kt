@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -138,6 +140,7 @@ internal fun RetainedWorkHost(
             files::acknowledgeRetainedWork, files::inspectRetainedWork)
     }
     DisposableEffect(controller) { onDispose { controller.dispose() } }
+    val reviewLabel = stringResource(R.string.ui_review)
     LaunchedEffect(controller, uiStarted, showInventory) {
         when {
             !uiStarted -> controller.pause()
@@ -151,7 +154,7 @@ internal fun RetainedWorkHost(
             controller.presentNotice(current, onReview = {
                 if (owner.value === files && started.value) show.value(true)
             }) { message ->
-                snackbarHostState.showSnackbar(message, actionLabel = "Review", withDismissAction = true,
+                snackbarHostState.showSnackbar(message, actionLabel = reviewLabel, withDismissAction = true,
                     duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
             }
         }
@@ -169,48 +172,48 @@ internal fun RetainedWorkDialog(
     onInspect: () -> Unit,
     onClose: () -> Unit,
 ) {
-    AlertDialog(onDismissRequest = onClose, title = { Text("Retained temporary work") },
+    AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(R.string.ui_retained_temporary_work)) },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Read-only review. This does not restore, delete, or repeat a write.")
+                Text(stringResource(R.string.ui_read_only_review_this_does_not_restore_delet))
                 if (state.notices.isNotEmpty()) {
-                    Text("Recent notifications", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.ui_recent_notifications), style = MaterialTheme.typography.titleSmall)
                     state.notices.forEach { notice ->
-                        SelectionContainer { Text("Target: ${notice.target}", fontFamily = FontFamily.Monospace) }
+                        SelectionContainer { Text(uiString(R.string.ui_target_x, notice.target), fontFamily = FontFamily.Monospace) }
                         RetainedCandidateRow(notice.candidate)
-                        if (notice.historicalWriteReturned) Text("An earlier write returned. This review does not change that result.")
+                        if (notice.historicalWriteReturned) Text(stringResource(R.string.ui_an_earlier_write_returned_this_review_does_n))
                     }
                 }
-                if (state.omitted > 0L) Text("More notifications are available than shown. Inspect the relevant folder.")
+                if (state.omitted > 0L) Text(stringResource(R.string.ui_more_notifications_are_available_than_shown))
                 OutlinedTextField(value = state.directory, onValueChange = onDirectory,
-                    label = { Text("Workspace folder (blank for project root)") }, singleLine = true,
+                    label = { Text(stringResource(R.string.ui_workspace_folder_blank_for_project_root)) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("retained-work-folder"))
-                Text("Lists possible temporary files in this folder only. Does not search subfolders or verify ownership.",
+                Text(stringResource(R.string.ui_lists_possible_temporary_files_in_this_folde),
                     style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onInspect, enabled = !state.busy,
-                    modifier = Modifier.testTag("retained-work-inspect")) { Text("Inspect folder") }
+                    modifier = Modifier.testTag("retained-work-inspect")) { Text(stringResource(R.string.ui_inspect_folder)) }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 state.error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
                 state.inventory?.let { inventory ->
                     Text("Inspected folder: ${inventory.directory.ifBlank { "/" }}", fontFamily = FontFamily.Monospace)
-                    if (!inventory.complete) Text("Partial inspection. Other candidates may be present.", color = MaterialTheme.colorScheme.error)
+                    if (!inventory.complete) Text(stringResource(R.string.ui_partial_inspection_other_candidates_may_be_p), color = MaterialTheme.colorScheme.error)
                     inventory.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    if (inventory.candidates.isEmpty()) Text("No candidates were listed in this inspection.")
+                    if (inventory.candidates.isEmpty()) Text(stringResource(R.string.ui_no_candidates_were_listed_in_this_inspection))
                     inventory.candidates.forEach { RetainedCandidateRow(it) }
                 }
             }
-        }, confirmButton = { TextButton(onClick = onClose) { Text("Close") } })
+        }, confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.ui_close)) } })
 }
 
 @Composable
 private fun RetainedCandidateRow(candidate: RetainedWorkCandidate) {
-    SelectionContainer { Text("Location: ${candidate.path}", fontFamily = FontFamily.Monospace) }
+    SelectionContainer { Text(uiString(R.string.ui_location_x_2, candidate.path), fontFamily = FontFamily.Monospace) }
     Text(when (candidate.kind) {
         RetainedWorkKind.PRESENT -> "Candidate present; this is not permission to remove it."
         RetainedWorkKind.FOREIGN -> "Entry is not verified as this write's working file; keep it for review."
         RetainedWorkKind.UNVERIFIABLE -> "This location could not be verified."
     }, style = MaterialTheme.typography.bodySmall)
-    candidate.bytes?.let { Text("$it bytes", style = MaterialTheme.typography.bodySmall) }
+    candidate.bytes?.let { Text(uiString(R.string.ui_x_bytes, it), style = MaterialTheme.typography.bodySmall) }
     candidate.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }

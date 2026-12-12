@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,23 +71,23 @@ internal fun SkillManagementSection(management: SkillManagement, storageScope: S
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (storageScope == "user") "Personal skills" else "Project & plugin skills", Modifier.weight(1f),
+            Text(if (storageScope == "user") stringResource(R.string.ui_personal_skills) else stringResource(R.string.ui_project_plugin_skills), Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            IconButton(enabled = !busy, onClick = { error = null; original = null; editorOpen = true }) { Icon(Icons.Default.Add, "Create skill") }
-            IconButton(enabled = !busy, onClick = { importFile.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, "Import skill") }
-            IconButton(enabled = !busy, onClick = { perform { refresh() } }) { Icon(Icons.Default.Refresh, "Refresh skills") }
+            IconButton(enabled = !busy, onClick = { error = null; original = null; editorOpen = true }) { Icon(Icons.Default.Add, stringResource(R.string.ui_create_skill)) }
+            IconButton(enabled = !busy, onClick = { importFile.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, stringResource(R.string.ui_import_skill)) }
+            IconButton(enabled = !busy, onClick = { perform { refresh() } }) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_skills)) }
         }
-        Text(if (storageScope == "user") "Available across your projects. A project skill with the same name takes priority."
-            else "Saved in .droide/skills. Standard project folders and enabled plugins are also listed.", style = MaterialTheme.typography.bodySmall)
-        Text("Import SKILL.md or a ZIP containing one skill folder. Supporting files stay with the skill; importing does not run them.",
+        Text(if (storageScope == "user") stringResource(R.string.ui_available_across_your_projects_a_project_ski)
+            else stringResource(R.string.ui_saved_in_droide_skills_standard_project_fold), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.ui_import_skill_md_or_a_zip_containing_one_skil),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Select /skill/name or @skill/name in chat. Connected CLI agents can use droide_skill through Droide MCP.",
+        Text(stringResource(R.string.ui_select_skill_name_or_skill_name_in_chat_conn),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Find skills") }, singleLine = true)
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_find_skills)) }, singleLine = true)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         val matching = catalog.filter { it.name.contains(query, true) || it.description.contains(query, true) }
-        if (loaded && matching.isEmpty()) Text(if (query.isBlank()) "No skills in this scope yet." else "No matching skills.", style = MaterialTheme.typography.bodyMedium)
+        if (loaded && matching.isEmpty()) Text(if (query.isBlank()) stringResource(R.string.ui_no_skills_in_this_scope_yet) else stringResource(R.string.ui_no_matching_skills), style = MaterialTheme.typography.bodyMedium)
         matching.take(visibleCount).forEach { item ->
             key(item.name, item.sourceLabel) {
                 Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
@@ -99,8 +101,8 @@ internal fun SkillManagementSection(management: SkillManagement, storageScope: S
                 }
             }
         }
-        if (matching.size > visibleCount) TextButton(onClick = { visibleCount += 20 }) { Text("Show more") }
-        if (catalog.size >= 160) Text("Discovery is limited to 160 skills. Narrow your installed skill folders if an entry is missing.", style = MaterialTheme.typography.bodySmall)
+        if (matching.size > visibleCount) TextButton(onClick = { visibleCount += 20 }) { Text(stringResource(R.string.ui_show_more)) }
+        if (catalog.size >= 160) Text(stringResource(R.string.ui_discovery_is_limited_to_160_skills_narrow_yo), style = MaterialTheme.typography.bodySmall)
     }
 
     if (editorOpen) key(original?.skill?.name) {
@@ -115,13 +117,13 @@ internal fun SkillManagementSection(management: SkillManagement, storageScope: S
         )
     }
     if (removing) original?.let { document ->
-        AlertDialog(onDismissRequest = { if (!busy) removing = false }, title = { Text("Remove ${document.skill.name}?") },
-            text = { Column { Text("Remove its SKILL.md entry point. Supporting files are kept in the skill folder."); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+        AlertDialog(onDismissRequest = { if (!busy) removing = false }, title = { Text(uiString(R.string.ui_remove_x_2, document.skill.name)) },
+            text = { Column { Text(stringResource(R.string.ui_remove_its_skill_md_entry_point_supporting_f)); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
             confirmButton = { TextButton(enabled = !busy, onClick = { perform {
                 management.remove(document.skill.name, storageScope, document.version.sha256)
                 removing = false; editorOpen = false; refresh()
-            } }) { Text("Remove") } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { removing = false }) { Text("Cancel") } },
+            } }) { Text(stringResource(R.string.ui_remove)) } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { removing = false }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 }
@@ -134,19 +136,19 @@ private fun SkillEditor(original: SkillDocument?, storageScope: String, busy: Bo
     val reviewedVersion = rememberSaveable { original?.version?.sha256.orEmpty() }
     val currentVersion = reviewedVersion == original?.version?.sha256.orEmpty()
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(if (original == null) "Create skill" else original.skill.name) },
+        title = { Text(if (original == null) stringResource(R.string.ui_create_skill) else original.skill.name) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!editable) Text("Managed by its project folder or plugin. Edit the source or create a personal copy with a new name.", style = MaterialTheme.typography.bodySmall)
-                else Text("SKILL.md · $storageScope. Use a lowercase name with hyphens, a description, then instructions below the closing ---.", style = MaterialTheme.typography.bodySmall)
+                if (!editable) Text(stringResource(R.string.ui_managed_by_its_project_folder_or_plugin_edit), style = MaterialTheme.typography.bodySmall)
+                else Text(uiString(R.string.ui_skill_md_x_use_a_lowercase_name_with_hyphens, storageScope), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(markdown, { markdown = it }, Modifier.fillMaxWidth(), readOnly = !editable, enabled = !busy,
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), minLines = 8, maxLines = 16)
-                if (!currentVersion) Text("Skill changed while this form was open. Close and reopen it before saving.", color = MaterialTheme.colorScheme.error)
-                if (original != null && editable) TextButton(enabled = !busy && currentVersion, onClick = onRemove) { Text("Remove skill", color = MaterialTheme.colorScheme.error) }
+                if (!currentVersion) Text(stringResource(R.string.ui_skill_changed_while_this_form_was_open_close), color = MaterialTheme.colorScheme.error)
+                if (original != null && editable) TextButton(enabled = !busy && currentVersion, onClick = onRemove) { Text(stringResource(R.string.ui_remove_skill), color = MaterialTheme.colorScheme.error) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
-        confirmButton = { if (editable) TextButton(enabled = !busy && currentVersion && markdown.isNotBlank(), onClick = { onSave(markdown) }) { Text("Save") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(if (editable) "Cancel" else "Close") } },
+        confirmButton = { if (editable) TextButton(enabled = !busy && currentVersion && markdown.isNotBlank(), onClick = { onSave(markdown) }) { Text(stringResource(R.string.ui_save)) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(if (editable) stringResource(R.string.ui_cancel) else stringResource(R.string.ui_close)) } },
     )
 }

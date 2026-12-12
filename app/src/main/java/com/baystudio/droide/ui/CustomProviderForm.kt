@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -51,23 +53,23 @@ internal fun CustomProviderForm(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onCancel, enabled = !busy) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to providers") }
-            Text(if (nineRouter) NineRouterProvider.NAME else if (initial == null) "Add custom provider" else "Edit custom provider", style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = onCancel, enabled = !busy) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back_to_providers)) }
+            Text(if (nineRouter) NineRouterProvider.NAME else if (initial == null) stringResource(R.string.ui_add_custom_provider) else stringResource(R.string.ui_edit_custom_provider), style = MaterialTheme.typography.titleMedium)
         }
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (nineRouter) "Use localhost on this device, a private IPv4 address on your LAN, or a public HTTPS URL. HTTP sends your API key and chats unencrypted. Use it only on a trusted network."
-                else "Available across your projects. Save the endpoint, then connect with your API key.", style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
+            Text(if (nineRouter) stringResource(R.string.ui_use_localhost_on_this_device_a_private_ipv4)
+                else stringResource(R.string.ui_available_across_your_projects_save_the_endp), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
             if (!nineRouter) {
-                OutlinedTextField(name, { name = it.take(160); error = null }, Modifier.fillMaxWidth(), label = { Text("Provider name") }, singleLine = true, enabled = !busy)
-                OutlinedTextField(id, { id = it.take(80); error = null }, Modifier.fillMaxWidth(), label = { Text("Provider ID") },
-                    supportingText = { Text("Unique name, for example my-provider") }, singleLine = true, enabled = !busy && initial == null,
+                OutlinedTextField(name, { name = it.take(160); error = null }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_provider_name)) }, singleLine = true, enabled = !busy)
+                OutlinedTextField(id, { id = it.take(80); error = null }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_provider_id)) },
+                    supportingText = { Text(stringResource(R.string.ui_unique_name_for_example_my_provider)) }, singleLine = true, enabled = !busy && initial == null,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
             }
-            OutlinedTextField(url, { url = it.take(2048); error = null }, Modifier.fillMaxWidth(), label = { Text("API base URL") },
+            OutlinedTextField(url, { url = it.take(2048); error = null }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_api_base_url)) },
                 placeholder = { Text("https://api.example.com/v1") }, singleLine = true, enabled = !busy,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri))
             if (!nineRouter) {
-                Text("API protocol", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.ui_api_protocol), style = MaterialTheme.typography.labelMedium)
                 Box {
                     OutlinedButton(onClick = { protocolsOpen = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Text(protocol.label, Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null)
@@ -81,14 +83,14 @@ internal fun CustomProviderForm(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(needsKey, { needsKey = it; error = null }, enabled = !busy)
-                Text("Requires API key", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.ui_requires_api_key), style = MaterialTheme.typography.bodyMedium)
             }
-            if (nineRouter) Text("Models and combo aliases are loaded from your server when you connect.", style = MaterialTheme.typography.bodySmall)
-            else OutlinedTextField(models, { models = it.take(4096); error = null }, Modifier.fillMaxWidth(), label = { Text("Model IDs (optional)") },
-                supportingText = { Text("One ID per line. Leave empty to discover models automatically.") }, minLines = 2, maxLines = 4, enabled = !busy,
+            if (nineRouter) Text(stringResource(R.string.ui_models_and_combo_aliases_are_loaded_from_you), style = MaterialTheme.typography.bodySmall)
+            else OutlinedTextField(models, { models = it.take(4096); error = null }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_model_ids_optional)) },
+                supportingText = { Text(stringResource(R.string.ui_one_id_per_line_leave_empty_to_discover_mode)) }, minLines = 2, maxLines = 4, enabled = !busy,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
             if (models.isNotBlank()) Text(
-                "Connecting with manual IDs sends a short validation request for each model. Your provider may charge for these requests.",
+                stringResource(R.string.ui_connecting_with_manual_ids_sends_a_short_val),
                 style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted,
             )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -104,18 +106,18 @@ internal fun CustomProviderForm(
                     } finally { busy = false }
                 }
             }, enabled = !busy && url.isNotBlank() && (nineRouter || (name.isNotBlank() && id.isNotBlank())), modifier = Modifier.fillMaxWidth()) {
-                Text("Save & connect")
+                Text(stringResource(R.string.ui_save_connect))
             }
             if (initial != null) TextButton(onClick = { removing = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(if (nineRouter) "Reset 9Router connection" else "Remove custom provider", color = MaterialTheme.colorScheme.error)
+                Text(if (nineRouter) stringResource(R.string.ui_reset_9router_connection) else stringResource(R.string.ui_remove_custom_provider), color = MaterialTheme.colorScheme.error)
             }
         }
     }
     if (removing && initial != null) AlertDialog(
         onDismissRequest = { if (!busy) removing = false },
-        title = { Text(if (nineRouter) "Reset 9Router?" else "Remove ${initial.name}?") },
-        text = { Text(if (nineRouter) "Clears the saved server address and credential. You can connect again from Providers & Models."
-            else "Removes this provider and its saved credential. Existing chats are kept.") },
+        title = { Text(if (nineRouter) stringResource(R.string.ui_reset_9router) else uiString(R.string.ui_remove_x_2, initial.name)) },
+        text = { Text(if (nineRouter) stringResource(R.string.ui_clears_the_saved_server_address_and_credenti)
+            else stringResource(R.string.ui_removes_this_provider_and_its_saved_credenti)) },
         confirmButton = { TextButton(enabled = !busy, onClick = {
             busy = true; error = null
             scope.launchUiCatching(onError = { error = it.message ?: "Could not remove provider."; busy = false; removing = false }) {
@@ -124,7 +126,7 @@ internal fun CustomProviderForm(
                         .onFailure { error = it.message ?: "Could not remove provider." }
                 } finally { busy = false; removing = false }
             }
-        }) { Text(if (nineRouter) "Reset" else "Remove") } },
-        dismissButton = { TextButton(onClick = { removing = false }, enabled = !busy) { Text("Cancel") } },
+        }) { Text(if (nineRouter) stringResource(R.string.ui_reset) else stringResource(R.string.ui_remove)) } },
+        dismissButton = { TextButton(onClick = { removing = false }, enabled = !busy) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }

@@ -130,7 +130,7 @@ fun ExtensionBrandIcon(
     brandAsset(family.iconKey)?.let { asset ->
         Image(
             painter = painterResource(asset.resource),
-            contentDescription = "${family.name} logo",
+            contentDescription = uiString(R.string.ui_x_logo, family.name),
             modifier = modifier.size(size),
             colorFilter = if (asset.adaptiveMonochrome) ColorFilter.tint(MaterialTheme.colorScheme.onSurface) else null,
         )
@@ -146,7 +146,7 @@ fun ExtensionBrandIcon(
     ) {
         Icon(
             imageVector = categoryGlyph(family.iconKey, family.category),
-            contentDescription = "${family.name} capability",
+            contentDescription = uiString(R.string.ui_x_capability, family.name),
             modifier = Modifier.size(size * .62f),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )

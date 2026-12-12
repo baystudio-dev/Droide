@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +32,7 @@ internal fun WorkspaceLoadingScreen(phase: WorkspaceStartupPhase, modifier: Modi
         DroideSessionLogo()
         Spacer(Modifier.height(28.dp))
         Text(
-            "Welcome to Droide",
+            stringResource(R.string.ui_welcome_to_droide),
             modifier = Modifier.fillMaxWidth().semantics { heading() },
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 26.sp,
@@ -39,7 +41,7 @@ internal fun WorkspaceLoadingScreen(phase: WorkspaceStartupPhase, modifier: Modi
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
-        Text("Wait a moment…", color = DroideSessionColors.Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.ui_wait_a_moment), color = DroideSessionColors.Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(40.dp))
         Column(Modifier.widthIn(max = 280.dp).fillMaxWidth()) {
             // Startup has bounded stages, not a known total amount of work. The

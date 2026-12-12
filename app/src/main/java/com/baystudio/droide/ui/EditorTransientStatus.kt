@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,7 +38,7 @@ internal fun EditorTransientStatus(message: String, onDismiss: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss editor message", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ui_dismiss_editor_message), modifier = Modifier.size(18.dp))
             }
         }
     }

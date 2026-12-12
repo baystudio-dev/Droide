@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -71,15 +73,15 @@ internal fun AgentParallelAgentsPanel(
     pendingDiscardTaskId?.let { taskId ->
         AlertDialog(
             onDismissRequest = { pendingDiscardTaskId = null },
-            title = { Text("Discard isolated agent changes?") },
-            text = { Text("This permanently removes the child workspace and its unmerged changes.") },
+            title = { Text(stringResource(R.string.ui_discard_isolated_agent_changes)) },
+            text = { Text(stringResource(R.string.ui_this_permanently_removes_the_child_workspace)) },
             confirmButton = {
                 TextButton(onClick = {
                     pendingDiscardTaskId = null
                     scope.launch { actionNotice = onAction("discard", taskId, null).take(5_000) }
-                }) { Text("Discard", color = DroideColors.Error) }
+                }) { Text(stringResource(R.string.ui_discard), color = DroideColors.Error) }
             },
-            dismissButton = { TextButton(onClick = { pendingDiscardTaskId = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pendingDiscardTaskId = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
@@ -97,7 +99,7 @@ internal fun AgentParallelAgentsPanel(
             ) {
                 Icon(Icons.Default.AccountTree, null, Modifier.size(16.dp), tint = if (hasActive) DroideColors.Primary else DroideColors.Muted)
                 Column(Modifier.weight(1f)) {
-                    Text("Parallel agents", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.ui_parallel_agents), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     val summary = buildList {
                         if (state.running > 0) add("${state.running} running")
                         if (state.queued > 0) add("${state.queued} queued")
@@ -167,10 +169,10 @@ internal fun AgentParallelAgentsPanel(
                         ) {
                             Icon(if (showFinished) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (showFinished) "Hide finished" else "Show finished (${finishedTasks.size})", style = MaterialTheme.typography.labelSmall)
+                            Text(if (showFinished) stringResource(R.string.ui_hide_finished) else uiString(R.string.ui_show_finished_x, finishedTasks.size), style = MaterialTheme.typography.labelSmall)
                         }
                         if (showFinished && finishedTasks.size > 8) {
-                            Text("+${finishedTasks.size - 8} older agents not shown", Modifier.padding(start = 31.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                            Text(uiString(R.string.ui_x_older_agents_not_shown, finishedTasks.size - 8), Modifier.padding(start = 31.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                         }
                     }
                     actionNotice?.let { notice ->
@@ -186,7 +188,7 @@ internal fun AgentParallelAgentsPanel(
                                     color = if (notice.startsWith("ERROR", true)) DroideColors.Error else DroideColors.Muted,
                                     fontFamily = FontFamily.Monospace, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 )
-                                IconButton(onClick = { actionNotice = null }, modifier = Modifier.size(24.dp)) { Icon(Icons.Default.Close, "Dismiss", Modifier.size(13.dp), tint = DroideColors.Muted) }
+                                IconButton(onClick = { actionNotice = null }, modifier = Modifier.size(24.dp)) { Icon(Icons.Default.Close, stringResource(R.string.ui_dismiss), Modifier.size(13.dp), tint = DroideColors.Muted) }
                             }
                         }
                     }
@@ -262,8 +264,8 @@ private fun ParallelAgentRow(
                     if (task.attempt > 1) AgentCountBadge("attempt ${task.attempt}", DroideColors.Muted)
                     if (task.modelId.isNotBlank()) AgentCountBadge(task.modelId.take(28), DroideColors.Muted)
                 }
-                Text("task ${task.id.takeLast(12)} · child ${task.childSessionId.takeLast(10)}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted, fontFamily = FontFamily.Monospace)
-                if (task.activityTool.isNotBlank()) Text("Tool: ${task.activityTool}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                Text(uiString(R.string.ui_task_x_child_x, task.id.takeLast(12), task.childSessionId.takeLast(10)), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted, fontFamily = FontFamily.Monospace)
+                if (task.activityTool.isNotBlank()) Text(uiString(R.string.ui_tool_x, task.activityTool), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 if (task.errorPreview.isNotBlank()) {
                     Text(task.errorPreview, style = MaterialTheme.typography.labelSmall, color = DroideColors.Error)
                 } else if (task.resultPreview.isNotBlank()) {
@@ -275,7 +277,7 @@ private fun ParallelAgentRow(
                             value = steerDraft,
                             onValueChange = { onDraftChange(it.take(SubagentManager.MAX_STEER_MESSAGE_CHARS)) },
                             modifier = Modifier.weight(1f),
-                            placeholder = { Text("Steer worker…") },
+                            placeholder = { Text(stringResource(R.string.ui_steer_worker)) },
                             textStyle = MaterialTheme.typography.labelSmall,
                             minLines = 1,
                             maxLines = 3,
@@ -283,30 +285,30 @@ private fun ParallelAgentRow(
                         IconButton(
                             enabled = acceptsSteer && steerDraft.isNotBlank() && !steering,
                             onClick = onSteer,
-                        ) { Icon(Icons.Default.Send, "Steer worker", Modifier.size(17.dp)) }
+                        ) { Icon(Icons.Default.Send, stringResource(R.string.ui_steer_worker_2), Modifier.size(17.dp)) }
                     }
                     if (!acceptsSteer) DismissibleNotice("Worker no longer accepts live instructions. Your draft is kept here.", ownerKey = task.id)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (task.state !in setOf(SubagentTaskState.QUEUED, SubagentTaskState.STARTING)) {
                         TextButton(onClick = { onAction("transcript", task.id, null) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
-                            Icon(Icons.Default.History, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Transcript")
+                            Icon(Icons.Default.History, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.ui_transcript))
                         }
                     }
                     if (task.active && task.background) {
                         TextButton(onClick = { onAction("cancel", task.id, null) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
-                            Icon(Icons.Default.StopCircle, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Stop")
+                            Icon(Icons.Default.StopCircle, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.ui_stop))
                         }
                     }
                     if (task.state == SubagentTaskState.IDLE && task.workspaceMode == SubagentWorkspaceMode.ISOLATED && task.integration in setOf(SubagentIntegrationState.PENDING, SubagentIntegrationState.CONFLICT)) {
                         TextButton(onClick = { onAction("review", task.id, null) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
-                            Icon(Icons.Default.Visibility, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Review")
+                            Icon(Icons.Default.Visibility, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.ui_review))
                         }
                         TextButton(onClick = { onAction("merge", task.id, null) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
-                            Icon(Icons.Default.AccountTree, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(if (task.integration == SubagentIntegrationState.CONFLICT) "Retry merge" else "Merge")
+                            Icon(Icons.Default.AccountTree, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(if (task.integration == SubagentIntegrationState.CONFLICT) stringResource(R.string.ui_retry_merge) else stringResource(R.string.ui_merge))
                         }
                         TextButton(onClick = { onAction("discard", task.id, null) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
-                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Discard")
+                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.ui_discard))
                         }
                     }
                 }

@@ -1,5 +1,6 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
@@ -161,7 +162,7 @@ fun FileTypeBrandIcon(
     if (resource != null) {
         Image(
             painter = painterResource(resource),
-            contentDescription = contentDescription ?: "${FileIconRegistry.iconNameFor(path)} file",
+            contentDescription = contentDescription ?: uiString(R.string.ui_x_file, FileIconRegistry.iconNameFor(path)),
             modifier = modifier.size(size),
         )
         return
@@ -169,7 +170,7 @@ fun FileTypeBrandIcon(
 
     Icon(
         imageVector = Icons.AutoMirrored.Outlined.InsertDriveFile,
-        contentDescription = contentDescription ?: "File",
+        contentDescription = contentDescription ?: stringResource(R.string.ui_file),
         modifier = modifier.size(size),
         tint = fallbackTint,
     )
@@ -182,7 +183,7 @@ fun FileTypeBrandIcon(
 
 @Composable
 private fun GooseFileIcon(description: String?, modifier: Modifier) {
-    Icon(painterResource(R.drawable.filetype_goose), description ?: "goose file", modifier,
+    Icon(painterResource(R.drawable.filetype_goose), description ?: stringResource(R.string.ui_goose_file), modifier,
         tint = MaterialTheme.colorScheme.onSurface)
 }
 

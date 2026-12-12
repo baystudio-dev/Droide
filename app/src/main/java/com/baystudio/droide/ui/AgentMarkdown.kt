@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -407,7 +409,7 @@ private fun AgentMarkdownCodeBlock(block: AgentMarkdownBlock.CodeBlock, shortene
                 DisableSelection {
                     IconButton(onClick = { copyError = copyAgentText(context, fullCode?.invoke() ?: block.code,
                         if (shortenedResponse) "Droide code preview" else "Droide code") }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.ContentCopy, if (shortenedResponse) "Copy code preview" else "Copy code", Modifier.size(19.dp), tint = DroideColors.Muted)
+                        Icon(Icons.Default.ContentCopy, if (shortenedResponse) stringResource(R.string.ui_copy_code_preview) else stringResource(R.string.ui_copy_code), Modifier.size(19.dp), tint = DroideColors.Muted)
                     }
                 }
             }
@@ -432,7 +434,7 @@ private fun AgentMarkdownCodeBlock(block: AgentMarkdownBlock.CodeBlock, shortene
                     onClick = { expanded = !expanded },
                     modifier = Modifier.align(Alignment.Start).heightIn(min = 48.dp),
                 ) {
-                    Text(if (expanded) "Collapse code" else "Show code preview", style = MaterialTheme.typography.labelSmall)
+                    Text(if (expanded) stringResource(R.string.ui_collapse_code) else stringResource(R.string.ui_show_code_preview), style = MaterialTheme.typography.labelSmall)
                 } }
             }
         }

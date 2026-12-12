@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,26 +28,26 @@ internal fun CMakeAnalysisSelectionDialog(
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("CMake source and build") },
+        title = { Text(stringResource(R.string.ui_cmake_source_and_build)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Save validates existing directories and the configured cache without running CMake. Enable analysis is a separate action after saving.")
+                Text(stringResource(R.string.ui_save_validates_existing_directories_and_the))
                 OutlinedTextField(source, { if (it.length <= CMakeAnalysisSelections.MAX_PATH_CHARS) source = it },
-                    label = { Text("Source directory") }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (status.nestedSourceAmbiguity) Text("The document directory is a suggestion. Review nested CMake sources before saving.", style = MaterialTheme.typography.bodySmall)
+                    label = { Text(stringResource(R.string.ui_source_directory)) }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (status.nestedSourceAmbiguity) Text(stringResource(R.string.ui_the_document_directory_is_a_suggestion_revie), style = MaterialTheme.typography.bodySmall)
                 Row {
                     RadioButton(!configured, { configured = false }, enabled = !saving)
-                    Text("Builtin documentation, private session build", Modifier.padding(top = 12.dp))
+                    Text(stringResource(R.string.ui_builtin_documentation_private_session_build), Modifier.padding(top = 12.dp))
                 }
                 Row {
                     RadioButton(configured, { configured = true }, enabled = !saving)
-                    Text("Explicit existing configured build", Modifier.padding(top = 12.dp))
+                    Text(stringResource(R.string.ui_explicit_existing_configured_build), Modifier.padding(top = 12.dp))
                 }
                 if (configured) {
                     OutlinedTextField(build, { if (it.length <= CMakeAnalysisSelections.MAX_PATH_CHARS) build = it },
-                        label = { Text("Existing build directory") }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("Requires a regular CMakeCache.txt associated with this source. Source and build must be inside the opened workspace; open their common parent for sibling directories. No build is discovered or created.", style = MaterialTheme.typography.bodySmall)
-                } else Text("No project build is selected. After explicit enablement, each session gets a private build directory with cache checks. CMake still has the Ubuntu user's file and network access; these checks are not a sandbox.", style = MaterialTheme.typography.bodySmall)
+                        label = { Text(stringResource(R.string.ui_existing_build_directory)) }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.ui_requires_a_regular_cmakecache_txt_associated), style = MaterialTheme.typography.bodySmall)
+                } else Text(stringResource(R.string.ui_no_project_build_is_selected_after_explicit), style = MaterialTheme.typography.bodySmall)
                 Text(status.message, style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -60,8 +62,8 @@ internal fun CMakeAnalysisSelectionDialog(
                     catch (failure: Exception) { error = failure.message ?: "Selection validation failed. The previous selection is unchanged." }
                     finally { saving = false }
                 }
-            }) { Text(if (saving) "Validating…" else "Save selection") }
+            }) { Text(if (saving) stringResource(R.string.ui_validating) else stringResource(R.string.ui_save_selection)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }

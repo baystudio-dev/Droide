@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.baystudio.droide.R
 import com.baystudio.droide.core.*
 import kotlinx.coroutines.launch
 
@@ -144,7 +147,9 @@ fun AgentPane(
         if (hidden) taskDismissals.dismiss(taskSlot, "hidden") else taskDismissals.clear(taskSlot)
     }
     var customAnswer by rememberSaveable(pendingQuestion?.id) { mutableStateOf("") }
-    var sessionTitle by remember(agent.currentSessionId) { mutableStateOf("Agent session") }
+    val placeholderSessionTitle = stringResource(R.string.ui_agent_session_placeholder_title)
+    val newSessionTitle = stringResource(R.string.ui_new_agent_session)
+    var sessionTitle by remember(agent.currentSessionId) { mutableStateOf(placeholderSessionTitle) }
     var showModelPicker by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
     var connectProviderId by rememberSaveable { mutableStateOf("pollinations") }
@@ -224,7 +229,7 @@ fun AgentPane(
     }
     LaunchedEffect(agent.currentSessionId, messages.size, titleRevision) {
         sessionTitle = runSuspendCatching { agent.currentSessionId?.let { agent.sessions.getSummary(it)?.title } }
-            .getOrNull() ?: "New agent session"
+            .getOrNull() ?: newSessionTitle
     }
     val activeParts = if (usingExternalAgent) externalState.streamParts else streamParts
     val activityCounts = remember(activeParts, usingExternalAgent) {
@@ -329,7 +334,7 @@ fun AgentPane(
         (!externalBusy || usingExternalAgent && externalController.canAcceptWhileRunning(agentBackendId))
 
     fun stopActiveRun() {
-        runUiCatching(onError = { onUiError("Could not finish stopping the Agent: ${it.message ?: it::class.java.simpleName}") }) {
+        runUiCatching(onError = { onUiError("Could not finish stopping the Agent: ${it.userMessage()}") }) {
             when {
                 preflightBusy -> {
                     agentPreflightJob?.cancel()
@@ -357,7 +362,7 @@ fun AgentPane(
             uiState.clearAcceptedComposerDraft(submittedCommand)
             uiState.submissionError.value = null
         }
-        scope.launchUiCatching(onError = { if (ownsSession()) onUiError("Could not compact context: ${it.message ?: it::class.java.simpleName}") }) {
+        scope.launchUiCatching(onError = { if (ownsSession()) onUiError("Could not compact context: ${it.userMessage()}") }) {
             if (ownsSession()) {
                 val config = localLlamaModels.resolveAgentConfig(selectedProvider, selectedModel, selectedReasoning)
                 if (ownsSession()) agent.compactCurrent(config)
@@ -451,7 +456,7 @@ fun AgentPane(
         uiState.submissionError.value = null
         uiState.beginMediaSubmission(mediaToken)
         val preparation = uiState.scope.launchUiCatching(
-            onError = { uiState.submissionError.value = "Could not prepare ${provider.name}: ${it.message ?: it::class.java.simpleName}" },
+            onError = { uiState.submissionError.value = "Could not prepare ${provider.name}: ${it.userMessage()}" },
         ) {
             var admission: kotlinx.coroutines.Job? = null
             try {
@@ -511,13 +516,13 @@ fun AgentPane(
         val compactTranscript = maxWidth < 430.dp
         val paneWidth = maxWidth
         val composerOuterPadding = if (denseComposer) PaddingValues(horizontal = 7.dp, vertical = 5.dp) else PaddingValues(horizontal = 9.dp, vertical = 7.dp)
-        val composerInnerPadding = if (denseComposer) 6.dp else 8.dp
-        val controlHeight = 24.dp
-        val sendSize = 31.dp
+        val composerInnerPadding = if (denseComposer) 4.dp else 6.dp
+        val controlHeight = if (denseComposer) 28.dp else 32.dp
+        val sendSize = if (denseComposer) 32.dp else 36.dp
         // Grow with wrapped text; budget against the actual pane after its existing IME inset.
         // BasicTextField owns cursor-following and scrolling once this viewport is full.
         val composerInputMaxHeight = (maxHeight * .30f).coerceIn(48.dp, 180.dp)
-        val logoSize = if (compactControls) 15.dp else 18.dp
+        val logoSize = if (compactControls) 15.dp else 16.dp
         val statusDetailMaxHeight = (maxHeight * .16f).coerceAtMost(112.dp)
         val taskDockMaxHeight = maxHeight * if (denseComposer) .10f else .13f
         val interactionDockMaxHeight = maxHeight * if (denseComposer) .16f else .20f
@@ -533,9 +538,9 @@ fun AgentPane(
             if (!landscapeImeTyping) DroidePanelHeader(
                 title = if (usingExternalAgent) externalState.historyWindow?.summary?.title
                     ?: externalState.messages.firstOrNull { it.role == "user" }?.content?.take(80)
-                    ?: "New ${selectedExternalSpec?.displayName ?: "plugin"} session" else sessionTitle,
+                    ?: uiString(R.string.ui_new_x_session, selectedExternalSpec?.displayName ?: "plugin") else sessionTitle,
                 subtitle = if (usingExternalAgent) null
-                    else "${agentModeLabel(mode)} · Droide Agent · current project",
+                    else uiString(R.string.ui_agent_header_subtitle, agentModeLabel(mode)),
                 onClose = onClose,
                 actions = {
                     workspaceFilesControl()
@@ -596,8 +601,8 @@ fun AgentPane(
                             if (conversationKey.sessionId == null) setTaskHidden(false)
                         },
                         enabled = !busy && !externalBusy && !preflightBusy && (!usingExternalAgent || selectedPlugin?.available == true),
-                    ) { Icon(Icons.Default.Add, "New agent session") }
-                    IconButton(onClick = onSessions) { Icon(Icons.Default.History, "Agent sessions") }
+                    ) { Icon(Icons.Default.Add, stringResource(R.string.ui_new_agent_session)) }
+                    IconButton(onClick = onSessions) { Icon(Icons.Default.History, stringResource(R.string.ui_agent_sessions)) }
                 },
             )
 
@@ -614,7 +619,7 @@ fun AgentPane(
                 WorkspaceNotice("agent.cli-persistence", externalState.persistenceError, color = DroideColors.Error, owner = noticeOwner)
             }
             if (usingExternalAgent && hasUnsavedEditorText()) {
-                Text("CLI uses its saved working copy. Save editor changes to include them.",
+                Text(stringResource(R.string.ui_cli_uses_its_saved_working_copy_save_editor),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (usingExternalAgent && externalController.historyLoadingAgentId == agentBackendId) {
@@ -662,7 +667,7 @@ fun AgentPane(
                             item(key = "welcome") {
                                 Column(Modifier.fillMaxWidth().padding(top = if (compactTranscript) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text((selectedPlugin?.spec?.displayName ?: "DROIDE AGENT").uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DroideColors.Muted)
-                                    Text("Ask about the project, edit files, or run tools.", style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
+                                    Text(stringResource(R.string.ui_ask_about_the_project_edit_files_or_run_tool), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
                                 }
                             }
                         }
@@ -686,7 +691,7 @@ fun AgentPane(
                                 agent.workDir, activityModifier)
                         }
                         if (!usingExternalAgent && nativeLiveMedia.hidden > 0) item(key = "older-live-media:${streamState.runId}") {
-                            Text("Showing the latest 16 attachments; ${nativeLiveMedia.hidden} earlier attachments remain in the completed conversation.",
+                            Text(uiString(R.string.ui_showing_the_latest_16_attachments_x_earlier, nativeLiveMedia.hidden),
                                 style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                         }
                         if (!usingExternalAgent) itemsIndexed(nativeLiveMedia.entries, key = { _, entry -> entry.key(streamState.runId) }) { _, entry ->
@@ -749,7 +754,7 @@ fun AgentPane(
                     ) {
                         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Default.ArrowDownward, null, Modifier.size(14.dp), tint = DroideColors.Primary)
-                            Text(if (newActivityCount == 0) "Back to latest" else "$newActivityCount new activit${if (newActivityCount == 1) "y" else "ies"}", style = MaterialTheme.typography.labelSmall)
+                            Text(if (newActivityCount == 0) stringResource(R.string.ui_back_to_latest) else "$newActivityCount new activit${if (newActivityCount == 1) "y" else "ies"}", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -765,8 +770,8 @@ fun AgentPane(
                     question.options.forEach { option ->
                         OutlinedButton(onClick = { agent.questions.answer(question.id, option) }, Modifier.fillMaxWidth()) { Text(option) }
                     }
-                    OutlinedTextField(customAnswer, { customAnswer = it.take(1_000) }, Modifier.fillMaxWidth(), placeholder = { Text("Custom answer") }, singleLine = true)
-                    Button(onClick = { agent.questions.answer(question.id, customAnswer.ifBlank { "—" }) }, Modifier.fillMaxWidth()) { Text("Send answer") }
+                    OutlinedTextField(customAnswer, { customAnswer = it.take(1_000) }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.ui_custom_answer)) }, singleLine = true)
+                    Button(onClick = { agent.questions.answer(question.id, customAnswer.ifBlank { "—" }) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_send_answer)) }
                 }
             }
 
@@ -775,7 +780,7 @@ fun AgentPane(
                 if (!usingExternalAgent) PreferenceReadFailureRow("Provider preferences", preferenceRead.state.failed, preferenceRead::retry)
                 if (recoveredExitDrafts.isNotEmpty() || exitDraftError != null) {
                     TextButton(onClick = { showSavedExitDrafts = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-                        Text("Saved drafts (${recoveredExitDrafts.size})", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.agent_composer_saved_drafts, recoveredExitDrafts.size), style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 if (landscapeImeTyping) workspaceFilesControl()
@@ -789,13 +794,35 @@ fun AgentPane(
                     Spacer(Modifier.height(6.dp))
                 }
                 Surface(
-                    Modifier.fillMaxWidth().heightIn(min = 74.dp),
+                    Modifier.fillMaxWidth(),
                     color = DroideColors.Background,
-                    border = BorderStroke(1.dp, DroideColors.BorderStrong),
-                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, if (composerFocused) DroideColors.Primary.copy(alpha = .65f) else DroideColors.BorderStrong),
+                    shape = RoundedCornerShape(if (denseComposer) 16.dp else 20.dp),
                 ) {
-                    Column(Modifier.padding(composerInnerPadding)) {
-                        AgentDraftMediaRow(attachedContexts, mediaImporting, uiState.mediaImportError, agent.workDir, uiState::removeMediaAttachment, uiState::cancelMediaImport)
+                    Column(Modifier.padding(start = 2.dp, end = 2.dp, top = composerInnerPadding, bottom = 0.dp)) {
+                        val runActive = effectiveBusy || preflightBusy
+                        val deliveryControl: @Composable () -> Unit = {
+                            AgentDeliveryControl(
+                                delivery = promptDelivery,
+                                height = controlHeight,
+                                compact = compactControls,
+                                canSubmit = canSubmitDraft,
+                                onSubmit = ::send,
+                                onSelect = { promptDelivery = it },
+                                canChooseDelivery = canDeliverToActiveRun,
+                                onStop = ::stopActiveRun,
+                                stopLabel = stringResource(if (preflightBusy) R.string.agent_composer_cancel_preflight else R.string.agent_composer_stop_run),
+                                steerDescription = stringResource(if (usingExternalAgent) R.string.agent_delivery_steer_detail_external
+                                    else R.string.agent_delivery_steer_detail_builtin),
+                            )
+                        }
+                        if (runActive && !denseComposer) AgentComposerRunStatus(
+                            label = stringResource(if (preflightBusy && !effectiveBusy) R.string.agent_composer_status_preflight else R.string.agent_composer_status_working),
+                            trailing = deliveryControl,
+                        )
+                        Box(Modifier.padding(horizontal = 6.dp)) {
+                            AgentDraftMediaRow(attachedContexts, mediaImporting, uiState.mediaImportError, agent.workDir, uiState::removeMediaAttachment, uiState::cancelMediaImport)
+                        }
                         val attachControl: @Composable () -> Unit = {
                             AgentAttachmentMenu(
                                 enabled = !mediaImporting && !mediaPickerPending && !preflightBusy && attachedContexts.size < 4,
@@ -810,7 +837,8 @@ fun AgentPane(
                                     icon = agentModeIcon(mode),
                                     height = controlHeight,
                                     compact = compactControls,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    description = stringResource(R.string.agent_composer_mode_description, agentModeLabel(mode)),
+                                    active = showModeMenu,
                                 ) {
                                     showReasoningMenu = false
                                     showUsageMenu = false
@@ -822,7 +850,7 @@ fun AgentPane(
                                             text = {
                                                 Column {
                                                     Text(agentModeLabel(option))
-                                                    Text(agentModeHint(option), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                                                    Text(agentModeHintText(option), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                                                 }
                                             },
                                             leadingIcon = { Icon(agentModeIcon(option), null) },
@@ -841,7 +869,7 @@ fun AgentPane(
                                     height = controlHeight,
                                     logoSize = logoSize,
                                     compact = compactControls,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    active = showModelPicker,
                                 ) {
                                     showModeMenu = false
                                     showReasoningMenu = false
@@ -855,7 +883,7 @@ fun AgentPane(
                                     connectionBackend = providerConnections,
                                     localModels = localLlamaModels,
                                     onPick = { selectedProvider, selectedModel ->
-                                        scope.launchUiCatching(onError = { onUiError("Could not select model: ${it.message ?: it::class.java.simpleName}") }) {
+                                        scope.launchUiCatching(onError = { onUiError("Could not select model: ${it.userMessage()}") }) {
                                             localLlamaModels.selectRemote(selectedProvider, selectedModel)
                                         }
                                     },
@@ -870,10 +898,14 @@ fun AgentPane(
                         }
                         val externalModelControl: @Composable (Modifier) -> Unit = { modifier ->
                             Box(modifier) {
+                                val externalModelLabel = externalState.configuration?.currentModelName ?: externalState.historyWindow?.summary?.modelId
+                                    ?: stringResource(R.string.agent_composer_models_fallback)
                                 AgentControlButton(
-                                    label = externalState.configuration?.currentModelName ?: externalState.historyWindow?.summary?.modelId ?: "Models",
+                                    label = externalModelLabel,
                                     icon = Icons.Default.AutoAwesome,
-                                    height = controlHeight, compact = compactControls, modifier = Modifier.fillMaxWidth(),
+                                    height = controlHeight, compact = compactControls,
+                                    description = stringResource(R.string.agent_composer_model_description, externalModelLabel),
+                                    active = showModelPicker,
                                 ) {
                                     showModeMenu = false; showReasoningMenu = false; showUsageMenu = false
                                     showModelPicker = !showModelPicker
@@ -895,12 +927,14 @@ fun AgentPane(
                         }
                         val reasoningControl: @Composable (Modifier) -> Unit = { modifier ->
                             Box(modifier) {
+                                val reasoningLabel = reasoningEffort?.let { reasoningEffortLabel(it) } ?: stringResource(R.string.agent_composer_reasoning_auto)
                                 AgentControlButton(
-                                    label = "Reason ${reasoningEffort?.label ?: "Auto"}",
+                                    label = reasoningLabel,
                                     icon = Icons.Default.Psychology,
                                     height = controlHeight,
                                     compact = compactControls,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    description = stringResource(R.string.agent_composer_reasoning_description, reasoningLabel),
+                                    active = showReasoningMenu,
                                 ) {
                                     showModeMenu = false
                                     showUsageMenu = false
@@ -908,12 +942,12 @@ fun AgentPane(
                                 }
                                 DropdownMenu(expanded = showReasoningMenu, onDismissRequest = { showReasoningMenu = false }) {
                                     DropdownMenuItem(
-                                        text = { Text("Default") },
+                                        text = { Text(stringResource(R.string.agent_composer_reasoning_default)) },
                                         leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
                                         trailingIcon = if (reasoningEffort == null) {{ Icon(Icons.Default.Check, null) }} else null,
                                         onClick = {
                                             reasoningEffort = null
-                                            scope.launchUiCatching(onError = { onUiError("Could not update reasoning: ${it.message ?: it::class.java.simpleName}") }) { AgentPreferences.saveReasoningEffort(ctx, null) }
+                                            scope.launchUiCatching(onError = { onUiError("Could not update reasoning: ${it.userMessage()}") }) { AgentPreferences.saveReasoningEffort(ctx, null) }
                                             showReasoningMenu = false
                                         },
                                     )
@@ -922,15 +956,15 @@ fun AgentPane(
                                         DropdownMenuItem(
                                             text = {
                                                 Column {
-                                                    Text(effort.label)
-                                                    if (wire == null) Text("Not supported by this model/provider", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                                                    Text(reasoningEffortLabel(effort))
+                                                    if (wire == null) Text(stringResource(R.string.agent_composer_reasoning_unsupported), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                                                 }
                                             },
                                             enabled = wire != null,
                                             trailingIcon = if (reasoningEffort == effort) {{ Icon(Icons.Default.Check, null) }} else null,
                                             onClick = {
                                                 reasoningEffort = effort
-                                                scope.launchUiCatching(onError = { onUiError("Could not update reasoning: ${it.message ?: it::class.java.simpleName}") }) { AgentPreferences.saveReasoningEffort(ctx, effort) }
+                                                scope.launchUiCatching(onError = { onUiError("Could not update reasoning: ${it.userMessage()}") }) { AgentPreferences.saveReasoningEffort(ctx, effort) }
                                                 showReasoningMenu = false
                                             },
                                         )
@@ -940,9 +974,12 @@ fun AgentPane(
                         }
                         val externalReasoningControl: @Composable (Modifier) -> Unit = { modifier ->
                             Box(modifier) {
-                                AgentControlButton(label = "Reason ${externalState.configuration?.currentReasoningName ?: "CLI default"}",
-                                    icon = Icons.Default.Psychology, height = controlHeight,
-                                    modifier = Modifier.fillMaxWidth(), compact = compactControls) {
+                                val externalReasoningLabel = externalState.configuration?.currentReasoningName
+                                    ?: stringResource(R.string.agent_composer_reasoning_cli_default)
+                                AgentControlButton(label = externalReasoningLabel,
+                                    icon = Icons.Default.Psychology, height = controlHeight, compact = compactControls,
+                                    description = stringResource(R.string.agent_composer_reasoning_description, externalReasoningLabel),
+                                    active = showReasoningMenu) {
                                     showReasoningMenu = !showReasoningMenu
                                     showModelPicker = false; showModeMenu = false; showUsageMenu = false
                                     if (externalState.configuration == null && !externalBusy) {
@@ -962,33 +999,35 @@ fun AgentPane(
                         }
                         val backendControl: @Composable (Modifier) -> Unit = { modifier ->
                             Box(modifier) {
+                                val backendLabel = selectedExternalSpec?.displayName ?: "Droide"
                                 AgentControlButton(
-                                    label = selectedExternalSpec?.displayName ?: "Droide",
+                                    label = backendLabel,
                                     icon = Icons.Default.SmartToy,
                                     height = controlHeight,
                                     compact = compactControls,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    description = stringResource(R.string.agent_composer_backend_description, backendLabel),
+                                    active = showAgentBackendMenu,
                                 ) { showAgentBackendMenu = !showAgentBackendMenu }
                                 DropdownMenu(expanded = showAgentBackendMenu, onDismissRequest = { showAgentBackendMenu = false }) {
                                     DropdownMenuItem(
-                                        text = { Column { Text("Droide Agent"); Text("Built-in", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) } },
+                                        text = { Column { Text(stringResource(R.string.agent_composer_backend_droide_title)); Text(stringResource(R.string.agent_composer_backend_droide_detail), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) } },
                                         enabled = !busy && !externalBusy && !preflightBusy,
                                         trailingIcon = if (agentBackendId == "droide") {{ Icon(Icons.Default.Check, null) }} else null,
                                         onClick = { selectBackend("droide"); showAgentBackendMenu = false },
                                     )
                                     if (agentPlugins != null && pluginAvailability.isEmpty()) {
                                         DropdownMenuItem(
-                                            text = { Text(if (detectedPlugins == null) "Checking installed CLI agents…" else "CLI detection unavailable") },
+                                            text = { Text(stringResource(if (detectedPlugins == null) R.string.agent_composer_backend_checking else R.string.agent_composer_backend_unavailable)) },
                                             enabled = false, onClick = {},
                                         )
                                     }
                                     pluginAvailability.forEach { item ->
                                         DropdownMenuItem(
-                                            text = { Column { Text(item.spec.displayName); Text(when {
-                                                item.available -> "ACP · detected in Linux"
-                                                item.needsAdapter -> "CLI detected · add ACP adapter"
-                                                else -> "Install from Extensions or Linux terminal"
-                                            }, style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) } },
+                                            text = { Column { Text(item.spec.displayName); Text(stringResource(when {
+                                                item.available -> R.string.agent_composer_backend_available
+                                                item.needsAdapter -> R.string.agent_composer_backend_needs_adapter
+                                                else -> R.string.agent_composer_backend_install
+                                            }), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) } },
                                             enabled = !busy && !externalBusy && !preflightBusy && (item.available || onOpenAgentExtensions != null),
                                             trailingIcon = if (agentBackendId == item.spec.id) {{ Icon(Icons.Default.Check, null) }} else null,
                                             onClick = {
@@ -1009,13 +1048,13 @@ fun AgentPane(
                             val showsStop = (effectiveBusy || preflightBusy || !usingExternalAgent && compactionActivity?.running == true) && !hasDraft
                             val enabled = showsStop || canSubmitDraft
                             val actionLabel = when {
-                                localNavigation -> draftCommand()?.description ?: "Open feature"
-                                showsStop && preflightBusy -> "Cancel provider preflight"
-                                showsStop && !usingExternalAgent && !busy && compactionActivity?.running == true -> "Cancel context compaction"
-                                showsStop -> "Stop active agent run"
-                                canDeliverToActiveRun && promptDelivery == AgentPromptDelivery.QUEUE -> "Queue instruction"
-                                canDeliverToActiveRun -> "Send instruction"
-                                else -> "Send"
+                                localNavigation -> draftCommand()?.description ?: stringResource(R.string.agent_composer_open_feature)
+                                showsStop && preflightBusy -> stringResource(R.string.agent_composer_cancel_preflight)
+                                showsStop && !usingExternalAgent && !busy && compactionActivity?.running == true -> stringResource(R.string.agent_composer_cancel_compaction)
+                                showsStop -> stringResource(R.string.agent_composer_stop_run)
+                                canDeliverToActiveRun && promptDelivery == AgentPromptDelivery.QUEUE -> stringResource(R.string.agent_composer_queue_instruction)
+                                canDeliverToActiveRun -> stringResource(R.string.agent_composer_send_instruction)
+                                else -> stringResource(R.string.agent_composer_send)
                             }
                             FilledIconButton(
                                 onClick = {
@@ -1048,80 +1087,79 @@ fun AgentPane(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        Icons.Default.Send,
+                                        Icons.Default.ArrowUpward,
                                         actionLabel,
-                                        Modifier.size(if (denseComposer) 16.dp else 18.dp),
+                                        Modifier.size(if (denseComposer) 18.dp else 20.dp),
+                                        tint = if (enabled) DroideColors.Background else DroideColors.Muted,
                                     )
                                 }
                             }
                         }
 
-                        AgentComposerInput(
-                            value = input,
-                            catalogKey = agent,
-                            commands = composerCommands,
-                            loadMentions = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                AgentMentionCatalog.load(agent.workDir, agent.mcpPluginSource(), SkillManagement.personalRoot(ctx))
-                            } },
-                            onValueChange = { candidate ->
-                                if (uiState.exitDraftsFrozen.value) return@AgentComposerInput false
-                                if (composerFocused) onComposerFocusChanged(true)
-                                if (candidate.length > AgentService.MAX_USER_MESSAGE_CHARS) {
-                                    uiState.submissionError.value = AGENT_DRAFT_LIMIT_ERROR
-                                    false
-                                } else {
-                                    input = candidate
-                                    if (uiState.submissionError.value == AGENT_DRAFT_LIMIT_ERROR || uiState.submissionError.value == AGENT_PROMPT_LIMIT_ERROR) {
-                                        uiState.submissionError.value = null
+                        Box(Modifier.padding(horizontal = 8.dp)) {
+                            AgentComposerInput(
+                                value = input,
+                                catalogKey = agent,
+                                commands = composerCommands,
+                                loadMentions = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    AgentMentionCatalog.load(agent.workDir, agent.mcpPluginSource(), SkillManagement.personalRoot(ctx))
+                                } },
+                                onValueChange = { candidate ->
+                                    if (uiState.exitDraftsFrozen.value) return@AgentComposerInput false
+                                    if (composerFocused) onComposerFocusChanged(true)
+                                    if (candidate.length > AgentService.MAX_USER_MESSAGE_CHARS) {
+                                        uiState.submissionError.value = AGENT_DRAFT_LIMIT_ERROR
+                                        false
+                                    } else {
+                                        input = candidate
+                                        if (uiState.submissionError.value == AGENT_DRAFT_LIMIT_ERROR || uiState.submissionError.value == AGENT_PROMPT_LIMIT_ERROR) {
+                                            uiState.submissionError.value = null
+                                        }
+                                        true
                                     }
-                                    true
-                                }
-                            },
-                            onCommandSelected = { if (attachedContexts.isEmpty()) send() },
-                            onFocusChanged = { focused -> composerFocused = focused; onComposerFocusChanged(focused) },
-                            placeholder = if (effectiveBusy) "Add instruction…" else if (usingExternalAgent)
-                                "Ask ${selectedPlugin?.spec?.displayName ?: "agent"}…" else "Ask Droide…",
-                            maxHeight = composerInputMaxHeight,
-                            dense = denseComposer,
-                            draftGeneration = uiState.composerInputGeneration,
-                            textReset = uiState.composerTextReset,
-                            trailingControl = primaryControl,
-                        )
-                        Spacer(Modifier.height(if (denseComposer) 2.dp else 4.dp))
+                                },
+                                onCommandSelected = { if (attachedContexts.isEmpty()) send() },
+                                onFocusChanged = { focused -> composerFocused = focused; onComposerFocusChanged(focused) },
+                                placeholder = if (effectiveBusy) stringResource(R.string.agent_composer_placeholder_busy) else if (usingExternalAgent)
+                                    stringResource(R.string.agent_composer_placeholder_external, selectedPlugin?.spec?.displayName
+                                        ?: stringResource(R.string.agent_composer_placeholder_agent))
+                                else stringResource(R.string.agent_composer_placeholder_droide),
+                                maxHeight = composerInputMaxHeight,
+                                dense = denseComposer,
+                                draftGeneration = uiState.composerInputGeneration,
+                                textReset = uiState.composerTextReset,
+                                trailingControl = {},
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            // Keep attachments available while the remaining controls scroll.
+                            // Attach and Send/Stop stay fixed while the picker chips scroll between them.
                             attachControl()
+                            val chipScroll = rememberScrollState()
                             Row(
-                                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                Modifier.weight(1f).horizontalScrollFade(chipScroll, DroideColors.Background).horizontalScroll(chipScroll),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (!usingExternalAgent) {
-                                    modelControl(Modifier.widthIn(min = 104.dp, max = 176.dp))
-                                    reasoningControl(Modifier.widthIn(min = 86.dp, max = 128.dp))
+                                    modelControl(Modifier.widthIn(max = 190.dp))
+                                    reasoningControl(Modifier.widthIn(max = 140.dp))
+                                    modeControl(Modifier.widthIn(max = 120.dp))
+                                    backendControl(Modifier.widthIn(max = 150.dp))
                                 } else {
-                                    externalModelControl(Modifier.widthIn(min = 104.dp, max = 176.dp))
-                                    externalReasoningControl(Modifier.widthIn(min = 86.dp, max = 140.dp))
+                                    backendControl(Modifier.widthIn(max = 150.dp))
+                                    externalModelControl(Modifier.widthIn(max = 180.dp))
+                                    externalReasoningControl(Modifier.widthIn(max = 150.dp))
+                                    modeControl(Modifier.widthIn(max = 120.dp))
                                 }
-                                modeControl(Modifier.widthIn(min = 70.dp, max = 108.dp))
-                                backendControl(Modifier.widthIn(min = 82.dp, max = 140.dp))
-                                if (effectiveBusy || preflightBusy) AgentDeliveryControl(
-                                    delivery = promptDelivery,
-                                    height = controlHeight,
-                                    compact = compactControls,
-                                    canSubmit = canSubmitDraft,
-                                    onSubmit = ::send,
-                                    onSelect = { promptDelivery = it },
-                                    canChooseDelivery = canDeliverToActiveRun,
-                                    onStop = ::stopActiveRun,
-                                    stopLabel = if (preflightBusy) "Cancel provider preflight" else "Stop active agent run",
-                                    steerDescription = if (usingExternalAgent) "Redirect after active CLI tools finish; continue the same session" else "Promote at the next safe model-step boundary",
-                                )
+                                // Short panes keep run controls inline instead of adding a status row.
+                                if (runActive && denseComposer) deliveryControl()
                             }
+                            primaryControl()
                         }
                     }
                 }
@@ -1283,7 +1321,7 @@ internal fun AgentTaskDock(todos: List<Todo>, taskDockMaxHeight: Dp, denseCompos
         ) {
             Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(14.dp), tint = DroideColors.Muted)
             Spacer(Modifier.width(5.dp))
-            Text("Tasks", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.ui_tasks), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             Text("$done/${todos.size}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
         }
@@ -1300,13 +1338,13 @@ internal fun AgentTaskDock(todos: List<Todo>, taskDockMaxHeight: Dp, denseCompos
                         .clickable { onCollapsedChange(!taskCollapsed) }.padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (effectiveCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (effectiveCollapsed) "Expand tasks" else "Collapse tasks", Modifier.size(15.dp), tint = DroideColors.Muted)
+                    Icon(if (effectiveCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (effectiveCollapsed) stringResource(R.string.ui_expand_tasks) else stringResource(R.string.ui_collapse_tasks), Modifier.size(15.dp), tint = DroideColors.Muted)
                     Spacer(Modifier.width(4.dp))
-                    Text("Tasks", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.ui_tasks), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     Text("$done/${todos.size}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 }
                 IconButton(onClick = { onHiddenChange(true) }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, "Close tasks", Modifier.size(14.dp), tint = DroideColors.Muted)
+                    Icon(Icons.Default.Close, stringResource(R.string.ui_close_tasks), Modifier.size(14.dp), tint = DroideColors.Muted)
                 }
             }
             if (!effectiveCollapsed) {

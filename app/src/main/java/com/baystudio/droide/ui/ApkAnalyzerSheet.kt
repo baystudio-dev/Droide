@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +27,7 @@ fun ApkAnalyzerSheet(apk: File, onDismiss: () -> Unit) {
             .onFailure { error = it.message ?: "APK analysis failed" }
     }
     Column(Modifier.fillMaxWidth().fillMaxHeight(.88f)) {
-        DroidePanelHeader(title = "APK Analyzer", subtitle = apk.name, onClose = onDismiss)
+        DroidePanelHeader(title = stringResource(R.string.ui_header_apk_analyzer), subtitle = apk.name, onClose = onDismiss)
         HorizontalDivider()
         when {
             error != null -> DismissibleNotice(error.orEmpty(), color = MaterialTheme.colorScheme.error, ownerKey = apk.absolutePath)
@@ -51,19 +53,19 @@ private fun ApkAnalysisContent(result: ApkAnalysis) {
                 AnalyzerMetric("Signing files", result.signingEntries.toString(), Modifier.weight(1f))
             }
         }
-        item { Text("Package breakdown", style = MaterialTheme.typography.titleMedium) }
+        item { Text(stringResource(R.string.ui_package_breakdown), style = MaterialTheme.typography.titleMedium) }
         items(result.categories, key = { it.name }) { category ->
             ListItem(
                 headlineContent = { Text(category.name) },
-                supportingContent = { Text("${category.files} files · ${formatBytes(category.uncompressedBytes)} unpacked") },
+                supportingContent = { Text(uiString(R.string.ui_x_files_x_unpacked, category.files, formatBytes(category.uncompressedBytes))) },
                 trailingContent = { Text(formatBytes(category.compressedBytes), fontFamily = FontFamily.Monospace) },
             )
         }
-        item { HorizontalDivider(); Text("Largest files", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium) }
+        item { HorizontalDivider(); Text(stringResource(R.string.ui_largest_files), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium) }
         items(result.largestEntries, key = { it.path }) { entry ->
             ListItem(
                 headlineContent = { FileIdentityLabel(entry.path, entry.path, iconSize = 14.dp) },
-                supportingContent = { Text(if (entry.method == ApkAnalyzer.STORED) "Stored" else "Compressed", color = DroideColors.Muted) },
+                supportingContent = { Text(if (entry.method == ApkAnalyzer.STORED) stringResource(R.string.ui_stored) else stringResource(R.string.ui_compressed), color = DroideColors.Muted) },
                 trailingContent = { Text(formatBytes(entry.uncompressedBytes), fontFamily = FontFamily.Monospace) },
             )
         }

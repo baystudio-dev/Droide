@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -290,7 +292,7 @@ internal fun rememberProjectCopyRecoveryController(
 /** Exactly one entry belongs in each existing menu; this does not add a toolbar button or banner. */
 @Composable
 internal fun ProjectCopyRecoveryMenuItem(imports: Boolean, enabled: Boolean, onOpen: () -> Unit) {
-    DropdownMenuItem(text = { Text(if (imports) "Import recovery" else "Media recovery") },
+    DropdownMenuItem(text = { Text(if (imports) stringResource(R.string.ui_import_recovery) else stringResource(R.string.ui_media_recovery)) },
         onClick = onOpen, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp))
 }
 
@@ -336,62 +338,62 @@ internal fun ProjectCopyRecoveryContent(
     val contentScroll = key(state.inspection?.token, state.historyInspection?.token) { rememberScrollState() }
     Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).testTag("project-copy-recovery")
         .padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (imports) "Import recovery" else "Media recovery", style = MaterialTheme.typography.titleSmall,
+        Text(if (imports) stringResource(R.string.ui_import_recovery) else stringResource(R.string.ui_media_recovery), style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold)
         Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(contentScroll),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Project: $projectKey", style = MaterialTheme.typography.labelSmall)
-            sessionId?.let { Text("Original conversation: $it", style = MaterialTheme.typography.labelSmall) }
+            Text(uiString(R.string.ui_project_x, projectKey), style = MaterialTheme.typography.labelSmall)
+            sessionId?.let { Text(uiString(R.string.ui_original_conversation_x, it), style = MaterialTheme.typography.labelSmall) }
             state.blockingProblem?.let { DismissibleNotice("Recovery is blocked: $it", color = DroideColors.Error, ownerKey = projectKey) }
             state.error?.let { DismissibleNotice(it, color = DroideColors.Error, ownerKey = projectKey) }
             state.notice?.let { DismissibleNotice(it, ownerKey = projectKey) }
             val inspection = state.inspection
             if (state.historyInspection != null && imports) {
-                Text("Interrupted history archiving", style = MaterialTheme.typography.titleSmall)
-                Text("Transaction: ${state.historyInspection.transactionId}", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_interrupted_history_archiving), style = MaterialTheme.typography.titleSmall)
+                Text(uiString(R.string.ui_transaction_x, state.historyInspection.transactionId), style = MaterialTheme.typography.bodySmall)
                 Text(if (state.historyInspection.location == ProjectCopyJournal.RetirementLocation.ACTIVE_HISTORY)
-                    "The verified completed record is still in active history."
-                else "The verified completed record is already in the history archive.", style = MaterialTheme.typography.bodySmall)
-                Text("Finish archiving this completed history record. All evidence is checked again before confirmation. " +
+                    stringResource(R.string.ui_the_verified_completed_record_is_still_in_ac)
+                else stringResource(R.string.ui_the_verified_completed_record_is_already_in), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_finish_archiving_this_completed_history_reco) +
                     "Project files and retained copies remain preserved.", style = MaterialTheme.typography.bodySmall)
-                Text("Confirmation expires after five minutes. Changed evidence requires another inspection.",
+                Text(stringResource(R.string.ui_confirmation_expires_after_five_minutes_chan),
                     style = MaterialTheme.typography.labelSmall)
             } else if (inspection != null) {
-                Text("Selected transaction", style = MaterialTheme.typography.titleSmall)
-                Text("Transaction: ${inspection.record.intent.id}\nDestination: ${inspection.record.intent.destination}\n" +
+                Text(stringResource(R.string.ui_selected_transaction), style = MaterialTheme.typography.titleSmall)
+                Text(uiString(R.string.ui_transaction_x_destination_x, inspection.record.intent.id, inspection.record.intent.destination) +
                     "Previous outcome: ${inspection.record.status}", style = MaterialTheme.typography.bodySmall)
-                Text("Current destination evidence", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.ui_current_destination_evidence), style = MaterialTheme.typography.labelLarge)
                 Text(projectCopyEvidenceText(inspection.current), style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace)
                 inspection.stage?.let { retained ->
-                    Text("Retained copy", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.ui_retained_copy), style = MaterialTheme.typography.labelLarge)
                     Text(projectCopyStageEvidenceText(retained), style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace)
                 }
                 if (inspection.stage?.status == ProjectCopyEvidence.StageStatus.UNSAFE) {
-                    Text("Resolve the recovery location before allowing a new copy.",
+                    Text(stringResource(R.string.ui_resolve_the_recovery_location_before_allowin),
                         color = DroideColors.Error, style = MaterialTheme.typography.bodySmall)
                 }
                 if (inspection.record.status == ProjectCopyJournal.Status.UNKNOWN &&
                     inspection.stage?.status != ProjectCopyEvidence.StageStatus.UNSAFE) {
-                    Text("Current evidence does not prove the earlier copy succeeded. Inspection reads at most 64 MiB. " +
+                    Text(stringResource(R.string.ui_current_evidence_does_not_prove_the_earlier) +
                         "Confirmation is rejected if project, transaction, or destination evidence changes.",
                         style = MaterialTheme.typography.bodySmall)
-                    Text("$action grants a single-use permission for a separately requested NEW manual operation. " +
+                    Text(uiString(R.string.ui_x_grants_a_single_use_permission_for_a_separ, action) +
                         "It does not copy, retry, overwrite, delete, or mark the old transaction successful. " +
                         "Existing queued requests or open pickers do not receive this permission.",
                         style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                    Text("Permission expires within five minutes of inspection. If needed, inspect again.",
+                    Text(stringResource(R.string.ui_permission_expires_within_five_minutes_of_in),
                         style = MaterialTheme.typography.labelSmall)
                 } else {
-                    Text("Read-only inspection. The recorded outcome is preserved. " +
+                    Text(stringResource(R.string.ui_read_only_inspection_the_recorded_outcome_is) +
                         "File contents are checked only within the 64 MiB inspection limit.",
                         style = MaterialTheme.typography.bodySmall)
                 }
             } else {
                 Text(if (state.records.any { it.needsStageInspection })
-                    "Retained copies and uncertain past copies. Inspect a transaction to check the available files."
-                else "Uncertain past copies. Inspect one transaction before allowing a new manual request.",
+                    stringResource(R.string.ui_retained_copies_and_uncertain_past_copies_in)
+                else stringResource(R.string.ui_uncertain_past_copies_inspect_one_transactio),
                     style = MaterialTheme.typography.bodySmall)
                 if (!state.working && state.records.isEmpty() && state.error == null && state.blockingProblem == null) {
                     Text("No uncertain copies in this ${if (imports) "project" else "conversation"}.", style = MaterialTheme.typography.bodySmall)
@@ -401,17 +403,17 @@ internal fun ProjectCopyRecoveryContent(
                         border = BorderStroke(1.dp, DroideColors.Border), color = DroideColors.Surface2) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(record.intent.destination, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                            Text("Transaction: ${record.intent.id}\nPrevious outcome: ${record.status}", style = MaterialTheme.typography.labelSmall)
+                            Text(uiString(R.string.ui_transaction_x_previous_outcome_x, record.intent.id, record.status), style = MaterialTheme.typography.labelSmall)
                             record.intent.plannedStagePath?.let { path ->
-                                Text("Recovery location: $path", style = MaterialTheme.typography.labelSmall)
+                                Text(uiString(R.string.ui_recovery_location_x, path), style = MaterialTheme.typography.labelSmall)
                             }
                             record.problem?.let { Text(it, color = DroideColors.Error, style = MaterialTheme.typography.bodySmall) }
-                            if (record.active) Text("This operation is still active. Finish or stop it before inspecting.", style = MaterialTheme.typography.labelSmall)
-                            if (state.grantedTransaction == record.intent.id) Text("Single-use permission granted; old outcome remains UNKNOWN.", style = MaterialTheme.typography.labelSmall)
+                            if (record.active) Text(stringResource(R.string.ui_this_operation_is_still_active_finish_or_sto), style = MaterialTheme.typography.labelSmall)
+                            if (state.grantedTransaction == record.intent.id) Text(stringResource(R.string.ui_single_use_permission_granted_old_outcome_re), style = MaterialTheme.typography.labelSmall)
                             OutlinedButton(onClick = { onInspect(record.intent.id) },
                                 enabled = !state.working && state.blockingProblem == null && !record.active && record.problem == null &&
                                     state.grantedTransaction != record.intent.id,
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("inspect-copy:${record.intent.id}")) { Text("Inspect") }
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("inspect-copy:${record.intent.id}")) { Text(stringResource(R.string.ui_inspect)) }
                         }
                     }
                 }
@@ -419,15 +421,15 @@ internal fun ProjectCopyRecoveryContent(
         }
         if (state.working) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Checking recovery…", style = MaterialTheme.typography.labelSmall)
+            Text(stringResource(R.string.ui_checking_recovery), style = MaterialTheme.typography.labelSmall)
         }
         if (imports && state.supportsHistoryRecovery && state.blockingProblem != null) {
             if (state.historyInspection != null) {
                 Button(onClick = onFinishHistory, enabled = !state.working,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finish archiving history") }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_finish_archiving_history)) }
             } else {
                 OutlinedButton(onClick = onInspectHistory, enabled = !state.working,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Inspect interrupted history") }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_inspect_interrupted_history)) }
             }
         }
         // Separate confirmation is fixed below the scrollable evidence, never an automatic continuation.
@@ -439,8 +441,8 @@ internal fun ProjectCopyRecoveryContent(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             val inspected = state.inspection != null || state.historyInspection != null
             TextButton(onClick = if (inspected) onBack else onRefresh, enabled = !state.working,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text(if (inspected) "Back to transactions" else "Refresh") }
-            TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") }
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(if (inspected) stringResource(R.string.ui_back_to_transactions) else stringResource(R.string.ui_refresh)) }
+            TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_close)) }
         }
     }
 }

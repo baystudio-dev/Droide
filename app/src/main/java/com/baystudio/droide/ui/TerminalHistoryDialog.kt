@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.*
@@ -106,33 +108,33 @@ internal fun TerminalHistoryDialog(session: ITerminalSession, onDismiss: () -> U
         Surface(Modifier.padding(16.dp).widthIn(max = 700.dp).fillMaxWidth().heightIn(max = 620.dp)
             .testTag("terminal-retained-history"), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Retained terminal history", style = MaterialTheme.typography.titleLarge)
-                Text("Snapshot of retained output, not a complete log. Older or replaced output is unavailable; spacing and line endings may differ.",
+                Text(stringResource(R.string.ui_retained_terminal_history), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.ui_snapshot_of_retained_output_not_a_complete_l),
                     style = MaterialTheme.typography.bodySmall)
-                Text("Native/command mode retains up to 200,000 UTF-16 units; Device up to 300,000. Export may contain secrets. Choose a trusted destination.", style = MaterialTheme.typography.bodySmall)
-                capturedAt?.let { Text("Snapshot at $it · ${snapshot?.text?.length ?: 0} UTF-16 units", style = MaterialTheme.typography.labelSmall) }
+                Text(stringResource(R.string.ui_native_command_mode_retains_up_to_200_000_ut), style = MaterialTheme.typography.bodySmall)
+                capturedAt?.let { Text(uiString(R.string.ui_snapshot_at_x_x_utf_16_units, it, snapshot?.text?.length ?: 0), style = MaterialTheme.typography.labelSmall) }
                 OutlinedTextField(query, onValueChange = { value ->
                     if (value.length <= TerminalRetainedHistory.MAX_QUERY_UTF16) { query = value; searchError = null }
                     else searchError = "Query limit is 256 UTF-16 units; extra input was not accepted."
-                }, label = { Text("Find literal text") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                }, label = { Text(stringResource(R.string.ui_find_literal_text)) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     enabled = snapshot != null)
                 Row {
-                    FilterChip(selected = ignoreCase, onClick = { ignoreCase = !ignoreCase }, label = { Text("Ignore case") })
+                    FilterChip(selected = ignoreCase, onClick = { ignoreCase = !ignoreCase }, label = { Text(stringResource(R.string.ui_ignore_case)) })
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { refresh++ }, enabled = !capturing) { Text("Refresh") }
+                    TextButton(onClick = { refresh++ }, enabled = !capturing) { Text(stringResource(R.string.ui_refresh)) }
                 }
                 listOfNotNull(captureError, searchError, actionError).forEach { message -> key(message) { DismissibleNotice(message, color = MaterialTheme.colorScheme.error, ownerKey = session) } }
                 when {
-                    capturing -> Text("Capturing retained text…")
-                    searching -> Text("Searching snapshot…")
-                    query.isEmpty() -> Text("Search this snapshot. Export includes all retained output, not just matches.", style = MaterialTheme.typography.bodySmall)
-                    matches != null -> Text(if (matches!!.capped) "First ${matches!!.matches.size} matches; more matches omitted" else "${matches!!.matches.size} matches", style = MaterialTheme.typography.bodySmall)
+                    capturing -> Text(stringResource(R.string.ui_capturing_retained_text))
+                    searching -> Text(stringResource(R.string.ui_searching_snapshot))
+                    query.isEmpty() -> Text(stringResource(R.string.ui_search_this_snapshot_export_includes_all_ret), style = MaterialTheme.typography.bodySmall)
+                    matches != null -> Text(if (matches!!.capped) uiString(R.string.ui_first_x_matches_more_matches_omitted, matches!!.matches.size) else uiString(R.string.ui_x_matches, matches!!.matches.size), style = MaterialTheme.typography.bodySmall)
                 }
                 val found = matches?.matches.orEmpty()
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(found, key = { _, match -> match.startUtf16 }) { index, match ->
                         Column {
-                            Text("Match ${index + 1} · position ${match.startUtf16}", style = MaterialTheme.typography.labelSmall)
+                            Text(uiString(R.string.ui_match_x_position_x, index + 1, match.startUtf16), style = MaterialTheme.typography.labelSmall)
                             val start = match.startUtf16 - match.snippetStartUtf16
                             val end = match.endUtf16Exclusive - match.snippetStartUtf16
                             val selected = MaterialTheme.colorScheme.secondaryContainer
@@ -155,8 +157,8 @@ internal fun TerminalHistoryDialog(session: ITerminalSession, onDismiss: () -> U
                             checkNotNull(context.terminalHistoryActivity()) { "Activity unavailable" }.exportTerminalHistory(frozen)
                             actionError = null
                         }
-                    }, enabled = snapshot != null && !capturing) { Text("Export snapshot…") }
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    }, enabled = snapshot != null && !capturing) { Text(stringResource(R.string.ui_export_snapshot)) }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_close)) }
                 }
             }
         }

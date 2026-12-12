@@ -22,7 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-private val StopSurfaceShape = RoundedCornerShape(10.dp)
+private val StopSurfaceShape = RoundedCornerShape(50)
 private val StopGlyphShape = RoundedCornerShape(3.dp)
 private val StopSurfaceAnimation = tween<Color>(140)
 private val StopPressAnimation = tween<Float>(120)

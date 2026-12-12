@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -80,14 +82,14 @@ fun AndroidDevelopmentSettingsSection(
     LaunchedEffect(manager) { runSuspendCatching { manager.refresh() } }
 
     HorizontalDivider()
-    Text("Ubuntu Android build", style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.ui_ubuntu_android_build), style = MaterialTheme.typography.labelLarge)
     Text(
-        "Builds run in Ubuntu. Install and select compatible JDK, SDK and Build Tools from Extensions.",
+        stringResource(R.string.ui_builds_run_in_ubuntu_install_and_select_comp),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text(devState.message, style = MaterialTheme.typography.bodySmall)
-    devState.toolchainVersion?.let { Text("Toolchain $it", style = MaterialTheme.typography.bodySmall) }
+    devState.toolchainVersion?.let { Text(uiString(R.string.ui_toolchain_x, it), style = MaterialTheme.typography.bodySmall) }
     if (operation.message.isNotBlank()) {
         Text(operation.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         if (operation.running) operation.progress?.let { progress ->
@@ -104,17 +106,17 @@ fun AndroidDevelopmentSettingsSection(
                     .onFailure { message = "Ubuntu build environment check failed: ${it.message}" }
             } finally { busy = false }
         }
-    }) { Text("Check Ubuntu toolchain") }
+    }) { Text(stringResource(R.string.ui_check_ubuntu_toolchain)) }
 
     HorizontalDivider()
-    Text("Android device connection", style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.ui_android_device_connection), style = MaterialTheme.typography.labelLarge)
     Text(
-        "Wireless Debugging connects a device for APK deployment, running apps and debugging.",
+        stringResource(R.string.ui_wireless_debugging_connects_a_device_for_apk),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (!bridgeState.supported) {
-        Text("Wireless Debugging requires Android 11+. Ubuntu builds remain available with a compatible local toolchain.",
+        Text(stringResource(R.string.ui_wireless_debugging_requires_android_11_ubunt),
             style = MaterialTheme.typography.bodySmall)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -127,23 +129,23 @@ fun AndroidDevelopmentSettingsSection(
             else runUiCatching(onError = { message = "Cannot request Nearby devices permission: ${it.message}" }) {
                 permissionLauncher.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
             }
-        }) { Text(if (bridgeState.discovering) "Stop discovery" else "Discover") }
+        }) { Text(if (bridgeState.discovering) stringResource(R.string.ui_stop_discovery) else stringResource(R.string.ui_discover)) }
         OutlinedButton(onClick = {
             runUiCatching(onError = { message = "Cannot open developer settings: ${it.message}" }) {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-        }) { Text("Developer options") }
+        }) { Text(stringResource(R.string.ui_developer_options)) }
     }
     bridgeState.connected?.let { endpoint ->
-        Text("Connected: ${endpoint.name} · ${endpoint.host}:${endpoint.port}", style = MaterialTheme.typography.bodySmall)
+        Text(uiString(R.string.ui_connected_x_x_x, endpoint.name, endpoint.host, endpoint.port), style = MaterialTheme.typography.bodySmall)
     }
     if (bridgeState.pairEndpoints.isNotEmpty()) {
-        Text("Pair device", style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.ui_pair_device), style = MaterialTheme.typography.labelMedium)
         OutlinedTextField(
             value = pairingCode,
             onValueChange = { pairingCode = it.filter(Char::isDigit).take(6) },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("6-digit pairing code") },
+            label = { Text(stringResource(R.string.ui_6_digit_pairing_code)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
@@ -162,13 +164,13 @@ fun AndroidDevelopmentSettingsSection(
                                 .onFailure { message = "Pairing failed: ${it.message}" }
                         } finally { busy = false }
                     }
-                }) { Text("Pair") }
+                }) { Text(stringResource(R.string.ui_pair)) }
             }
         }
     }
     val connectRows = (listOfNotNull(bridgeState.connecting) + bridgeState.connectEndpoints).distinct()
     if (connectRows.isNotEmpty()) {
-        Text("Available device bridge", style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.ui_available_device_bridge), style = MaterialTheme.typography.labelMedium)
         connectRows.forEach { endpoint ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -218,17 +220,17 @@ fun AndroidDevelopmentSettingsSection(
                             .onFailure { message = "Disconnect failed: ${it.message}" }
                     } finally { busy = false }
                 }
-            }) { Text("Disconnect") }
+            }) { Text(stringResource(R.string.ui_disconnect)) }
         }
         OutlinedButton(enabled = !controlsBusy, onClick = { confirmPairingReset = true }) {
-            Text("Reset pairing")
+            Text(stringResource(R.string.ui_reset_pairing))
         }
     }
     if (confirmPairingReset) {
         AlertDialog(
             onDismissRequest = { confirmPairingReset = false },
-            title = { Text("Reset device pairing?") },
-            text = { Text("This disconnects the current device and removes Droide's pairing identity. You will need to pair your devices again.") },
+            title = { Text(stringResource(R.string.ui_reset_device_pairing)) },
+            text = { Text(stringResource(R.string.ui_this_disconnects_the_current_device_and_remo)) },
             confirmButton = {
                 TextButton(enabled = !controlsBusy, onClick = {
                     confirmPairingReset = false
@@ -240,10 +242,10 @@ fun AndroidDevelopmentSettingsSection(
                                 .onFailure { message = "Pairing reset failed: ${it.message}" }
                         } finally { busy = false }
                     }
-                }) { Text("Reset pairing") }
+                }) { Text(stringResource(R.string.ui_reset_pairing)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmPairingReset = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmPairingReset = false }) { Text(stringResource(R.string.ui_cancel)) }
             },
         )
     }
@@ -259,6 +261,6 @@ internal fun DeviceBridgeConnectButton(
     onCancel: () -> Unit,
 ) {
     Button(enabled = connecting || enabled, onClick = if (connecting) onCancel else onConnect) {
-        Text(if (connecting) "Cancel" else "Connect")
+        Text(if (connecting) stringResource(R.string.ui_cancel) else stringResource(R.string.ui_connect))
     }
 }

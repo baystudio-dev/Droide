@@ -1,5 +1,6 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -52,7 +53,7 @@ internal fun DroideSessionLayout(
             )
         }
         if (footer != null) footer() else Text(
-            "Your workspace, anywhere.",
+            stringResource(R.string.ui_your_workspace_anywhere),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
             color = DroideSessionColors.Muted,
             fontSize = 12.sp,

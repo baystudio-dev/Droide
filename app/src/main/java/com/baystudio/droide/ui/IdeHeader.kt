@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -217,13 +219,13 @@ private fun HeaderMoreMenu(
         action()
     }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem({ Text("Projects") }, onClick = { closeThen(actions.onProjects) }, leadingIcon = { Icon(Icons.Default.Folder, null) })
-        DropdownMenuItem({ Text(if (state.agentOpen) "Close AI" else "Open AI") }, onClick = { closeThen(actions.onAgent) }, leadingIcon = { Icon(Icons.Default.SmartToy, null) })
-        DropdownMenuItem({ Text("Run current file or app") }, enabled = !state.busy,
+        DropdownMenuItem({ Text(stringResource(R.string.ui_projects)) }, onClick = { closeThen(actions.onProjects) }, leadingIcon = { Icon(Icons.Default.Folder, null) })
+        DropdownMenuItem({ Text(if (state.agentOpen) stringResource(R.string.ui_close_ai) else stringResource(R.string.ui_open_ai)) }, onClick = { closeThen(actions.onAgent) }, leadingIcon = { Icon(Icons.Default.SmartToy, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.ui_run_current_file_or_app)) }, enabled = !state.busy,
             onClick = { closeThen(actions.onRun) }, leadingIcon = { Icon(Icons.Default.PlayArrow, null) })
-        DropdownMenuItem({ Text("Manage MCP") }, onClick = { closeThen(actions.onManageMcp) }, leadingIcon = { Icon(Icons.Default.Hub, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.ui_manage_mcp)) }, onClick = { closeThen(actions.onManageMcp) }, leadingIcon = { Icon(Icons.Default.Hub, null) })
         actions.onDeveloperSession?.let { session ->
-            DropdownMenuItem({ Text("Developer session") }, onClick = { closeThen(session) }, leadingIcon = { Icon(Icons.Default.Notifications, null) })
+            DropdownMenuItem({ Text(stringResource(R.string.ui_developer_session)) }, onClick = { closeThen(session) }, leadingIcon = { Icon(Icons.Default.Notifications, null) })
         }
         HorizontalDivider()
         if (!state.wideHeader) {
@@ -234,12 +236,12 @@ private fun HeaderMoreMenu(
             HeaderOverflowSection("TOOLS", toolActions, onDismiss)
             HorizontalDivider()
         }
-        DropdownMenuItem({ Text("Command Palette") }, onClick = { closeThen(actions.onCommandPalette) }, leadingIcon = { Icon(Icons.Default.Search, null) })
-        DropdownMenuItem({ Text("Connect Provider") }, onClick = { closeThen(actions.onConnectProvider) }, leadingIcon = { Icon(Icons.Default.Cloud, null) })
-        DropdownMenuItem({ Text("Models") }, onClick = { closeThen(actions.onModels) }, leadingIcon = { Icon(Icons.Default.Memory, null) })
-        DropdownMenuItem({ Text("Billing / Usage") }, onClick = { closeThen(actions.onBilling) }, leadingIcon = { Icon(Icons.Default.ReceiptLong, null) })
-        DropdownMenuItem({ Text("Notification settings") }, onClick = { closeThen(actions.onNotificationSettings) }, leadingIcon = { Icon(Icons.Default.Notifications, null) })
-        DropdownMenuItem({ Text("Settings") }, onClick = { closeThen(actions.onSettings) }, leadingIcon = { Icon(Icons.Default.Settings, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.ui_command_palette)) }, onClick = { closeThen(actions.onCommandPalette) }, leadingIcon = { Icon(Icons.Default.Search, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.ui_connect_provider)) }, onClick = { closeThen(actions.onConnectProvider) }, leadingIcon = { Icon(Icons.Default.Cloud, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.ui_models)) }, onClick = { closeThen(actions.onModels) }, leadingIcon = { Icon(Icons.Default.Memory, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.ui_billing_usage)) }, onClick = { closeThen(actions.onBilling) }, leadingIcon = { Icon(Icons.Default.ReceiptLong, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.ui_notification_settings)) }, onClick = { closeThen(actions.onNotificationSettings) }, leadingIcon = { Icon(Icons.Default.Notifications, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.ui_settings)) }, onClick = { closeThen(actions.onSettings) }, leadingIcon = { Icon(Icons.Default.Settings, null) })
     }
 }
 

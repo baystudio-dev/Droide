@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.view.ViewGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -129,7 +131,7 @@ internal fun EditorPane(
     fun launchEditorAction(block: suspend () -> Unit) = scope.launchUiCatching(
         onError = { failure ->
             codeIntelBusy = false
-            document.status = "Editor action failed: ${failure.message ?: failure::class.java.simpleName}"
+            document.status = "Editor action failed: ${failure.userMessage()}"
         }, block = block,
     )
     
@@ -293,7 +295,7 @@ internal fun EditorPane(
             val result = runSuspendCatching { lsp.codeActionsAt(path, line, col) }
             if (request != codeActionRequest) return@launchEditorAction
             codeActions = result.getOrElse {
-                codeActionError = it.message ?: it::class.java.simpleName
+                codeActionError = it.userMessage()
                 emptyList()
             }
             codeActions = codeActions.filter { it.activationGuard?.accepts() != false }
@@ -311,7 +313,7 @@ internal fun EditorPane(
         callHierarchyError = null
         val result = runSuspendCatching { lsp.prepareCallHierarchy(path, line, col) }
         callHierarchyItems = result.getOrElse {
-            callHierarchyError = it.message ?: it::class.java.simpleName
+            callHierarchyError = it.userMessage()
             emptyList()
         }
         callHierarchyItems = callHierarchyItems.filter { it.activationGuard?.accepts() != false }
@@ -329,7 +331,7 @@ internal fun EditorPane(
         val previousItems = callHierarchyItems
         val result = runSuspendCatching { if (incoming) lsp.incomingCalls(item) else lsp.outgoingCalls(item) }
         val next = result.getOrElse {
-            callHierarchyError = it.message ?: it::class.java.simpleName
+            callHierarchyError = it.userMessage()
             emptyList()
         }
         if (result.isSuccess && item.activationGuard?.accepts() != false) {
@@ -406,7 +408,7 @@ internal fun EditorPane(
         val edit = runSuspendCatching { lsp.renameSymbol(path, line, col, candidate) }
             .onFailure {
                 lspResultTitle = "Rename Symbol"
-                lspResultText = "Rename failed: ${it.message ?: it::class.java.simpleName}"
+                lspResultText = "Rename failed: ${it.userMessage()}"
             }
             .getOrNull()
         codeIntelBusy = false
@@ -553,23 +555,23 @@ internal fun EditorPane(
     if (showRename) {
         AlertDialog(
             onDismissRequest = { if (!codeIntelBusy) showRename = false },
-            title = { Text("Rename Symbol") },
+            title = { Text(stringResource(R.string.ui_rename_symbol)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (lsp.completionPolicy(path) == com.baystudio.droide.core.LspCompletionPolicy.TOML_NATIVE) com.baystudio.droide.core.LspTomlProfile.RENAME_GUIDANCE else "Ask the active language server for a workspace-wide rename. Nothing is saved automatically.")
+                    Text(if (lsp.completionPolicy(path) == com.baystudio.droide.core.LspCompletionPolicy.TOML_NATIVE) com.baystudio.droide.core.LspTomlProfile.RENAME_GUIDANCE else stringResource(R.string.ui_ask_the_active_language_server_for_a_workspa))
                     OutlinedTextField(
                         value = renameName,
                         onValueChange = { renameName = it.take(256) },
-                        label = { Text("New name") },
+                        label = { Text(stringResource(R.string.ui_new_name)) },
                         singleLine = true,
                     )
                     if (codeIntelBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
-                Button(onClick = { requestRename() }, enabled = document.canEdit && renameName.isNotBlank() && !codeIntelBusy) { Text("Preview") }
+                Button(onClick = { requestRename() }, enabled = document.canEdit && renameName.isNotBlank() && !codeIntelBusy) { Text(stringResource(R.string.ui_preview)) }
             },
-            dismissButton = { TextButton(onClick = { showRename = false }, enabled = !codeIntelBusy) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showRename = false }, enabled = !codeIntelBusy) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
@@ -577,16 +579,16 @@ internal fun EditorPane(
         val paths = remember(edit) { edit.edits.map { it.path }.distinct().sorted() }
         AlertDialog(
             onDismissRequest = { pendingRenameEdit = null },
-            title = { Text("Review Rename") },
+            title = { Text(stringResource(R.string.ui_review_rename)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${edit.edits.size} edits in ${edit.fileCount} files · review before Save All")
+                    Text(uiString(R.string.ui_x_edits_in_x_files_review_before_save_all, edit.edits.size, edit.fileCount))
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                         items(paths, key = { it }) { p ->
                             val count = edit.edits.count { it.path == p }
                             ListItem(
                                 headlineContent = { FileIdentityLabel(p, p, iconSize = 15.dp, maxLines = 2) },
-                                supportingContent = { Text("$count edit(s)") },
+                                supportingContent = { Text(uiString(R.string.ui_x_edit_s, count)) },
                             )
                         }
                     }
@@ -596,16 +598,16 @@ internal fun EditorPane(
                 Button(onClick = {
                     pendingRenameEdit = null
                     onApplyWorkspaceEdit?.invoke(edit)
-                }, enabled = document.canEdit && onApplyWorkspaceEdit != null) { Text("Apply to buffers") }
+                }, enabled = document.canEdit && onApplyWorkspaceEdit != null) { Text(stringResource(R.string.ui_apply_to_buffers)) }
             },
-            dismissButton = { TextButton(onClick = { pendingRenameEdit = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pendingRenameEdit = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
     if (symbolItems.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { symbolItems = emptyList() },
-            title = { Text("Outline") },
+            title = { Text(stringResource(R.string.ui_outline)) },
             text = {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
                     items(symbolItems, key = { "${it.path}:${it.line}:${it.column}:${it.name}" }) { item ->
@@ -622,7 +624,7 @@ internal fun EditorPane(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { symbolItems = emptyList() }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { symbolItems = emptyList() }) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 
@@ -646,32 +648,32 @@ internal fun EditorPane(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { locationTitle = null; locationItems = emptyList() }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { locationTitle = null; locationItems = emptyList() }) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 
     if (lspResultTitle != null) {
         AlertDialog(
             onDismissRequest = { lspResultTitle = null },
-            title = { Text(lspResultTitle ?: "Code Intelligence") },
+            title = { Text(lspResultTitle ?: stringResource(R.string.ui_code_intelligence)) },
             text = {
                 Surface(Modifier.fillMaxWidth().heightIn(max = 420.dp), tonalElevation = 1.dp) {
                     Text(lspResultText.ifBlank { "(no result)" }, Modifier.padding(12.dp), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { lspResultTitle = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { lspResultTitle = null }) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 
     if (callHierarchyTitle != null) {
         AlertDialog(
             onDismissRequest = { callHierarchyTitle = null },
-            title = { Text(callHierarchyTitle ?: "Call Hierarchy") },
+            title = { Text(callHierarchyTitle ?: stringResource(R.string.ui_call_hierarchy)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     callHierarchyError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = document) }
                     if (callHierarchyItems.isEmpty() && callHierarchyError == null) {
-                        Text("No call hierarchy items returned by the language server.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.ui_no_call_hierarchy_items_returned_by_the_lang), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         items(callHierarchyItems, key = { "${it.path}:${it.line}:${it.column}:${it.name}" }) { item ->
@@ -685,8 +687,8 @@ internal fun EditorPane(
                                 },
                                 trailingContent = {
                                     Row {
-                                        TextButton(onClick = { requestCallRelations(item, incoming = true) }) { Text("In") }
-                                        TextButton(onClick = { requestCallRelations(item, incoming = false) }) { Text("Out") }
+                                        TextButton(onClick = { requestCallRelations(item, incoming = true) }) { Text(stringResource(R.string.ui_in)) }
+                                        TextButton(onClick = { requestCallRelations(item, incoming = false) }) { Text(stringResource(R.string.ui_out)) }
                                     }
                                 },
                                 modifier = Modifier.clickable { if (item.activationGuard?.accepts() != false) onOpenLocation?.invoke(item.path, item.line, item.column) },
@@ -706,21 +708,21 @@ internal fun EditorPane(
                         callHierarchyItems = previous.second
                         callHierarchyError = null
                     },
-                ) { Text("Back") }
+                ) { Text(stringResource(R.string.ui_back)) }
             },
-            dismissButton = { TextButton(onClick = { callHierarchyTitle = null }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { callHierarchyTitle = null }) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 
     if (showCodeActions) {
         AlertDialog(
             onDismissRequest = ::dismissCodeActions,
-            title = { Text("Quick Fix / Refactor") },
+            title = { Text(stringResource(R.string.ui_quick_fix_refactor)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     codeActionError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = document) }
                     if (codeActionError == null && codeActions.isEmpty()) {
-                        Text("No code actions available at the cursor.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.ui_no_code_actions_available_at_the_cursor), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(codeActions) { action ->
@@ -777,24 +779,24 @@ internal fun EditorPane(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = ::dismissCodeActions) { Text("Close") } },
+            confirmButton = { TextButton(onClick = ::dismissCodeActions) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 
     if (confirmReload) {
         AlertDialog(
             onDismissRequest = { confirmReload = false },
-            title = { Text("Discard unsaved changes?") },
+            title = { Text(stringResource(R.string.ui_discard_unsaved_changes)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FileIdentityLabel(path, path.substringAfterLast('/'), iconSize = 18.dp)
-                    Text("Reloading this file will replace the current unsaved buffer with the version on disk.")
+                    Text(stringResource(R.string.ui_reloading_this_file_will_replace_the_current))
                 }
             },
             confirmButton = {
-                Button(onClick = { confirmReload = false; reload(discardUnsaved = true) }) { Text("Discard & reload") }
+                Button(onClick = { confirmReload = false; reload(discardUnsaved = true) }) { Text(stringResource(R.string.ui_discard_reload)) }
             },
-            dismissButton = { OutlinedButton(onClick = { confirmReload = false }) { Text("Cancel") } },
+            dismissButton = { OutlinedButton(onClick = { confirmReload = false }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
@@ -891,8 +893,8 @@ internal fun EditorPane(
             val langName = language?.name ?: "Text"
             Surface(Modifier.weight(1f), color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(6.dp)) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    if (document.dirty) { Icon(Icons.Default.Circle, "Unsaved changes", Modifier.size(7.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(5.dp)) }
-                    if (document.reviewMode) { Icon(Icons.Default.Lock, "Review Mode", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(5.dp)) }
+                    if (document.dirty) { Icon(Icons.Default.Circle, stringResource(R.string.ui_unsaved_changes), Modifier.size(7.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(5.dp)) }
+                    if (document.reviewMode) { Icon(Icons.Default.Lock, stringResource(R.string.ui_review_mode), Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(5.dp)) }
                     val editorStatus = if (document.largeFileOptimized) "Large File · optimized" else currentServerStatus
                     Text("${if (document.reviewMode) "Review · " else ""}$langName · ${codeStyle.label} · $editorStatus", maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -910,94 +912,94 @@ internal fun EditorPane(
             ) {
                 Icon(
                     if (document.reviewMode) Icons.Default.Lock else Icons.Default.LockOpen,
-                    if (document.reviewMode) "Disable Review Mode" else "Enable Review Mode",
+                    if (document.reviewMode) stringResource(R.string.ui_disable_review_mode) else stringResource(R.string.ui_enable_review_mode),
                     tint = if (document.reviewMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Box {
-                IconButton(onClick = { editMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.Edit, "Edit actions") }
+                IconButton(onClick = { editMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.Edit, stringResource(R.string.ui_edit_actions)) }
                 DropdownMenu(expanded = editMenu, onDismissRequest = { editMenu = false }) {
-                    DropdownMenuItem({ Text("Find / Replace") }, { editMenu = false; showFind = true }, leadingIcon = { Icon(Icons.Default.FindReplace, null) })
-                    DropdownMenuItem({ Text("Undo") }, { editMenu = false; runCatching { editorRef?.undo() } }, enabled = document.canEdit, leadingIcon = { Icon(Icons.Default.Undo, null) })
-                    DropdownMenuItem({ Text("Redo") }, { editMenu = false; runCatching { editorRef?.redo() } }, enabled = document.canEdit, leadingIcon = { Icon(Icons.Default.Redo, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.ui_find_replace)) }, { editMenu = false; showFind = true }, leadingIcon = { Icon(Icons.Default.FindReplace, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.ui_undo)) }, { editMenu = false; runCatching { editorRef?.undo() } }, enabled = document.canEdit, leadingIcon = { Icon(Icons.Default.Undo, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.ui_redo)) }, { editMenu = false; runCatching { editorRef?.redo() } }, enabled = document.canEdit, leadingIcon = { Icon(Icons.Default.Redo, null) })
                     if (document.canEdit && editorRef?.snippetController?.isInSnippet() == true) {
-                        DropdownMenuItem({ Text("Previous Snippet Placeholder") }, { editMenu = false; shiftSnippet(forward = false) })
-                        DropdownMenuItem({ Text("Next Snippet Placeholder") }, { editMenu = false; shiftSnippet(forward = true) })
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_previous_snippet_placeholder)) }, { editMenu = false; shiftSnippet(forward = false) })
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_next_snippet_placeholder)) }, { editMenu = false; shiftSnippet(forward = true) })
                     }
-                    DropdownMenuItem({ Text("Reload from Disk") }, { editMenu = false; bridge.capture(); if (document.dirty) confirmReload = true else reload() }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.ui_reload_from_disk)) }, { editMenu = false; bridge.capture(); if (document.dirty) confirmReload = true else reload() }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
                 }
             }
             Box {
-                IconButton(onClick = { navigateMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.Explore, "Navigate code") }
+                IconButton(onClick = { navigateMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.Explore, stringResource(R.string.ui_navigate_code)) }
                 DropdownMenu(expanded = navigateMenu, onDismissRequest = { navigateMenu = false }) {
-                    DropdownMenuItem({ Text("Hover") }, { navigateMenu = false; runLspOperation("hover", "Hover") }, enabled = document.fullIntelligence)
+                    DropdownMenuItem({ Text(stringResource(R.string.ui_hover)) }, { navigateMenu = false; runLspOperation("hover", "Hover") }, enabled = document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
-                        DropdownMenuItem({ Text("Go to Definition") }, { navigateMenu = false; requestLocations("goToDefinition", "Definition", true) }, enabled = document.fullIntelligence)
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_go_to_definition)) }, { navigateMenu = false; requestLocations("goToDefinition", "Definition", true) }, enabled = document.fullIntelligence)
                     if (lsp.completionPolicy(path) in setOf(com.baystudio.droide.core.LspCompletionPolicy.VUE_NATIVE, com.baystudio.droide.core.LspCompletionPolicy.CSHARP_NATIVE, com.baystudio.droide.core.LspCompletionPolicy.TOML_NATIVE))
-                        DropdownMenuItem({ Text("Go to Type Definition") }, { navigateMenu = false; requestLocations("goToTypeDefinition", "Type Definition", true) }, enabled = document.fullIntelligence)
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_go_to_type_definition)) }, { navigateMenu = false; requestLocations("goToTypeDefinition", "Type Definition", true) }, enabled = document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
-                        DropdownMenuItem({ Text("Go to Implementation") }, { navigateMenu = false; requestLocations("goToImplementation", "Implementation", true) }, enabled = document.fullIntelligence)
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_go_to_implementation)) }, { navigateMenu = false; requestLocations("goToImplementation", "Implementation", true) }, enabled = document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
-                        DropdownMenuItem({ Text("Find References") }, { navigateMenu = false; requestLocations("findReferences", "References", false) }, enabled = document.fullIntelligence)
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_find_references)) }, { navigateMenu = false; requestLocations("findReferences", "References", false) }, enabled = document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
-                        DropdownMenuItem({ Text("Call Hierarchy") }, { navigateMenu = false; requestCallHierarchy() }, enabled = document.fullIntelligence)
-                    DropdownMenuItem({ Text("Document Symbols") }, { navigateMenu = false; requestSymbols() }, enabled = document.fullIntelligence)
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_call_hierarchy)) }, { navigateMenu = false; requestCallHierarchy() }, enabled = document.fullIntelligence)
+                    DropdownMenuItem({ Text(stringResource(R.string.ui_document_symbols)) }, { navigateMenu = false; requestSymbols() }, enabled = document.fullIntelligence)
                 }
             }
             Box {
-                IconButton(onClick = { lspMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.AutoFixHigh, "Code actions") }
+                IconButton(onClick = { lspMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.AutoFixHigh, stringResource(R.string.ui_code_actions)) }
                 DropdownMenu(expanded = lspMenu, onDismissRequest = { lspMenu = false }) {
-                    if (csharpSelectionStatus != null) DropdownMenuItem({ Text("Select C# root/solution…") }, {
+                    if (csharpSelectionStatus != null) DropdownMenuItem({ Text(stringResource(R.string.ui_select_c_root_solution)) }, {
                         lspMenu = false
                         showCsharpSelection = true
                     })
-                    if (cmakeSelectionStatus != null) DropdownMenuItem({ Text("Select CMake source/build…") }, {
+                    if (cmakeSelectionStatus != null) DropdownMenuItem({ Text(stringResource(R.string.ui_select_cmake_source_build)) }, {
                         lspMenu = false
                         showCmakeSelection = true
                     })
                     if (lsp.startupFailure(path) != null) {
-                        DropdownMenuItem({ Text("Retry language server") }, {
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_retry_language_server)) }, {
                             lspMenu = false
                             launchEditorAction { document.status = lsp.retryStartup(path) }
                         }, enabled = document.fullIntelligence)
                     }
                     analysisStatus?.let { analysis ->
-                        DropdownMenuItem({ Text(if (analysis.canRevoke) "Revoke project analysis"
-                            else if (documentAnalysisUnavailable) "Document analysis unavailable" else "Enable project analysis…") }, {
+                        DropdownMenuItem({ Text(if (analysis.canRevoke) stringResource(R.string.ui_revoke_project_analysis)
+                            else if (documentAnalysisUnavailable) stringResource(R.string.ui_document_analysis_unavailable) else stringResource(R.string.ui_enable_project_analysis)) }, {
                             lspMenu = false
                             launchEditorAction {
                                 document.status = if (analysis.canRevoke) lsp.revokeProjectAnalysis(path) else lsp.enableProjectAnalysis(path)
                             }
                         }, enabled = analysis.canRevoke || (document.fullIntelligence && !documentAnalysisUnavailable && csharpSelectionStatus?.available != false))
                         if (cmakeSelectionStatus != null && analysis.enabled) {
-                            DropdownMenuItem({ Text("Refresh CMake analysis") }, {
+                            DropdownMenuItem({ Text(stringResource(R.string.ui_refresh_cmake_analysis)) }, {
                                 lspMenu = false
                                 launchEditorAction { document.status = lsp.retryProjectAnalysis(path) }
                             }, enabled = document.fullIntelligence)
                         }
                         if (analysis.enabled && !documentAnalysisUnavailable && csharpSelectionStatus?.available != false && analysis.readiness == LspProjectAnalysisReadiness.FAILED) {
-                            DropdownMenuItem({ Text("Retry project analysis") }, {
+                            DropdownMenuItem({ Text(stringResource(R.string.ui_retry_project_analysis)) }, {
                                 lspMenu = false
                                 launchEditorAction { document.status = lsp.retryProjectAnalysis(path) }
                             }, enabled = document.fullIntelligence)
                         }
                     }
-                    DropdownMenuItem({ Text("Completion") }, { lspMenu = false; requestCompletion() }, enabled = document.canEdit && document.fullIntelligence)
+                    DropdownMenuItem({ Text(stringResource(R.string.ui_completion)) }, { lspMenu = false; requestCompletion() }, enabled = document.canEdit && document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
-                        DropdownMenuItem({ Text("Parameter Info") }, { lspMenu = false; requestSignatureHelp() }, enabled = document.fullIntelligence)
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_parameter_info)) }, { lspMenu = false; requestSignatureHelp() }, enabled = document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
-                        DropdownMenuItem({ Text("Quick Fix / Refactor") }, { lspMenu = false; requestCodeActionsAtCursor() }, enabled = document.canEdit && document.fullIntelligence)
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_quick_fix_refactor)) }, { lspMenu = false; requestCodeActionsAtCursor() }, enabled = document.canEdit && document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
-                        DropdownMenuItem({ Text("Rename Symbol") }, { lspMenu = false; renameName = ""; showRename = true }, enabled = document.canEdit && document.fullIntelligence)
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_rename_symbol)) }, { lspMenu = false; renameName = ""; showRename = true }, enabled = document.canEdit && document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
-                        DropdownMenuItem({ Text("Format Document") }, { lspMenu = false; formatDocument() }, enabled = document.canEdit && document.fullIntelligence)
-                    if (onToggleBreakpoint != null) DropdownMenuItem({ Text("Toggle Breakpoint") }, {
+                        DropdownMenuItem({ Text(stringResource(R.string.ui_format_document)) }, { lspMenu = false; formatDocument() }, enabled = document.canEdit && document.fullIntelligence)
+                    if (onToggleBreakpoint != null) DropdownMenuItem({ Text(stringResource(R.string.ui_toggle_breakpoint)) }, {
                         lspMenu = false
                         runUiCatching(onError = { document.status = it.message ?: "Cannot change breakpoint" }) {
                             onToggleBreakpoint((editorRef?.cursor?.leftLine ?: 0) + 1)
                         }
                     })
-                    DropdownMenuItem({ Text("Diagnose File") }, {
+                    DropdownMenuItem({ Text(stringResource(R.string.ui_diagnose_file)) }, {
                         lspMenu = false
                         if (!requireFullIntelligence("Diagnostics")) return@DropdownMenuItem
                         if (documentAnalysisUnavailable) {
@@ -1043,15 +1045,15 @@ internal fun EditorPane(
         if (showFind) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(findQuery, { findQuery = it }, Modifier.weight(1f), label = { Text("Find") }, placeholder = { Text("text") }, singleLine = true)
-                    if (findQuery.isNotEmpty() && !document.largeFileOptimized) Text("$findCount found", modifier = Modifier.align(androidx.compose.ui.Alignment.CenterVertically), style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(findQuery, { findQuery = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_find)) }, placeholder = { Text(stringResource(R.string.ui_text_2)) }, singleLine = true)
+                    if (findQuery.isNotEmpty() && !document.largeFileOptimized) Text(uiString(R.string.ui_x_found, findCount), modifier = Modifier.align(androidx.compose.ui.Alignment.CenterVertically), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(replaceQuery, { replaceQuery = it }, Modifier.weight(1f), label = { Text("Replace") }, singleLine = true)
-                    IconButton(onClick = { findNext() }) { Icon(Icons.Default.Search, "Find next") }
-                    IconButton(onClick = { replaceOne() }, enabled = document.canEdit) { Icon(Icons.Default.FindReplace, "Replace") }
-                    Button(onClick = { replaceAll() }, enabled = document.canEdit) { Text("All") }
-                    IconButton(onClick = { showFind = false }) { Icon(Icons.Default.Close, "Close") }
+                    OutlinedTextField(replaceQuery, { replaceQuery = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_replace)) }, singleLine = true)
+                    IconButton(onClick = { findNext() }) { Icon(Icons.Default.Search, stringResource(R.string.ui_find_next)) }
+                    IconButton(onClick = { replaceOne() }, enabled = document.canEdit) { Icon(Icons.Default.FindReplace, stringResource(R.string.ui_replace)) }
+                    Button(onClick = { replaceAll() }, enabled = document.canEdit) { Text(stringResource(R.string.ui_all)) }
+                    IconButton(onClick = { showFind = false }) { Icon(Icons.Default.Close, stringResource(R.string.ui_close)) }
                 }
             }
             HorizontalDivider()
@@ -1079,8 +1081,8 @@ internal fun EditorPane(
                 )
             }
             document.kind == EditorDocumentKind.LARGE -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Large file — read-only preview", style = MaterialTheme.typography.titleMedium)
-                Text("Files over 20 MiB open as read-only previews.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_large_file_read_only_preview), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.ui_files_over_20_mib_open_as_read_only_previews), style = MaterialTheme.typography.bodySmall)
                 Surface(Modifier.fillMaxSize(), tonalElevation = 1.dp) {
                     Text(document.content, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1091,7 +1093,7 @@ internal fun EditorPane(
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             ) {
                 Icon(Icons.Default.Description, null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Binary file", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.ui_binary_file), style = MaterialTheme.typography.titleMedium)
                 Text(document.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton(onClick = {
                     launchEditorAction {
@@ -1099,7 +1101,7 @@ internal fun EditorPane(
                         val res = if (abs != null) terminal?.execArgv(listOf("hexdump", "-C", abs), timeoutMs = 5_000) else null
                         document.status = res?.output?.lineSequence()?.take(20)?.joinToString("\n")?.take(800) ?: "Terminal/hexdump unavailable"
                     }
-                }) { Text("Hexdump") }
+                }) { Text(stringResource(R.string.ui_hexdump)) }
             }
             else -> EditorAndroidSurface(
                 modifier = Modifier.fillMaxSize(),

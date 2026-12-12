@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.DocumentsContract
@@ -41,13 +43,13 @@ internal fun StorageAccessSection(workspace: java.io.File?, projectName: String)
     fun openPermissionSettings() = controller.openPermissionSettings { permission.launch(it) }
     LaunchedEffect(controller) { refresh() }
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
-    Text("Device storage", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.ui_device_storage), style = MaterialTheme.typography.titleSmall)
     if (!state.supported) {
-        Text("Direct shared-storage paths require Android 11 or newer and a Droide build with device storage. Open folder, Import and Export use Android's file picker.",
+        Text(stringResource(R.string.ui_direct_shared_storage_paths_require_android),
             style = MaterialTheme.typography.bodyMedium)
     } else {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Access shared files", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.ui_access_shared_files), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Switch(state.enabled, enabled = !busy, onCheckedChange = { enabled ->
                 busy = true
                 scope.launch {
@@ -77,9 +79,9 @@ internal fun StorageAccessSection(workspace: java.io.File?, projectName: String)
         TextButton(enabled = !busy, onClick = {
             try { error = null; openPermissionSettings() }
             catch (failure: Exception) { error = failure.message ?: "Android storage settings are unavailable" }
-        }) { Text("Android file access") }
+        }) { Text(stringResource(R.string.ui_android_file_access)) }
         if (state.volumes.isNotEmpty()) {
-            Text("Shared-file edits change files on the device. Project review and Undo apply to project files.",
+            Text(stringResource(R.string.ui_shared_file_edits_change_files_on_the_device),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -104,7 +106,7 @@ private fun SharedProjectSection(workspace: java.io.File, name: String) {
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Show project in Android Files", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.ui_show_project_in_android_files), style = MaterialTheme.typography.bodyLarge)
             Text(name, style = MaterialTheme.typography.bodySmall)
         }
         Switch(published != null, modifier = Modifier.semantics { contentDescription = "Show project in Android Files" },
@@ -133,9 +135,9 @@ private fun SharedProjectSection(workspace: java.io.File, name: String) {
             } catch (failure: SecurityException) {
                 error = "Android could not open this project in Files. Use the system file picker or Export in Explorer."
             }
-        }) { Text("Open in Android Files") }
+        }) { Text(stringResource(R.string.ui_open_in_android_files)) }
     }
-    Text("Read and copy saved files through Android's file picker. Unsaved edits, internal state and sensitive files are excluded. Edit the project in Droide.",
+    Text(stringResource(R.string.ui_read_and_copy_saved_files_through_android_s),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }

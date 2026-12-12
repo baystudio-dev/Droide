@@ -383,10 +383,10 @@ private fun MarketplaceExtensionRow(
         MarketplaceBrandIcon(item, manager, 32.dp)
         Column(Modifier.weight(1f)) {
             Text(item.displayName, style = MaterialTheme.typography.titleMedium)
-            Text(if (installedLibrary) item.namespace else "${item.namespace} · Open VSX",
+            Text(if (installedLibrary) item.namespace else uiString(R.string.ui_x_open_vsx, item.namespace),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-            if (item.deprecated) Text("Deprecated", style = MaterialTheme.typography.labelMedium)
+            if (item.deprecated) Text(stringResource(R.string.ui_deprecated), style = MaterialTheme.typography.labelMedium)
             if (installedVersion != null) Text(stringResource(R.string.ext_installed_version, installedVersion), style = MaterialTheme.typography.labelMedium)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
@@ -407,7 +407,7 @@ private fun MarketplaceBrandIcon(
     if (path != null && File(path).isFile) {
         AsyncImage(
             model = File(path),
-            contentDescription = "${item.displayName} icon",
+            contentDescription = uiString(R.string.ui_x_icon, item.displayName),
             modifier = Modifier.size(size),
         )
     } else {
@@ -472,7 +472,7 @@ private fun MarketplaceExtensionDetail(
             Column(Modifier.weight(1f)) {
                 Text(current?.detail?.displayName ?: summary.displayName, style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    if (fromInstalled && owned != true) summary.namespace else "${current?.detail?.namespace ?: summary.namespace} · Open VSX",
+                    if (fromInstalled && owned != true) summary.namespace else uiString(R.string.ui_x_open_vsx, current?.detail?.namespace ?: summary.namespace),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -481,7 +481,7 @@ private fun MarketplaceExtensionDetail(
 
         if (loading) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Checking extension…", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.ui_checking_extension), style = MaterialTheme.typography.bodySmall)
         }
 
         installedVersion?.let { DetailLine(stringResource(R.string.ext_installed), it) }
@@ -506,7 +506,7 @@ private fun MarketplaceExtensionDetail(
             )
             DetailLine("Install mode", if (inspected.installable) "Declarative data only" else "Unavailable in Droide")
             Text(
-                "Install supported language definitions, grammars, snippets and themes from Open VSX. Extensions requiring the VS Code runtime are not supported here. Tools use separate installers.",
+                stringResource(R.string.ui_install_supported_language_definitions_gramm),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -517,11 +517,11 @@ private fun MarketplaceExtensionDetail(
                 DetailLine("Dependencies", inspected.extensionDependencies.sorted().joinToString(", "))
             }
             if (detail.deprecated) {
-                Text("Deprecated by the registry.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.ui_deprecated_by_the_registry), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             if (!detail.verifiedPublisher) {
                 Text(
-                    "Publisher not verified by Open VSX. Only supported declarative resources can be installed.",
+                    stringResource(R.string.ui_publisher_not_verified_by_open_vsx_only_supp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )
@@ -556,7 +556,7 @@ private fun MarketplaceExtensionDetail(
             }
             if (!inspected.installable) {
                 Text(
-                    if (inspected.executable) "Install disabled: this package needs VS Code executable activation, which this Droide marketplace cannot run." else "Install disabled: package is blocked or outside Droide's supported declarative subset. See compatibility reasons above.",
+                    if (inspected.executable) stringResource(R.string.ui_install_disabled_this_package_needs_vs_code) else stringResource(R.string.ui_install_disabled_package_is_blocked_or_outsi),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -575,9 +575,9 @@ private fun MarketplaceExtensionDetail(
                                     .onFailure { message = it.message ?: "Rollback failed" }
                             }
                         },
-                    ) { Text("Rollback") }
+                    ) { Text(stringResource(R.string.ui_rollback)) }
                 }
-                TextButton(enabled = !operation.running, onClick = { confirmUninstall = true }) { Text("Uninstall") }
+                TextButton(enabled = !operation.running, onClick = { confirmUninstall = true }) { Text(stringResource(R.string.ui_uninstall)) }
             }
         }
     }
@@ -585,9 +585,9 @@ private fun MarketplaceExtensionDetail(
     if (confirmInstall) {
         AlertDialog(
             onDismissRequest = { if (!operation.running) confirmInstall = false },
-            title = { Text("Install unverified publisher extension?") },
+            title = { Text(stringResource(R.string.ui_install_unverified_publisher_extension)) },
             text = {
-                Text("Publisher not verified. Executable code is blocked.")
+                Text(stringResource(R.string.ui_publisher_not_verified_executable_code_is_bl))
             },
             confirmButton = {
                 Button(
@@ -601,7 +601,7 @@ private fun MarketplaceExtensionDetail(
                                 .onFailure { message = it.message ?: "Marketplace install failed" }
                         }
                     },
-                ) { Text("Install data-only") }
+                ) { Text(stringResource(R.string.ui_install_data_only)) }
             },
             dismissButton = { TextButton(onClick = { confirmInstall = false }) { Text(stringResource(R.string.ext_cancel)) } },
         )
@@ -610,8 +610,8 @@ private fun MarketplaceExtensionDetail(
     if (confirmUninstall) {
         AlertDialog(
             onDismissRequest = { if (!operation.running) confirmUninstall = false },
-            title = { Text("Uninstall ${summary.displayName}?") },
-            text = { Text("Remove this extension? Rollback history is kept temporarily.") },
+            title = { Text(uiString(R.string.ui_uninstall_x, summary.displayName)) },
+            text = { Text(stringResource(R.string.ui_remove_this_extension_rollback_history_is_ke)) },
             confirmButton = {
                 Button(
                     enabled = !operation.running,
@@ -624,7 +624,7 @@ private fun MarketplaceExtensionDetail(
                                 .onFailure { message = it.message ?: "Uninstall failed" }
                         }
                     },
-                ) { Text("Uninstall") }
+                ) { Text(stringResource(R.string.ui_uninstall)) }
             },
             dismissButton = { TextButton(onClick = { confirmUninstall = false }) { Text(stringResource(R.string.ext_cancel)) } },
         )
@@ -766,7 +766,7 @@ private fun ExtensionDetail(
             for (relatedFamily in updatePolicy.relatedFamilies) {
                 val target = extensionDefaultChoice(snapshot.items.filter { it.family.id == relatedFamily })
                 if (target != null) TextButton(onClick = { onSelectItem(target) }, enabled = actionsEnabled) {
-                    Text("Open ${target.family.name}")
+                    Text(uiString(R.string.ui_open_x, target.family.name))
                 }
             }
             updatePolicy.documentationUrl?.let { url ->
@@ -785,7 +785,7 @@ private fun ExtensionDetail(
             }
             if (item.version.installKind == com.baystudio.droide.core.ExtensionInstallKind.ANDROID_MANAGED_TOOLCHAIN) {
                 Text(
-                    "Managed Android components share one JDK/SDK/Build Tools pack. Removing any component removes the entire pack and its managed records; individual versions cannot be removed here.",
+                    stringResource(R.string.ui_managed_android_components_share_one_jdk_sdk),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )
@@ -819,14 +819,14 @@ private fun ExtensionDetail(
                 when (LanguageRuntimePresentation.kind(languageId)) {
                     LanguageRuntimePresentation.Kind.DATA_OR_DOCUMENT -> {
                         DetailLine("Runtime / compiler", "No standalone runtime / compiler required")
-                        Text("Syntax highlighting is ready. Add a language server or formatter for more features.",
+                        Text(stringResource(R.string.ui_syntax_highlighting_is_ready_add_a_language),
                             style = MaterialTheme.typography.bodySmall)
                     }
                     LanguageRuntimePresentation.Kind.LINUX_SHELL -> {
                         val shell = LanguageRuntimePresentation.shellStatus(snapshot.localLinuxExecutables)
                         DetailLine("Linux shell", shell.detail)
                         Text(shell.guidance, style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = onRefresh, enabled = !installState.running) { Text("Verify shell status") }
+                        OutlinedButton(onClick = onRefresh, enabled = !installState.running) { Text(stringResource(R.string.ui_verify_shell_status)) }
                     }
                     LanguageRuntimePresentation.Kind.SEPARATE_TOOL -> {
                         val familyId = UbuntuAptCatalog.languageRuntime[languageId]
@@ -837,10 +837,10 @@ private fun ExtensionDetail(
                         val target = installed ?: choices.firstOrNull { it.state == ExtensionState.AVAILABLE && it.version.recommended }
                             ?: choices.firstOrNull { it.state == ExtensionState.AVAILABLE }
                         if (target != null) Button(onClick = { onSelectItem(target) }, enabled = !installState.running) {
-                            Text(if (installed != null) "Open runtime / compiler" else "Install runtime / compiler")
+                            Text(if (installed != null) stringResource(R.string.ui_open_runtime_compiler) else stringResource(R.string.ui_install_runtime_compiler))
                         } else {
-                            OutlinedButton(onClick = {}, enabled = false) { Text("Runtime installer unavailable") }
-                            Text("Editor support is ready. Install a compatible compiler or runtime in the Linux terminal, if available.",
+                            OutlinedButton(onClick = {}, enabled = false) { Text(stringResource(R.string.ui_runtime_installer_unavailable)) }
+                            Text(stringResource(R.string.ui_editor_support_is_ready_install_a_compatible),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -861,7 +861,7 @@ private fun ExtensionDetail(
                                 .onSuccess{elpHealthRequest=prepared to it}.onFailure{installMessage=it.message} }
                             .onFailure{installMessage=it.message}
                     }
-                }) {Text("Approve runtime health recheck")}
+                }) {Text(stringResource(R.string.ui_approve_runtime_health_recheck))}
             }
             installMessage?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.primary) }
             if (installState.familyId == item.family.id && installState.message.isNotBlank()) {
@@ -881,14 +881,14 @@ private fun ExtensionDetail(
             when (item.state) {
                 ExtensionState.MANUAL, ExtensionState.PROJECT_DEPENDENCY -> onOpenTerminal?.let { open ->
                     Button(onClick = open) {
-                        Text(if (item.state == ExtensionState.PROJECT_DEPENDENCY) "Open project terminal" else "Open Terminal")
+                        Text(if (item.state == ExtensionState.PROJECT_DEPENDENCY) stringResource(R.string.ui_open_project_terminal) else stringResource(R.string.ui_open_terminal))
                     }
                 }
                 ExtensionState.INSTALLED -> {
                     val record = manager.registry.find(item.family.id, item.version.version)
                     val workspaceSelected = manager.workspaceVersion(item.family.id) == item.version.version
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onRefresh, enabled = actionsEnabled) { Text("Verify status") }
+                        OutlinedButton(onClick = onRefresh, enabled = actionsEnabled) { Text(stringResource(R.string.ui_verify_status)) }
                         if (item.version.installKind in setOf(
                                 com.baystudio.droide.core.ExtensionInstallKind.ANDROID_LOCAL_COMPONENT,
                                 com.baystudio.droide.core.ExtensionInstallKind.MANAGED_PACKAGE,
@@ -904,7 +904,7 @@ private fun ExtensionDetail(
                                             .onFailure { installMessage = it.message ?: "Activation failed" }
                                     }
                                 },
-                            ) { Text("Set global default") }
+                            ) { Text(stringResource(R.string.ui_set_global_default)) }
                         }
                     }
                     if (item.version.installKind in setOf(
@@ -930,7 +930,7 @@ private fun ExtensionDetail(
                                         .onFailure { installMessage = it.message ?: "Workspace toolchain selection failed" }
                                 }
                             },
-                        ) { Text(if (workspaceSelected) "Use global default" else "Use in workspace") }
+                        ) { Text(if (workspaceSelected) stringResource(R.string.ui_use_global_default) else stringResource(R.string.ui_use_in_workspace)) }
                     }
                     if (item.version.installKind in setOf(
                             com.baystudio.droide.core.ExtensionInstallKind.ANDROID_LOCAL_COMPONENT,
@@ -957,20 +957,20 @@ private fun ExtensionDetail(
                                             .onFailure { installMessage = it.message ?: "Repair failed" }
                                     }
                                 },
-                            ) { Text("Repair") }
+                            ) { Text(stringResource(R.string.ui_repair)) }
                             TextButton(
                                 enabled = actionsEnabled,
                                 onClick = { confirmUninstall = true },
-                            ) { Text(if (item.version.installKind == com.baystudio.droide.core.ExtensionInstallKind.ANDROID_MANAGED_TOOLCHAIN) "Remove Android pack" else if (item.version.version == UbuntuAptCatalog.VERSION) "Remove integration" else "Uninstall") }
+                            ) { Text(if (item.version.installKind == com.baystudio.droide.core.ExtensionInstallKind.ANDROID_MANAGED_TOOLCHAIN) stringResource(R.string.ui_remove_android_pack) else if (item.version.version == UbuntuAptCatalog.VERSION) stringResource(R.string.ui_remove_integration) else stringResource(R.string.ui_uninstall)) }
                         }
                     }
                 }
                 ExtensionState.EXTERNAL -> {
-                    Text("This command is detected in its environment. Droide does not own this installation or remove it.",
+                    Text(stringResource(R.string.ui_this_command_is_detected_in_its_environment),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = onRefresh, enabled = actionsEnabled) { Text("Verify detection") }
+                    OutlinedButton(onClick = onRefresh, enabled = actionsEnabled) { Text(stringResource(R.string.ui_verify_detection)) }
                     versionChoices.firstOrNull { it.state == ExtensionState.AVAILABLE }?.let { managed ->
-                        Button(onClick = { onSelectItem(managed) }, enabled = actionsEnabled) { Text("Install managed version") }
+                        Button(onClick = { onSelectItem(managed) }, enabled = actionsEnabled) { Text(stringResource(R.string.ui_install_managed_version)) }
                     }
                 }
                 else -> Unit
@@ -1006,21 +1006,21 @@ private fun ExtensionDetail(
             confirmButton={TextButton(onClick={
                 manager.installWithElpHealthApproval(healthPlan,request)
                 elpHealthRequest=null
-            },enabled=actionsEnabled){Text("Run this health check")}},
-            dismissButton={TextButton(onClick={request.decline();elpHealthRequest=null;installMessage="ELP health attempt inactive; previous package unchanged."}){Text("Decline")}})
+            },enabled=actionsEnabled){Text(stringResource(R.string.ui_run_this_health_check))}},
+            dismissButton={TextButton(onClick={request.decline();elpHealthRequest=null;installMessage="ELP health attempt inactive; previous package unchanged."}){Text(stringResource(R.string.ui_decline))}})
     }
     if (confirmUninstall) {
         AlertDialog(
             onDismissRequest = { if (actionsEnabled) confirmUninstall = false },
-            title = { Text(if (item.version.installKind == com.baystudio.droide.core.ExtensionInstallKind.ANDROID_MANAGED_TOOLCHAIN) "Remove entire Android toolchain pack?" else if (item.version.version == UbuntuAptCatalog.VERSION) "Remove command integration?" else "Uninstall ${item.family.name}?") },
+            title = { Text(if (item.version.installKind == com.baystudio.droide.core.ExtensionInstallKind.ANDROID_MANAGED_TOOLCHAIN) stringResource(R.string.ui_remove_entire_android_toolchain_pack) else if (item.version.version == UbuntuAptCatalog.VERSION) stringResource(R.string.ui_remove_command_integration) else uiString(R.string.ui_uninstall_x, item.family.name)) },
             text = {
                 Text(
                     if (item.version.installKind == com.baystudio.droide.core.ExtensionInstallKind.ANDROID_MANAGED_TOOLCHAIN)
-                        "This removes the managed Android JDK, SDK and Build Tools together, including records for other Android components. Projects using this pack will need it installed again. Continue?"
+                        stringResource(R.string.ui_this_removes_the_managed_android_jdk_sdk_and)
                     else if (item.version.version == UbuntuAptCatalog.VERSION)
-                        "Command integration will be removed. Shared Ubuntu packages remain installed for the Linux terminal."
+                        stringResource(R.string.ui_command_integration_will_be_removed_shared_u)
                     else
-                        "Remove ${item.family.name} ${item.version.version}? Required dependencies block removal."
+                        uiString(R.string.ui_remove_x_x_required_dependencies_block_remov, item.family.name, item.version.version)
                 )
             },
             confirmButton = {
@@ -1041,13 +1041,13 @@ private fun ExtensionDetail(
                                 .onFailure { installMessage = it.message ?: "Uninstall failed" }
                         }
                     },
-                ) { Text(if (item.version.installKind == com.baystudio.droide.core.ExtensionInstallKind.ANDROID_MANAGED_TOOLCHAIN) "Remove entire pack" else if (item.version.version == UbuntuAptCatalog.VERSION) "Remove integration" else "Uninstall") }
+                ) { Text(if (item.version.installKind == com.baystudio.droide.core.ExtensionInstallKind.ANDROID_MANAGED_TOOLCHAIN) stringResource(R.string.ui_remove_entire_pack) else if (item.version.version == UbuntuAptCatalog.VERSION) stringResource(R.string.ui_remove_integration) else stringResource(R.string.ui_uninstall)) }
             },
             dismissButton = {
                 TextButton(
                     enabled = actionsEnabled,
                     onClick = { confirmUninstall = false },
-                ) { Text("No") }
+                ) { Text(stringResource(R.string.ui_no)) }
             },
         )
     }
@@ -1063,7 +1063,7 @@ private fun ExtensionDetail(
             title = { Text(stringResource(R.string.ext_review_title, currentPlan.familyName)) },
             text = {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Version ${currentPlan.resolvedVersion}", style = MaterialTheme.typography.bodyMedium)
+                    Text(uiString(R.string.ui_version_x, currentPlan.resolvedVersion), style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(R.string.ext_will_install), style = MaterialTheme.typography.labelMedium)
                     currentPlan.components.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                     manager.installer.externalDownloadNotice(currentPlan)?.let { notice ->
@@ -1074,9 +1074,9 @@ private fun ExtensionDetail(
                         Text(ap.toolchainEntry.provenance, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         HorizontalDivider()
                         if (ap.licenseAccepted) {
-                            Text("Android SDK license accepted for this revision.", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.ui_android_sdk_license_accepted_for_this_revisi), style = MaterialTheme.typography.bodySmall)
                         } else {
-                            Text("Android SDK License", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.ui_android_sdk_license_2), style = MaterialTheme.typography.labelLarge)
                             Text(ap.license.text, style = MaterialTheme.typography.bodySmall)
                             Text("SHA-256 ${ap.license.sha256}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                         }
@@ -1084,12 +1084,12 @@ private fun ExtensionDetail(
                     localAndroidPlan?.let { ap ->
                         Text("${ap.entry.kind.name.replace('_', ' ')} · SHA-256 ${ap.entry.sha256.take(16)}…", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                         Text(ap.entry.provenance, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Ubuntu target: ${com.baystudio.droide.core.LocalAndroidSdkComponentEnvironment.GUEST_SDK_ROOT}/${ap.entry.guestTarget}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(uiString(R.string.ui_ubuntu_target_x_x, com.baystudio.droide.core.LocalAndroidSdkComponentEnvironment.GUEST_SDK_ROOT, ap.entry.guestTarget), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         HorizontalDivider()
                         if (ap.licenseAccepted) {
-                            Text("Android SDK license accepted for this component install.", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.ui_android_sdk_license_accepted_for_this_compon), style = MaterialTheme.typography.bodySmall)
                         } else {
-                            Text("Android SDK License", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.ui_android_sdk_license_2), style = MaterialTheme.typography.labelLarge)
                             Text(ap.license.text, style = MaterialTheme.typography.bodySmall)
                             Text("SHA-256 ${ap.license.sha256}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                         }
@@ -1100,16 +1100,16 @@ private fun ExtensionDetail(
                     }
                     androidWorkstationPlan?.let { ap ->
                         HorizontalDivider()
-                        if (ap.licenseAccepted) Text("Android SDK license accepted for this workstation install.", style = MaterialTheme.typography.bodySmall)
+                        if (ap.licenseAccepted) Text(stringResource(R.string.ui_android_sdk_license_accepted_for_this_workst), style = MaterialTheme.typography.bodySmall)
                         else {
-                            Text("Android SDK License", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.ui_android_sdk_license_2), style = MaterialTheme.typography.labelLarge)
                             Text(ap.license.text, style = MaterialTheme.typography.bodySmall)
                             Text("SHA-256 ${ap.license.sha256}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                         }
                     }
                     recipePlan?.let { rp ->
-                        Text("Exact npm recipe: ${rp.recipe.packageName}@${rp.recipe.packageVersion}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                        Text("Source-reviewed install. Integrity and health checks run before activation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(uiString(R.string.ui_exact_npm_recipe_x_x, rp.recipe.packageName, rp.recipe.packageVersion), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                        Text(stringResource(R.string.ui_source_reviewed_install_integrity_and_health), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(rp.recipe.provenanceUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (installState.familyId == item.family.id) {

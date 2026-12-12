@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,33 +49,33 @@ internal fun RecoveredExitDraftsDialog(uiState: AgentWorkspaceUiState, onDismiss
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Saved unsent drafts") },
+        title = { Text(stringResource(R.string.ui_saved_unsent_drafts)) },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (frozen) "Exit is paused. Delete selected saved copies you no longer need, then retry Exit. Current drafts are unchanged."
-                            else "Restore all message text into an empty composer. Check the selected agent and reattach files before sending. Saved copies stay until deleted.",
+                        Text(if (frozen) stringResource(R.string.ui_exit_is_paused_delete_selected_saved_copies)
+                            else stringResource(R.string.ui_restore_all_message_text_into_an_empty_compo),
                             style = MaterialTheme.typography.bodySmall)
-                        if (!frozen && !canRestore && !busy && !loading) Text("Empty the composer and finish attachments before restoring.", style = MaterialTheme.typography.labelSmall)
+                        if (!frozen && !canRestore && !busy && !loading) Text(stringResource(R.string.ui_empty_the_composer_and_finish_attachments_be), style = MaterialTheme.typography.labelSmall)
                         error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
                         notice?.let { DismissibleNotice(it) }
                         if (loading || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (unconfirmedMedia.isNotEmpty()) {
-                            Text("These exit drafts are not confirmed saved: attachment copies could not be verified.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                            TextButton(enabled = !busy && !loading, onClick = { confirmReferencesOnly = unconfirmedMedia.toList() }) { Text("Review unavailable attachment copies") }
+                            Text(stringResource(R.string.ui_these_exit_drafts_are_not_confirmed_saved_at), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            TextButton(enabled = !busy && !loading, onClick = { confirmReferencesOnly = unconfirmedMedia.toList() }) { Text(stringResource(R.string.ui_review_unavailable_attachment_copies)) }
                         }
-                        if (!loading && drafts.isEmpty()) Text("No saved unsent drafts.")
+                        if (!loading && drafts.isEmpty()) Text(stringResource(R.string.ui_no_saved_unsent_drafts))
                     }
                 }
                 itemsIndexed(drafts, key = { _, draft -> draft.identity }) { index, draft ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Saved draft ${index + 1} · ${draft.backend}", style = MaterialTheme.typography.titleSmall)
-                        draft.session?.let { Text("Original session: $it", style = MaterialTheme.typography.labelSmall) }
+                        Text(uiString(R.string.ui_saved_draft_x_x, index + 1, draft.backend), style = MaterialTheme.typography.titleSmall)
+                        draft.session?.let { Text(uiString(R.string.ui_original_session_x, it), style = MaterialTheme.typography.labelSmall) }
                         val preview = exitDraftDisplayPreview(draft.text)
-                        Text(if (draft.text.isEmpty()) "No message text; attachment metadata only."
-                            else if (preview.length < draft.text.length) "Text preview: ${preview.length} of ${draft.text.length} UTF-16 units. Restore copies all text."
-                            else "Complete message text (${draft.text.length} UTF-16 units):", style = MaterialTheme.typography.labelSmall)
+                        Text(if (draft.text.isEmpty()) stringResource(R.string.ui_no_message_text_attachment_metadata_only)
+                            else if (preview.length < draft.text.length) uiString(R.string.ui_text_preview_x_of_x_utf_16_units_restore_cop, preview.length, draft.text.length)
+                            else uiString(R.string.ui_complete_message_text_x_utf_16_units, draft.text.length), style = MaterialTheme.typography.labelSmall)
                         if (preview.isNotEmpty()) Text(preview, style = MaterialTheme.typography.bodySmall)
                         draft.attachments.forEach { attachment ->
                             Text(exitDraftAttachmentDescription(attachment, System.currentTimeMillis()), style = MaterialTheme.typography.labelSmall)
@@ -82,33 +84,33 @@ internal fun RecoveredExitDraftsDialog(uiState: AgentWorkspaceUiState, onDismiss
                                 Text("Saved attachment preview${if (attachment.previewTruncated) " (already incomplete at capture)" else ""}: " + attachmentPreview +
                                     if (attachmentPreview.length < attachment.preview.length) " [Display excerpt; ${attachment.preview.length} UTF-16 units saved.]" else "",
                                     style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { copySavedText(attachment.preview) }) { Text("Copy full saved preview") }
+                                TextButton(onClick = { copySavedText(attachment.preview) }) { Text(stringResource(R.string.ui_copy_full_saved_preview)) }
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(enabled = canRestore && draft.text.isNotEmpty(), onClick = { if (uiState.restoreExitDraft(draft)) onDismiss() }) { Text("Restore text here") }
-                            TextButton(enabled = !busy && !loading, onClick = { pendingDelete = draft }) { Text("Delete saved copy") }
+                            TextButton(enabled = canRestore && draft.text.isNotEmpty(), onClick = { if (uiState.restoreExitDraft(draft)) onDismiss() }) { Text(stringResource(R.string.ui_restore_text_here)) }
+                            TextButton(enabled = !busy && !loading, onClick = { pendingDelete = draft }) { Text(stringResource(R.string.ui_delete_saved_copy)) }
                         }
                         HorizontalDivider()
                     }
                 }
             }
         },
-        confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Done") } },
+        confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.ui_done)) } },
     )
 
     confirmReferencesOnly?.let { selected ->
         AlertDialog(
             onDismissRequest = { confirmReferencesOnly = null },
-            title = { Text("Save attachment references only?") },
+            title = { Text(stringResource(R.string.ui_save_attachment_references_only)) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { Text("Attachment copies could not be saved. Retry Exit when storage is available, or save full message text, available previews and references only. Original files may be unavailable or expire; reattach them before sending.") }
+                    item { Text(stringResource(R.string.ui_attachment_copies_could_not_be_saved_retry_e)) }
                     error?.let { message -> item { DismissibleNotice(message, color = MaterialTheme.colorScheme.error) } }
                     itemsIndexed(selected) { index, draft ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Current draft ${index + 1} · ${draft.backend} · ${draft.text.length} UTF-16 units")
-                            Text("Message preview: " + exitDraftDisplayPreview(draft.text), style = MaterialTheme.typography.bodySmall)
+                            Text(uiString(R.string.ui_current_draft_x_x_x_utf_16_units, index + 1, draft.backend, draft.text.length))
+                            Text(stringResource(R.string.ui_message_preview) + exitDraftDisplayPreview(draft.text), style = MaterialTheme.typography.bodySmall)
                             draft.attachments.forEach { attachment ->
                                 Text(exitDraftAttachmentDescription(attachment, System.currentTimeMillis()), style = MaterialTheme.typography.labelSmall)
                             }
@@ -118,30 +120,30 @@ internal fun RecoveredExitDraftsDialog(uiState: AgentWorkspaceUiState, onDismiss
             },
             confirmButton = { TextButton(enabled = !busy && !loading, onClick = {
                 if (uiState.allowReferenceOnlyExitDrafts(selected)) confirmReferencesOnly = null
-            }) { Text("Allow reference-only recovery") } },
-            dismissButton = { TextButton(onClick = { confirmReferencesOnly = null }) { Text("Keep paused") } },
+            }) { Text(stringResource(R.string.ui_allow_reference_only_recovery)) } },
+            dismissButton = { TextButton(onClick = { confirmReferencesOnly = null }) { Text(stringResource(R.string.ui_keep_paused)) } },
         )
     }
 
     pendingDelete?.let { selected ->
         AlertDialog(
             onDismissRequest = { if (!busy) pendingDelete = null },
-            title = { Text("Delete this saved copy?") },
+            title = { Text(stringResource(R.string.ui_delete_this_saved_copy)) },
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${selected.backend} · ${selected.text.length} UTF-16 units · ${selected.attachments.size} attachment references/previews")
-                    selected.session?.let { Text("Original session: $it", style = MaterialTheme.typography.labelSmall) }
-                    Text("Message preview: " + exitDraftDisplayPreview(selected.text), style = MaterialTheme.typography.bodySmall)
-                    Text("Permanently deletes only this saved copy. Your current draft and original files are kept.")
+                    Text(uiString(R.string.ui_x_x_utf_16_units_x_attachment_references_pre, selected.backend, selected.text.length, selected.attachments.size))
+                    selected.session?.let { Text(uiString(R.string.ui_original_session_x, it), style = MaterialTheme.typography.labelSmall) }
+                    Text(stringResource(R.string.ui_message_preview) + exitDraftDisplayPreview(selected.text), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.ui_permanently_deletes_only_this_saved_copy_you))
                     error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
                 TextButton(enabled = !busy && !loading, onClick = {
                     scope.launch { if (uiState.deleteSavedExitDraft(selected)) pendingDelete = null }
-                }) { Text("Delete saved copy") }
+                }) { Text(stringResource(R.string.ui_delete_saved_copy)) }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { pendingDelete = null }) { Text("Keep saved copy") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { pendingDelete = null }) { Text(stringResource(R.string.ui_keep_saved_copy)) } },
         )
     }
 }

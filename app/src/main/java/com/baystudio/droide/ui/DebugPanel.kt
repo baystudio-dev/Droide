@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,16 +82,16 @@ fun DebugPanel(
     if (showAndroidAttach) {
         AlertDialog(
             onDismissRequest = { showAndroidAttach = false },
-            title = { Text("Attach Android process") },
+            title = { Text(stringResource(R.string.ui_attach_android_process)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Shows JDWP processes. Attach requires a compatible DAP adapter.",
+                        stringResource(R.string.ui_shows_jdwp_processes_attach_requires_a_compa),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     when {
                         loadingAndroidProcesses -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        androidProcesses.isEmpty() -> Text("No debuggable JDWP process found.", style = MaterialTheme.typography.bodyMedium)
+                        androidProcesses.isEmpty() -> Text(stringResource(R.string.ui_no_debuggable_jdwp_process_found), style = MaterialTheme.typography.bodyMedium)
                         else -> androidProcesses.take(32).forEach { process ->
                             ListItem(
                                 headlineContent = { Text(process.processName ?: "PID ${process.pid}", maxLines = 1) },
@@ -106,7 +108,7 @@ fun DebugPanel(
                                             showAndroidAttach = false
                                             onStartDebug(config, sourcePath)
                                         }
-                                    }) { Text("Attach") }
+                                    }) { Text(stringResource(R.string.ui_attach)) }
                                 },
                             )
                         }
@@ -125,24 +127,24 @@ fun DebugPanel(
                             loadingAndroidProcesses = false
                         }
                     },
-                ) { Text("Refresh") }
+                ) { Text(stringResource(R.string.ui_refresh)) }
             },
-            dismissButton = { TextButton(onClick = { showAndroidAttach = false }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { showAndroidAttach = false }) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 
     if (addBreakpoint) {
         AlertDialog(
             onDismissRequest = { addBreakpoint = false },
-            title = { Text("Add breakpoint") },
+            title = { Text(stringResource(R.string.ui_add_breakpoint)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (activeFile.isNotBlank()) FileIdentityLabel(activeFile, activeFile, iconSize = 16.dp)
-                    else Text("No active file", style = MaterialTheme.typography.bodySmall)
+                    else Text(stringResource(R.string.ui_no_active_file), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = breakpointLine,
                         onValueChange = { breakpointLine = it.filter(Char::isDigit).take(7) },
-                        label = { Text("Line") },
+                        label = { Text(stringResource(R.string.ui_line)) },
                         singleLine = true,
                     )
                 }
@@ -158,25 +160,25 @@ fun DebugPanel(
                             addBreakpoint = false
                         }
                     },
-                ) { Text("Add") }
+                ) { Text(stringResource(R.string.ui_add)) }
             },
-            dismissButton = { OutlinedButton(onClick = { addBreakpoint = false }) { Text("Cancel") } },
+            dismissButton = { OutlinedButton(onClick = { addBreakpoint = false }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
     if (addWatch) {
         AlertDialog(
             onDismissRequest = { addWatch = false },
-            title = { Text("Add watch expression") },
+            title = { Text(stringResource(R.string.ui_add_watch_expression)) },
             text = {
                 OutlinedTextField(
                     value = watchExpression,
                     onValueChange = { watchExpression = it },
                     isError = watchExpression.trim().length > 20_000,
                     supportingText = if (watchExpression.trim().length > 20_000) {
-                        { Text("Watch expression exceeds 20,000 characters") }
+                        { Text(stringResource(R.string.ui_watch_expression_exceeds_20_000_characters)) }
                     } else null,
-                    label = { Text("Expression") },
+                    label = { Text(stringResource(R.string.ui_expression)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -189,9 +191,9 @@ fun DebugPanel(
                         watchExpression = ""
                         addWatch = false
                     } },
-                ) { Text("Add") }
+                ) { Text(stringResource(R.string.ui_add)) }
             },
-            dismissButton = { OutlinedButton(onClick = { addWatch = false }) { Text("Cancel") } },
+            dismissButton = { OutlinedButton(onClick = { addWatch = false }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
@@ -207,7 +209,7 @@ fun DebugPanel(
                         ) {
                             Icon(Icons.Default.Settings, null)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (loadingConfigs) "Detecting debuggers…" else selectedConfig?.name ?: "No debugger available", maxLines = 1)
+                            Text(if (loadingConfigs) stringResource(R.string.ui_detecting_debuggers) else selectedConfig?.name ?: "No debugger available", maxLines = 1)
                         }
                         DropdownMenu(expanded = configMenu, onDismissRequest = { configMenu = false }) {
                             configs.forEach { cfg ->
@@ -218,14 +220,14 @@ fun DebugPanel(
                             }
                             if (configs.isEmpty()) {
                                 DropdownMenuItem(
-                                    text = { Text("Open Extensions") },
+                                    text = { Text(stringResource(R.string.ui_open_extensions)) },
                                     onClick = { configMenu = false; onOpenExtensions() },
                                     leadingIcon = { Icon(Icons.Default.Extension, null) },
                                 )
                             }
                         }
                     }
-                    IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, "Refresh debugger list") }
+                    IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_debugger_list)) }
                     OutlinedButton(onClick = {
                         showAndroidAttach = true
                         scope.launch {
@@ -239,7 +241,7 @@ fun DebugPanel(
                     }) {
                         Icon(Icons.Default.BugReport, null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Attach")
+                        Text(stringResource(R.string.ui_attach))
                     }
                 }
 
@@ -259,20 +261,20 @@ fun DebugPanel(
                             ) {
                                 Icon(Icons.Default.PlayArrow, null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Start")
+                                Text(stringResource(R.string.ui_start))
                             }
                         }
                         DebugState.STARTING -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                         DebugState.RUNNING -> {
-                            IconButton(onClick = { runAction { debugger.pause() } }) { Icon(Icons.Default.Pause, "Pause") }
-                            IconButton(onClick = { runAction { onStopDebug() } }) { Icon(Icons.Default.Stop, "Stop") }
+                            IconButton(onClick = { runAction { debugger.pause() } }) { Icon(Icons.Default.Pause, stringResource(R.string.ui_pause)) }
+                            IconButton(onClick = { runAction { onStopDebug() } }) { Icon(Icons.Default.Stop, stringResource(R.string.ui_stop)) }
                         }
                         DebugState.STOPPED -> {
-                            IconButton(onClick = { runAction { debugger.continueExecution() } }) { Icon(Icons.Default.PlayArrow, "Continue") }
-                            IconButton(onClick = { runAction { debugger.next() } }) { Icon(Icons.Default.SkipNext, "Step over") }
-                            IconButton(onClick = { runAction { debugger.stepIn() } }) { Icon(Icons.Default.SubdirectoryArrowRight, "Step into") }
-                            IconButton(onClick = { runAction { debugger.stepOut() } }) { Icon(Icons.Default.KeyboardReturn, "Step out") }
-                            IconButton(onClick = { runAction { onStopDebug() } }) { Icon(Icons.Default.Stop, "Stop") }
+                            IconButton(onClick = { runAction { debugger.continueExecution() } }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.ui_continue)) }
+                            IconButton(onClick = { runAction { debugger.next() } }) { Icon(Icons.Default.SkipNext, stringResource(R.string.ui_step_over)) }
+                            IconButton(onClick = { runAction { debugger.stepIn() } }) { Icon(Icons.Default.SubdirectoryArrowRight, stringResource(R.string.ui_step_into)) }
+                            IconButton(onClick = { runAction { debugger.stepOut() } }) { Icon(Icons.Default.KeyboardReturn, stringResource(R.string.ui_step_out)) }
+                            IconButton(onClick = { runAction { onStopDebug() } }) { Icon(Icons.Default.Stop, stringResource(R.string.ui_stop)) }
                         }
                     }
                     Spacer(Modifier.weight(1f))
@@ -287,9 +289,9 @@ fun DebugPanel(
                     val idle = state == DebugState.IDLE
                     val detail = if (idle) message else "$message Stop debugging before retrying."
                     DismissibleNotice(detail, color = MaterialTheme.colorScheme.error, ownerKey = debugger, actions = {
-                        if (!idle) TextButton(onClick = { runAction { onStopDebug() } }) { Text("Stop") }
+                        if (!idle) TextButton(onClick = { runAction { onStopDebug() } }) { Text(stringResource(R.string.ui_stop)) }
                         TextButton(enabled = idle && !persistence.retrying, onClick = { runAction { debugger.retryRestoreState() } }) {
-                            Text("Retry")
+                            Text(stringResource(R.string.ui_retry))
                         }
                     })
                 }
@@ -304,7 +306,7 @@ fun DebugPanel(
                         OutlinedButton(enabled = persistence.writable && activeFile.isNotBlank(), onClick = { addBreakpoint = true }) {
                             Icon(Icons.Default.AddCircle, null)
                             Spacer(Modifier.width(4.dp))
-                            Text("Add")
+                            Text(stringResource(R.string.ui_add))
                         }
                     }
                     val allBreakpoints = breakpoints.values.flatten().sortedWith(compareBy<DebugBreakpoint> { it.path }.thenBy { it.line })
@@ -315,7 +317,7 @@ fun DebugPanel(
                             ListItem(
                                 headlineContent = { FileIdentityLabel(bp.path, "${bp.path}:${bp.line}", iconSize = 15.dp, monospaced = true) },
                                 supportingContent = {
-                                    Text(if (bp.verified) "Verified" else bp.message ?: "Pending verification")
+                                    Text(if (bp.verified) stringResource(R.string.ui_verified) else bp.message ?: "Pending verification")
                                 },
                                 leadingContent = {
                                     Icon(
@@ -325,7 +327,7 @@ fun DebugPanel(
                                     )
                                 },
                                 trailingContent = {
-                                    IconButton(enabled = persistence.writable, onClick = { runMutation { debugger.clearBreakpoint(bp.path, bp.line) } }) { Icon(Icons.Default.Close, "Remove breakpoint") }
+                                    IconButton(enabled = persistence.writable, onClick = { runMutation { debugger.clearBreakpoint(bp.path, bp.line) } }) { Icon(Icons.Default.Close, stringResource(R.string.ui_remove_breakpoint)) }
                                 },
                                 modifier = Modifier.clickable { onOpenLocation(bp.path, bp.line, 1) },
                             )
@@ -339,7 +341,7 @@ fun DebugPanel(
                     if (threads.isEmpty()) DebugEmpty("No threads") else threads.forEach { thread ->
                         ListItem(
                             headlineContent = { Text(thread.name) },
-                            supportingContent = { Text("Thread ${thread.id}") },
+                            supportingContent = { Text(uiString(R.string.ui_thread_x, thread.id)) },
                             leadingContent = { if (thread.id == selectedThread) Icon(Icons.Default.ChevronRight, null) },
                             modifier = Modifier.clickable { runAction { debugger.selectThread(thread.id) } },
                         )
@@ -373,13 +375,13 @@ fun DebugPanel(
                         OutlinedButton(enabled = persistence.writable, onClick = { addWatch = true }) {
                             Icon(Icons.Default.Add, null)
                             Spacer(Modifier.width(4.dp))
-                            Text("Add expression")
+                            Text(stringResource(R.string.ui_add_expression))
                         }
                         if (watches.isNotEmpty()) {
-                            TextButton(enabled = persistence.writable, onClick = { runMutation { debugger.clearWatches() } }) { Text("Clear") }
+                            TextButton(enabled = persistence.writable, onClick = { runMutation { debugger.clearWatches() } }) { Text(stringResource(R.string.ui_clear)) }
                         }
                         if (state == DebugState.STOPPED && watches.isNotEmpty()) {
-                            IconButton(onClick = { runAction { debugger.refreshWatches() } }) { Icon(Icons.Default.Refresh, "Refresh watches") }
+                            IconButton(onClick = { runAction { debugger.refreshWatches() } }) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_watches)) }
                         }
                     }
                     if (watches.isEmpty()) {
@@ -404,7 +406,7 @@ fun DebugPanel(
                                 trailingContent = {
                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         watch.type?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-                                        IconButton(enabled = persistence.writable, onClick = { runMutation { debugger.removeWatch(watch.expression) } }) { Icon(Icons.Default.Close, "Remove watch") }
+                                        IconButton(enabled = persistence.writable, onClick = { runMutation { debugger.removeWatch(watch.expression) } }) { Icon(Icons.Default.Close, stringResource(R.string.ui_remove_watch)) }
                                     }
                                 },
                                 modifier = if (watch.variablesReference > 0 && state == DebugState.STOPPED) Modifier.clickable {
@@ -445,17 +447,17 @@ fun DebugPanel(
                             onValueChange = { repl = it },
                             isError = repl.length > 20_000,
                             supportingText = if (repl.length > 20_000) {
-                                { Text("Expression exceeds 20,000 characters") }
+                                { Text(stringResource(R.string.ui_expression_exceeds_20_000_characters)) }
                             } else null,
                             modifier = Modifier.weight(1f),
-                            label = { Text("Evaluate") },
+                            label = { Text(stringResource(R.string.ui_evaluate)) },
                             singleLine = true,
                             enabled = state == DebugState.STOPPED,
                         )
                         FilledTonalButton(
                             enabled = state == DebugState.STOPPED && repl.isNotBlank(),
                             onClick = { runAction { replResult = debugger.evaluate(repl) } },
-                        ) { Text("Run") }
+                        ) { Text(stringResource(R.string.ui_run)) }
                     }
                     if (replResult.isNotBlank()) Text(
                         replResult,
@@ -464,7 +466,7 @@ fun DebugPanel(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     )
                     if (output.isNotBlank()) {
-                        Text("Adapter / program output", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.ui_adapter_program_output), style = MaterialTheme.typography.labelMedium)
                         Surface(Modifier.fillMaxWidth().heightIn(max = 220.dp), tonalElevation = 1.dp) {
                             Text(output.takeLast(20_000), Modifier.padding(8.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                         }

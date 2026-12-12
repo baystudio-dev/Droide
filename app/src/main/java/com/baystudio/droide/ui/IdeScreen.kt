@@ -1,4 +1,6 @@
 package com.baystudio.droide.ui
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.clickable
@@ -254,10 +256,10 @@ internal fun IdeScreen(
     var showRetainedWork by remember(files) { mutableStateOf(false) }
     RetainedWorkHost(files, snackbarHostState, uiStarted, showRetainedWork) { showRetainedWork = it }
     fun showActionFailure(prefix: String, error: Throwable) {
-        scope.launchUiCatching { snackbarHostState.showSnackbar("$prefix: ${error.message ?: error::class.java.simpleName}") }
+        scope.launchUiCatching { snackbarHostState.showSnackbar("$prefix: ${error.userMessage()}") }
     }
     fun launchUserAction(block: suspend () -> Unit) = scope.launchUiCatching(
-        onError = { snackbarHostState.showSnackbar("Action failed: ${it.message ?: it::class.java.simpleName}") },
+        onError = { snackbarHostState.showSnackbar("Action failed: ${it.userMessage()}") },
         block = block,
     )
     val explorerLease = remember(explorerRefresh) { explorerRefresh.newUiLease() }
@@ -532,7 +534,7 @@ internal fun IdeScreen(
             androidOutputTitle = title
             androidOutputText = error.stackTraceToString().takeLast(300_000)
             showAndroidOutput = true
-            snackbarHostState.showSnackbar("$title failed: ${error.message ?: error::class.java.simpleName}")
+            snackbarHostState.showSnackbar("$title failed: ${error.userMessage()}")
             return null
         }
         androidBuildDiagnostics = result.diagnostics
@@ -700,6 +702,8 @@ internal fun IdeScreen(
         }
         onDispose { recoveryBridge.uninstall(owner) }
     }
+    val recoveryReadFailedMessage = stringResource(R.string.ui_editor_recovery_read_failed)
+    val recoveryRetryLabel = stringResource(R.string.ui_retry)
     LaunchedEffect(recoveryStore, workspaceKey, recoveryAttempt) {
         if (editorState.recoveryInitialized) {
             recoveryAvailability = EditorRecoveryAvailability.READY
@@ -735,8 +739,8 @@ internal fun IdeScreen(
         }
         else if (outcome.isFailure && editorState.isRecoveryCurrent(admission)) {
             recoveryAvailability = EditorRecoveryAvailability.READ_FAILED
-            if (snackbarHostState.showSnackbar("Editor recovery could not be read. Saved drafts were kept.",
-                    actionLabel = "Retry", withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+            if (snackbarHostState.showSnackbar(recoveryReadFailedMessage,
+                    actionLabel = recoveryRetryLabel, withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
                 recoveryAttempt++
             }
         }
@@ -1087,7 +1091,7 @@ internal fun IdeScreen(
                     runnerMsg?.takeIf { runnerPath == activeFile }?.let {
                         Row(Modifier.fillMaxWidth().background(DroideColors.Surface2).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(it.take(2_000), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 2)
-                            IconButton(onClick = { runnerMsg = null }, Modifier.size(32.dp)) { Icon(Icons.Default.Close, "Close run output") }
+                            IconButton(onClick = { runnerMsg = null }, Modifier.size(32.dp)) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_run_output)) }
                         }
                     }
                     if (activeFile.isNotBlank()) {
@@ -1156,7 +1160,7 @@ internal fun IdeScreen(
                         Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                             Icon(Icons.Default.Code, null, Modifier.size(34.dp), tint = DroideColors.Muted)
                             Spacer(Modifier.height(8.dp))
-                            Text("Open a file to start editing", color = DroideColors.Muted)
+                            Text(stringResource(R.string.ui_open_a_file_to_start_editing), color = DroideColors.Muted)
                         }
                     }
                 }
@@ -1174,8 +1178,8 @@ internal fun IdeScreen(
                     if (linuxSetupJob != null || ubuntuPreparation.preparing) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text(if (substrateState.ubuntuAvailable) "Opening Ubuntu…" else "Preparing Ubuntu for first use…", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-                            OutlinedButton(onClick = { linuxSetupJob?.cancel(); terminalManager.cancelUbuntuPreparation() }) { Text("Cancel setup") }
+                            Text(if (substrateState.ubuntuAvailable) stringResource(R.string.ui_opening_ubuntu) else stringResource(R.string.ui_preparing_ubuntu_for_first_use), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                            OutlinedButton(onClick = { linuxSetupJob?.cancel(); terminalManager.cancelUbuntuPreparation() }) { Text(stringResource(R.string.ui_cancel_setup)) }
                         }
                     }
                     ubuntuPreparation.error?.let { message ->
@@ -1183,8 +1187,8 @@ internal fun IdeScreen(
                             androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                                 Text(message.take(2_000), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                             }
-                            OutlinedButton(onClick = { openLinuxTerminal() }, enabled = !ubuntuPreparation.preparing && linuxSetupJob == null && terminalManager.canCreateTab) { Text("Retry") }
-                            IconButton(onClick = { terminalManager.dismissUbuntuPreparationError() }) { Icon(Icons.Default.Close, "Dismiss Ubuntu setup error") }
+                            OutlinedButton(onClick = { openLinuxTerminal() }, enabled = !ubuntuPreparation.preparing && linuxSetupJob == null && terminalManager.canCreateTab) { Text(stringResource(R.string.ui_retry)) }
+                            IconButton(onClick = { terminalManager.dismissUbuntuPreparationError() }) { Icon(Icons.Default.Close, stringResource(R.string.ui_dismiss_ubuntu_setup_error)) }
                         }
                     }
                     terminalSnapshot.activeTab?.let { selected ->
@@ -1204,7 +1208,7 @@ internal fun IdeScreen(
                             onAccessoryKeysExpandedChange = { terminalAccessoryKeysExpanded = it },
                         )
                     }
-                        ?: Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Text("No terminal session", color = DroideColors.Muted) }
+                        ?: Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Text(stringResource(R.string.ui_no_terminal_session), color = DroideColors.Muted) }
                 }
             }
             @Composable
@@ -1330,7 +1334,7 @@ internal fun IdeScreen(
                         }
                         DroideBottomTool.Build -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(if (androidOperation.running) androidOperation.message else androidOutputTitle, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("${androidBuildDiagnostics.size} problem(s)", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted); lastAndroidApk?.let { apk -> FileIdentityLabel(apk.absolutePath, apk.name, iconSize = 14.dp, color = DroideColors.Muted) } }
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(uiString(R.string.ui_x_problem_s, androidBuildDiagnostics.size), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted); lastAndroidApk?.let { apk -> FileIdentityLabel(apk.absolutePath, apk.name, iconSize = 14.dp, color = DroideColors.Muted) } }
                             if (androidOperation.running) LinearProgressIndicator(Modifier.fillMaxWidth())
                             if (androidOutputText.isNotBlank()) Text(androidOutputText.takeLast(60_000), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
                         }
@@ -1533,7 +1537,7 @@ internal fun IdeScreen(
                                                     Row(Modifier.fillMaxWidth().heightIn(min = 35.dp).horizontalScroll(rememberScrollState()), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                                         DroideBottomTool.entries.forEach { tool -> TextButton(onClick = { approvalAttention = WorkspaceApprovalSurface.OTHER; bottomToolName = tool.name; bottomPanelVisible = true }) { Text(tool.label, style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) } }
                                                         Spacer(Modifier.weight(1f))
-                                                        IconButton(onClick = { approvalAttention = WorkspaceApprovalSurface.OTHER; bottomPanelVisible = true }, Modifier.size(34.dp)) { Icon(Icons.Default.KeyboardArrowUp, "Open bottom panel") }
+                                                        IconButton(onClick = { approvalAttention = WorkspaceApprovalSurface.OTHER; bottomPanelVisible = true }, Modifier.size(34.dp)) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.ui_open_bottom_panel)) }
                                                     }
                                                 }
                                             }
@@ -1638,12 +1642,12 @@ internal fun IdeScreen(
         if (showGoToLine) {
             AlertDialog(
                 onDismissRequest = { showGoToLine = false },
-                title = { Text("Go to Line") },
+                title = { Text(stringResource(R.string.ui_go_to_line)) },
                 text = {
                     OutlinedTextField(
                         value = goToLineInput,
                         onValueChange = { goToLineInput = it.filter(Char::isDigit).take(9) },
-                        label = { Text("Line number") },
+                        label = { Text(stringResource(R.string.ui_line_number)) },
                         singleLine = true,
                     )
                 },
@@ -1655,9 +1659,9 @@ internal fun IdeScreen(
                             openLocation(activeFile, line, 1)
                         },
                         enabled = goToLineInput.toIntOrNull()?.let { it > 0 } == true,
-                    ) { Text("Go") }
+                    ) { Text(stringResource(R.string.ui_go)) }
                 },
-                dismissButton = { TextButton(onClick = { showGoToLine = false }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { showGoToLine = false }) { Text(stringResource(R.string.ui_cancel)) } },
             )
         }
         if (showProblems) DroideModalBottomSheet(onDismissRequest = { showProblems = false }) { dismiss ->
@@ -1777,7 +1781,7 @@ internal fun IdeScreen(
         }, onDismiss = { showPalette = false })
         if (showConnect) {
             ProviderConnectionSheet(connectionBackend = providerConnections, initialProviderId = currentProvider, onConnected = { id, validatedModel ->
-                scope.launchUiCatching(onError = { snackbarHostState.showSnackbar("Provider connected but preferences could not be saved: ${it.message ?: it::class.java.simpleName}") }) {
+                scope.launchUiCatching(onError = { snackbarHostState.showSnackbar("Provider connected but preferences could not be saved: ${it.userMessage()}") }) {
                     ExportWriterAdmission.withSuspendingWriter(files.root, "Provider preference and legacy workspace cleanup") {
                         localLlamaModels.selectRemote(id, validatedModel)
                         ProviderAuthManager.cleanupLegacyWorkspaceSecrets(files.root)
@@ -1789,10 +1793,10 @@ internal fun IdeScreen(
         }
         if (showModels) DroideModalBottomSheet(onDismissRequest = { showModels = false }) { dismiss ->
             if (!providerRead.state.ready) {
-                Text("Provider preferences are not available yet.", Modifier.padding(16.dp))
+                Text(stringResource(R.string.ui_provider_preferences_are_not_available_yet), Modifier.padding(16.dp))
                 PreferenceReadFailureRow("Provider preferences", providerRead.state.failed, providerRead::retry)
             } else ModelPickerSheet(providerId = currentProvider, connectionBackend = providerConnections,
-                onPick = { m -> scope.launchUiCatching(onError = { snackbarHostState.showSnackbar("Could not select model: ${it.message ?: it::class.java.simpleName}") }) { localLlamaModels.selectRemote(currentProvider, m) } },
+                onPick = { m -> scope.launchUiCatching(onError = { snackbarHostState.showSnackbar("Could not select model: ${it.userMessage()}") }) { localLlamaModels.selectRemote(currentProvider, m) } },
                 onConnectProvider = { showModels = false; showConnect = true }, onDismiss = dismiss)
         }
         if (showSessions) DroideModalBottomSheet(onDismissRequest = { showSessions = false }) { dismiss ->
@@ -1887,8 +1891,8 @@ internal fun IdeScreen(
             val doc = editorState.peek(path)
             AlertDialog(
                 onDismissRequest = { pendingCloseFile = null },
-                title = { Text("Unsaved changes") },
-                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { FileIdentityLabel(path, path.substringAfterLast('/'), iconSize = 18.dp); Text("This file has unsaved changes.") } },
+                title = { Text(stringResource(R.string.ui_unsaved_changes)) },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { FileIdentityLabel(path, path.substringAfterLast('/'), iconSize = 18.dp); Text(stringResource(R.string.ui_this_file_has_unsaved_changes)) } },
                 confirmButton = {
                     Button(onClick = {
                         launchUserAction {
@@ -1907,7 +1911,7 @@ internal fun IdeScreen(
                                 snackbarHostState.showSnackbar("Save needs attention: ${failure.message}")
                             }
                         }
-                    }) { Text("Save & close") }
+                    }) { Text(stringResource(R.string.ui_save_close)) }
                 },
                 dismissButton = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1915,8 +1919,8 @@ internal fun IdeScreen(
                             doc?.discardUnsaved()
                             pendingCloseFile = null
                             closeFileNow(path)
-                        }) { Text("Discard") }
-                        OutlinedButton(onClick = { pendingCloseFile = null }) { Text("Cancel") }
+                        }) { Text(stringResource(R.string.ui_discard)) }
+                        OutlinedButton(onClick = { pendingCloseFile = null }) { Text(stringResource(R.string.ui_cancel)) }
                     }
                 },
             )
@@ -1926,8 +1930,8 @@ internal fun IdeScreen(
             val targetName = projects.firstOrNull { it.id == targetId }?.name ?: "project"
             AlertDialog(
                 onDismissRequest = { pendingProjectSwitch = null },
-                title = { Text("Unsaved changes") },
-                text = { Text("${dirty.size} file(s) have unsaved changes. Save them before switching to $targetName?") },
+                title = { Text(stringResource(R.string.ui_unsaved_changes)) },
+                text = { Text(uiString(R.string.ui_x_file_s_have_unsaved_changes_save_them_befo, dirty.size, targetName)) },
                 confirmButton = {
                     Button(onClick = {
                         launchUserAction {
@@ -1937,7 +1941,7 @@ internal fun IdeScreen(
                                 onProjectSwitch(targetId)
                             } else snackbarHostState.showSnackbar("Save needs attention for ${failure.first}: ${failure.second.message}")
                         }
-                    }) { Text("Save & switch") }
+                    }) { Text(stringResource(R.string.ui_save_switch)) }
                 },
                 dismissButton = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1948,8 +1952,8 @@ internal fun IdeScreen(
                                 pendingProjectSwitch = null
                                 onProjectSwitch(targetId)
                             }
-                        }) { Text("Discard & switch") }
-                        OutlinedButton(onClick = { pendingProjectSwitch = null }) { Text("Cancel") }
+                        }) { Text(stringResource(R.string.ui_discard_switch)) }
+                        OutlinedButton(onClick = { pendingProjectSwitch = null }) { Text(stringResource(R.string.ui_cancel)) }
                     }
                 },
             )
@@ -1958,8 +1962,8 @@ internal fun IdeScreen(
             val dirty = editorState.dirtyDocuments()
             AlertDialog(
                 onDismissRequest = { pendingSafPick = false },
-                title = { Text("Unsaved changes") },
-                text = { Text("${dirty.size} file(s) have unsaved changes. Save them before opening another folder?") },
+                title = { Text(stringResource(R.string.ui_unsaved_changes)) },
+                text = { Text(uiString(R.string.ui_x_file_s_have_unsaved_changes_save_them_befo_2, dirty.size)) },
                 confirmButton = {
                     Button(onClick = {
                         launchUserAction {
@@ -1969,7 +1973,7 @@ internal fun IdeScreen(
                                 onPickSaf()
                             } else snackbarHostState.showSnackbar("Save needs attention for ${failure.first}: ${failure.second.message}")
                         }
-                    }) { Text("Save & open") }
+                    }) { Text(stringResource(R.string.ui_save_open)) }
                 },
                 dismissButton = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1980,8 +1984,8 @@ internal fun IdeScreen(
                                 pendingSafPick = false
                                 onPickSaf()
                             }
-                        }) { Text("Discard & open") }
-                        OutlinedButton(onClick = { pendingSafPick = false }) { Text("Cancel") }
+                        }) { Text(stringResource(R.string.ui_discard_open)) }
+                        OutlinedButton(onClick = { pendingSafPick = false }) { Text(stringResource(R.string.ui_cancel)) }
                     }
                 },
             )

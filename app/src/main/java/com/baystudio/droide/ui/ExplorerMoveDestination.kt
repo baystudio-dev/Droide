@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,14 +61,14 @@ internal fun ExplorerMoveDestination(
         }
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { navigate("") }, enabled = enabled) { Text("Project root") }
+                TextButton(onClick = { navigate("") }, enabled = enabled) { Text(stringResource(R.string.ui_project_root)) }
                 IconButton(onClick = { navigate(path.trimEnd('/').substringBeforeLast('/', "")) },
-                    enabled = enabled && path.isNotBlank()) { Icon(Icons.Default.ArrowUpward, "Parent folder") }
+                    enabled = enabled && path.isNotBlank()) { Icon(Icons.Default.ArrowUpward, stringResource(R.string.ui_parent_folder)) }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { message ->
                 Text(message, style = MaterialTheme.typography.labelSmall, color = DroideColors.Error)
-                TextButton(onClick = { request++ }, enabled = enabled && !busy) { Text("Retry folders") }
+                TextButton(onClick = { request++ }, enabled = enabled && !busy) { Text(stringResource(R.string.ui_retry_folders)) }
             }
             val height = (LocalConfiguration.current.screenHeightDp * .23f).coerceIn(72f, 180f).dp
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = height)) {
@@ -77,14 +79,14 @@ internal fun ExplorerMoveDestination(
                         Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = DroideColors.Warning)
                         Text(folder.path.substringAfterLast('/'), Modifier.weight(1f).padding(horizontal = 8.dp),
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.Default.ChevronRight, "Open destination folder", Modifier.size(20.dp))
+                        Icon(Icons.Default.ChevronRight, stringResource(R.string.ui_open_destination_folder), Modifier.size(20.dp))
                     }
                 }
                 if (cursor != null) item {
-                    TextButton(onClick = { request++ }, enabled = enabled && !busy) { Text("More folders") }
+                    TextButton(onClick = { request++ }, enabled = enabled && !busy) { Text(stringResource(R.string.ui_more_folders)) }
                 }
                 if (!busy && error == null && entries.isEmpty()) item {
-                    Text("No subfolders", Modifier.padding(8.dp), style = MaterialTheme.typography.labelSmall,
+                    Text(stringResource(R.string.ui_no_subfolders), Modifier.padding(8.dp), style = MaterialTheme.typography.labelSmall,
                         color = DroideColors.Muted)
                 }
             }

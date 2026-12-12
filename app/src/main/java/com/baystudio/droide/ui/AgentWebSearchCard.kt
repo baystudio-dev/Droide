@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -127,11 +129,11 @@ internal fun AgentWebSearchCard(part: AgentStreamPart, sources: List<String>, sh
                     }
                     if (sites.size > INITIAL_SITES) {
                         TextButton(onClick = { beforeResize(); motion.begin(); showAll = !showAll }) {
-                            Text(if (showAll) "Show fewer sites" else "Show all ${sites.size} sites")
+                            Text(if (showAll) stringResource(R.string.ui_show_fewer_sites) else uiString(R.string.ui_show_all_x_sites, sites.size))
                         }
                     }
                 } else if (!live && state == ToolUiState.SUCCEEDED) {
-                    Text("No source links reported", style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
+                    Text(stringResource(R.string.ui_no_source_links_reported), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
                 }
                 if (state !in setOf(ToolUiState.SUCCEEDED, ToolUiState.RUNNING, ToolUiState.PREPARING)) {
                     val detail = remember(part.output, part.detail) { AgentWebSources.resultDetail(part) }

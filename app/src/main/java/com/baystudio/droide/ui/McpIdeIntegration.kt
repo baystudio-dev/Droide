@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,8 +30,8 @@ internal fun AndroidDevelopmentSheet(
 ) {
     Column(Modifier.fillMaxWidth()) {
         DroidePanelHeader(
-            title = "Android & Device",
-            subtitle = "Wireless debugging · toolchain · device certification",
+            title = stringResource(R.string.ui_header_android_device),
+            subtitle = stringResource(R.string.ui_header_android_device_subtitle),
             onClose = onDismiss,
         )
         Column(

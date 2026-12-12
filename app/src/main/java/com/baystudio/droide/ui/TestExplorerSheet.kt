@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,7 +37,7 @@ fun TestExplorerSheet(manager: TaskManager, onDismiss: () -> Unit, beforeRun: su
             throw cancelled
         } catch (failure: Exception) {
             tests = emptyList()
-            error = "Could not load test tasks: ${failure.message ?: failure::class.java.simpleName}"
+            error = "Could not load test tasks: ${failure.userMessage()}"
         } finally { loading = false }
     }
     fun runOne(test: IdeTask) {
@@ -50,23 +52,23 @@ fun TestExplorerSheet(manager: TaskManager, onDismiss: () -> Unit, beforeRun: su
 
     LaunchedEffect(manager) { refresh() }
     Column(Modifier.fillMaxWidth().fillMaxHeight(.88f)) {
-        DroidePanelHeader(title = "Test Tasks", onClose = onDismiss, actions = {
+        DroidePanelHeader(title = stringResource(R.string.ui_header_test_tasks), onClose = onDismiss, actions = {
             if (running != null) TextButton(onClick = {
                 controller.stop()
-            }, enabled = !stopping) { Text(if (stopping) "Stopping…" else "Stop") }
-            else TextButton(onClick = ::runAll, enabled = tests.isNotEmpty() && !loading) { Text("Run all") }
+            }, enabled = !stopping) { Text(if (stopping) stringResource(R.string.ui_stopping) else stringResource(R.string.ui_stop)) }
+            else TextButton(onClick = ::runAll, enabled = tests.isNotEmpty() && !loading) { Text(stringResource(R.string.ui_run_all)) }
         })
         HorizontalDivider()
         if (running != null) Text(operation.message + " · continues when this panel closes", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
         Text(
-            "Runs project test tasks and shows their exit status, not individual test results.",
+            stringResource(R.string.ui_runs_project_test_tasks_and_shows_their_exit),
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodySmall,
             color = DroideColors.Muted,
         )
         if (loading) Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() }
         else LazyColumn(Modifier.weight(1f)) {
-            if (tests.isEmpty() && error?.startsWith("Could not load test tasks:") != true) item { Text("No test tasks found. Supports Gradle, npm, Cargo, Go, Pytest and project tasks.", Modifier.padding(16.dp), color = DroideColors.Muted) }
+            if (tests.isEmpty() && error?.startsWith("Could not load test tasks:") != true) item { Text(stringResource(R.string.ui_no_test_tasks_found_supports_gradle_npm_carg), Modifier.padding(16.dp), color = DroideColors.Muted) }
             items(tests, key = { it.label }) { test ->
                 val result = results[test.label]
                 ListItem(
@@ -84,7 +86,7 @@ fun TestExplorerSheet(manager: TaskManager, onDismiss: () -> Unit, beforeRun: su
                             Text(status, color = if (result?.let { it.exitCode == 0 && !it.timedOut } == true) MaterialTheme.colorScheme.primary else DroideColors.Muted)
                         }
                     },
-                    trailingContent = { IconButton(onClick = { runOne(test) }, enabled = !operation.busy) { Icon(Icons.Default.PlayArrow, "Run ${test.label}") } },
+                    trailingContent = { IconButton(onClick = { runOne(test) }, enabled = !operation.busy) { Icon(Icons.Default.PlayArrow, uiString(R.string.ui_run_x, test.label)) } },
                 )
                 result?.output?.takeIf { it.isNotBlank() }?.let { output ->
                     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), tonalElevation = 1.dp) {

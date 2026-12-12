@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -373,14 +375,14 @@ fun ConnectSheet(
             value = query,
             onValueChange = { query = it.take(160) },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search provider…") },
+            placeholder = { Text(stringResource(R.string.ui_search_provider)) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             singleLine = true,
         )
         TextButton(onClick = {
             clearTransient(); editingProvider = null; customEditor = true
         }, enabled = !busy) {
-            Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add custom provider")
+            Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ui_add_custom_provider))
         }
         connectionBackend.customProviderLoadError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         LazyColumn(
@@ -393,7 +395,7 @@ fun ConnectSheet(
                     headlineContent = { ProviderIdentityLabel(provider.id, provider.name, iconSize = 20.dp) },
                     supportingContent = {
                         Text(
-                            if (connected) "Connected" else provider.note,
+                            if (connected) stringResource(R.string.ui_connected) else provider.note,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (connected) DroideColors.Success else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = if (connected) 1 else 2,
@@ -402,8 +404,8 @@ fun ConnectSheet(
                     },
                     trailingContent = {
                         when {
-                            selectedProviderId == provider.id -> Icon(Icons.Default.Check, "Selected provider", tint = MaterialTheme.colorScheme.primary)
-                            connected -> Icon(Icons.Default.CheckCircle, "Connected", tint = DroideColors.Success, modifier = Modifier.size(18.dp))
+                            selectedProviderId == provider.id -> Icon(Icons.Default.Check, stringResource(R.string.ui_selected_provider), tint = MaterialTheme.colorScheme.primary)
+                            connected -> Icon(Icons.Default.CheckCircle, stringResource(R.string.ui_connected), tint = DroideColors.Success, modifier = Modifier.size(18.dp))
                             else -> Unit
                         }
                     },
@@ -418,7 +420,7 @@ fun ConnectSheet(
         val provider = selectedProvider
         if (provider == null) {
             Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
-                Text("Choose a provider to continue", style = MaterialTheme.typography.bodyMedium, color = DroideColors.Muted)
+                Text(stringResource(R.string.ui_choose_a_provider_to_continue), style = MaterialTheme.typography.bodyMedium, color = DroideColors.Muted)
             }
             return@detail
         }
@@ -427,28 +429,28 @@ fun ConnectSheet(
             Column(Modifier.weight(1f)) {
                 ProviderIdentityLabel(provider.id, provider.name, iconSize = 22.dp)
                 Text(
-                    if (snapshot?.status == ProviderConnectionBackend.Status.CONNECTED) "Connected · ${snapshot.authMethodId}" else "Choose how Droide should authenticate",
+                    if (snapshot?.status == ProviderConnectionBackend.Status.CONNECTED) uiString(R.string.ui_connected_x, snapshot.authMethodId) else stringResource(R.string.ui_choose_how_droide_should_authenticate),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (snapshot?.status == ProviderConnectionBackend.Status.CONNECTED) DroideColors.Success else DroideColors.Muted,
                 )
             }
             if (snapshot?.status == ProviderConnectionBackend.Status.CONNECTED) {
-                Icon(Icons.Default.CheckCircle, "Connected", tint = DroideColors.Success)
+                Icon(Icons.Default.CheckCircle, stringResource(R.string.ui_connected), tint = DroideColors.Success)
             }
             connectionBackend.customProvider(provider.id)?.let { definition ->
                 IconButton(onClick = { clearTransient(); editingProvider = definition; customEditor = true }, enabled = !busy) {
-                    Icon(Icons.Default.Edit, "Edit custom provider")
+                    Icon(Icons.Default.Edit, stringResource(R.string.ui_edit_custom_provider))
                 }
             }
         }
 
         if (provider.id.startsWith("user.") && provider.configuredModels.isNotEmpty()) Text(
-            "Validation sends a short request for each configured model; provider charges may apply.",
+            stringResource(R.string.ui_validation_sends_a_short_request_for_each_co),
             style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted,
         )
 
         if (authMethods.size > 1) {
-            Text("Authentication", style = MaterialTheme.typography.labelMedium, color = DroideColors.Muted)
+            Text(stringResource(R.string.ui_authentication), style = MaterialTheme.typography.labelMedium, color = DroideColors.Muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 authMethods.forEach { method ->
                     FilterChip(
@@ -472,12 +474,12 @@ fun ConnectSheet(
                 method.id == "device-oauth" -> {
                     Surface(color = DroideColors.Surface2, shape = MaterialTheme.shapes.small) {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("GitHub device login", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.ui_github_device_login), style = MaterialTheme.typography.labelLarge)
                             oauthChallenge?.let { challenge ->
                                 Text(challenge.verificationUri, style = MaterialTheme.typography.bodySmall, color = DroideColors.Primary)
-                                Text("Code: ${challenge.userCode}", style = MaterialTheme.typography.titleMedium)
+                                Text(uiString(R.string.ui_code_x, challenge.userCode), style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Waiting for authorization · expires in ${formatDuration(oauthRemainingSeconds)}",
+                                    uiString(R.string.ui_waiting_for_authorization_expires_in_x, formatDuration(oauthRemainingSeconds)),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = DroideColors.Muted,
                                 )
@@ -489,12 +491,12 @@ fun ConnectSheet(
                                         } else {
                                             error = "Could not open the GitHub verification page. You can copy the URL and code manually."
                                         }
-                                    }) { Text("Open GitHub") }
+                                    }) { Text(stringResource(R.string.ui_open_github)) }
                                     OutlinedButton(onClick = {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                         clipboard?.setPrimaryClip(ClipData.newPlainText("GitHub device code", challenge.userCode))
                                         info = "Verification code copied."
-                                    }) { Text("Copy code") }
+                                    }) { Text(stringResource(R.string.ui_copy_code)) }
                                     TextButton(onClick = {
                                         oauthJob?.cancel()
                                         oauthJob = null
@@ -503,17 +505,17 @@ fun ConnectSheet(
                                         oauthChallenge = null
                                         busy = false
                                         info = "Login cancelled."
-                                    }) { Text("Cancel login") }
+                                    }) { Text(stringResource(R.string.ui_cancel_login)) }
                                 }
                             } ?: run {
                                 Text(
-                                    if (githubOAuthClientId.isBlank()) "GitHub device login is not configured in this build."
-                                    else "GitHub sign-in opens in your browser. Droide never asks for your password.",
+                                    if (githubOAuthClientId.isBlank()) stringResource(R.string.ui_github_device_login_is_not_configured_in_thi)
+                                    else stringResource(R.string.ui_github_sign_in_opens_in_your_browser_droide),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = DroideColors.Muted,
                                 )
                                 Button(onClick = ::beginDeviceOAuth, enabled = !busy && githubOAuthClientId.isNotBlank()) {
-                                    Icon(Icons.Default.Login, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Continue with GitHub")
+                                    Icon(Icons.Default.Login, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ui_continue_with_github))
                                 }
                             }
                         }
@@ -521,13 +523,13 @@ fun ConnectSheet(
                 }
                 method.kind == ProviderAuthMethodKind.DEFAULT_CHAIN -> {
                     Text(
-                        "Uses the provider's default credential chain. Nothing is copied into the project.",
+                        stringResource(R.string.ui_uses_the_provider_s_default_credential_chain),
                         style = MaterialTheme.typography.labelSmall,
                         color = DroideColors.Muted,
                     )
                 }
                 method.kind == ProviderAuthMethodKind.NONE -> {
-                    Text("No credential required. The endpoint is checked before saving.", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                    Text(stringResource(R.string.ui_no_credential_required_the_endpoint_is_check), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 }
                 method.storesSecret -> {
                     OutlinedTextField(
@@ -537,7 +539,7 @@ fun ConnectSheet(
                             .bringIntoViewRequester(credentialVisibility)
                             .onFocusChanged { credentialFocused = it.isFocused },
                         label = { Text(credentialLabel(method)) },
-                        placeholder = { Text(if (method.kind == ProviderAuthMethodKind.CREDENTIAL_BUNDLE) "Paste credential JSON / bundle" else "••••••••") },
+                        placeholder = { Text(if (method.kind == ProviderAuthMethodKind.CREDENTIAL_BUNDLE) stringResource(R.string.ui_paste_credential_json_bundle) else "••••••••") },
                         singleLine = method.kind != ProviderAuthMethodKind.CREDENTIAL_BUNDLE,
                         minLines = if (method.kind == ProviderAuthMethodKind.CREDENTIAL_BUNDLE) 3 else 1,
                         maxLines = if (method.kind == ProviderAuthMethodKind.CREDENTIAL_BUNDLE) 6 else 1,
@@ -584,7 +586,7 @@ fun ConnectSheet(
                     },
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
-                ) { Icon(Icons.Default.Refresh, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text("Refresh") }
+                ) { Icon(Icons.Default.Refresh, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text(stringResource(R.string.ui_refresh)) }
                 OutlinedButton(
                     onClick = {
                         val ticket = requestFence.begin(provider.id, selectedMethodId)
@@ -611,13 +613,13 @@ fun ConnectSheet(
                     },
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
-                ) { Icon(Icons.Default.LinkOff, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text("Disconnect") }
+                ) { Icon(Icons.Default.LinkOff, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text(stringResource(R.string.ui_disconnect)) }
             } else if (method != null && method.id != "device-oauth") {
                 Button(
                     onClick = { runConnect(method) },
                     enabled = !busy && (!method.storesSecret || credential.isNotBlank()),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Connect & validate") }
+                ) { Text(stringResource(R.string.ui_connect_validate)) }
             }
         }
         if (snapshot?.status == ProviderConnectionBackend.Status.CONNECTED && selectedMethod != null && selectedMethod.id != "device-oauth" &&
@@ -626,7 +628,7 @@ fun ConnectSheet(
                 onClick = { runConnect(selectedMethod) },
                 enabled = !busy && (!selectedMethod.storesSecret || credential.isNotBlank()),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Replace connection") }
+            ) { Text(stringResource(R.string.ui_replace_connection)) }
         }
 
         if (validatedModels.isNotEmpty()) {
@@ -635,7 +637,7 @@ fun ConnectSheet(
                 value = modelQuery,
                 onValueChange = { modelQuery = it.take(200) },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Search models") },
+                label = { Text(stringResource(R.string.ui_search_models_2)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 singleLine = true,
             )
@@ -645,7 +647,7 @@ fun ConnectSheet(
                 items(visibleModels, key = { it }) { model ->
                     ListItem(
                         headlineContent = { ModelIdentityLabel(provider.id, model, iconSize = 19.dp) },
-                        trailingContent = { if (selectedModel == model) Icon(Icons.Default.Check, "Selected model") },
+                        trailingContent = { if (selectedModel == model) Icon(Icons.Default.Check, stringResource(R.string.ui_selected_model)) },
                         modifier = Modifier.clickable { selectedModel = model },
                     )
                 }
@@ -658,7 +660,7 @@ fun ConnectSheet(
                 },
                 enabled = selectedModel != null && validatedProviderId == provider.id && !busy,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Use selected model") }
+            ) { Text(stringResource(R.string.ui_use_selected_model)) }
         }
     }
 
@@ -673,10 +675,10 @@ fun ConnectSheet(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Connect provider", style = MaterialTheme.typography.titleMedium)
-                Text("BYOK · credentials are validated before Droide commits the connection", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                Text(stringResource(R.string.ui_connect_provider_2), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.ui_byok_credentials_are_validated_before_droide), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
-            IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Default.Close, "Close connect provider") }
+            IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_connect_provider)) }
         }
 
         if (twoPane) {

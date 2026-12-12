@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -118,7 +120,7 @@ private fun DiffTextBody(text: String, scrollable: Boolean, path: String,
             if (hasSummary && visibleRows.none { it == DiffRow.Summary }) leadingSummary?.invoke()
             visibleRows.forEach { row -> DiffRowItem(row, colored, wrapFileNames, leadingSummary) }
             if (rows.size > MAX_INLINE_DIFF_ROWS) {
-                Text("Diff preview shortened. Open the file to review the remaining changes.",
+                Text(stringResource(R.string.ui_diff_preview_shortened_open_the_file_to_revi),
                     Modifier.widthIn(max = 2_480.dp).padding(8.dp), fontSize = 11.sp)
             }
         }

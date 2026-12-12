@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -63,24 +65,24 @@ fun SearchPanel(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Text Search", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.ui_text_search), style = MaterialTheme.typography.labelLarge)
             OutlinedTextField(query, {
                 if (query != it) invalidateText()
                 query = it
             }, Modifier.fillMaxWidth(),
-                label = { Text("Search text") }, placeholder = { Text("minimum 2 characters") }, singleLine = true,
+                label = { Text(stringResource(R.string.ui_search_text)) }, placeholder = { Text(stringResource(R.string.ui_minimum_2_characters)) }, singleLine = true,
                 isError = (!queryAdmitted || trimmedQuery.length > 256))
-            if ((!queryAdmitted || trimmedQuery.length > 256)) Text("Search text must be at most 256 characters", color = MaterialTheme.colorScheme.error)
+            if ((!queryAdmitted || trimmedQuery.length > 256)) Text(stringResource(R.string.ui_search_text_must_be_at_most_256_characters), color = MaterialTheme.colorScheme.error)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = caseSensitive, onClick = { invalidateText(); caseSensitive = !caseSensitive }, label = { Text("Match case") })
-                FilterChip(selected = wholeWord, onClick = { invalidateText(); wholeWord = !wholeWord }, label = { Text("Whole word") })
+                FilterChip(selected = caseSensitive, onClick = { invalidateText(); caseSensitive = !caseSensitive }, label = { Text(stringResource(R.string.ui_match_case)) })
+                FilterChip(selected = wholeWord, onClick = { invalidateText(); wholeWord = !wholeWord }, label = { Text(stringResource(R.string.ui_whole_word)) })
             }
             OutlinedTextField(includeGlob, {
                 if (includeGlob != it) invalidateText()
                 includeGlob = it
-            }, Modifier.fillMaxWidth(), label = { Text("Files to include (optional)") },
+            }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_files_to_include_optional)) },
                 placeholder = { Text("**/*.kt") }, singleLine = true, isError = (!filterAdmitted || trimmedFilter.length > 256))
-            if ((!filterAdmitted || trimmedFilter.length > 256)) Text("File filter must be at most 256 characters", color = MaterialTheme.colorScheme.error)
+            if ((!filterAdmitted || trimmedFilter.length > 256)) Text(stringResource(R.string.ui_file_filter_must_be_at_most_256_characters), color = MaterialTheme.colorScheme.error)
             searchError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = {
                 val request = query
@@ -95,19 +97,19 @@ fun SearchPanel(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        if (serial == textRequest) searchError = "Search failed: ${error.message ?: error::class.java.simpleName}"
+                        if (serial == textRequest) searchError = "Search failed: ${error.userMessage()}"
                     } finally { if (serial == textRequest) { busy = false; textJob = null } }
                 }
-            }, enabled = queryAdmitted && filterAdmitted && trimmedQuery.length in 2..256 && trimmedFilter.length <= 256 && !busy) { Text(if (busy) "Searching…" else "Search") }
+            }, enabled = queryAdmitted && filterAdmitted && trimmedQuery.length in 2..256 && trimmedFilter.length <= 256 && !busy) { Text(if (busy) stringResource(R.string.ui_searching) else stringResource(R.string.ui_search)) }
             LazyColumn(Modifier.heightIn(max = 180.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 results?.let { page ->
-                    if (page.scanLimitReached) item { Text("Search stopped after ${page.scannedEntries} entries; results may be incomplete. " +
+                    if (page.scanLimitReached) item { Text(uiString(R.string.ui_search_stopped_after_x_entries_results_may_b, page.scannedEntries) +
                         (page.scanStopReasons.map { it.name.lowercase() } + page.searchStopReasons.map { it.name.lowercase() }).joinToString()) }
-                    else if (page.resultLimitReached) item { Text("Showing first ${page.hits.size} matches; refine the query for more.") }
-                    if (page.unreadableFiles > 0) item { Text("${page.unreadableFiles} unreadable file(s) skipped.") }
-                    if (page.skippedLargeFiles > 0) item { Text("${page.skippedLargeFiles} file(s) over 20 MiB skipped.") }
-                    if (page.skippedDirtyBuffers > 0) item { Text("${page.skippedDirtyBuffers} unsaved buffer(s) unavailable for search; saved copies were excluded.") }
-                    if (page.hits.isEmpty()) item { Text("No matches in scanned files (first 20 folder levels).", style = MaterialTheme.typography.bodySmall) }
+                    else if (page.resultLimitReached) item { Text(uiString(R.string.ui_showing_first_x_matches_refine_the_query_for, page.hits.size)) }
+                    if (page.unreadableFiles > 0) item { Text(uiString(R.string.ui_x_unreadable_file_s_skipped, page.unreadableFiles)) }
+                    if (page.skippedLargeFiles > 0) item { Text(uiString(R.string.ui_x_file_s_over_20_mib_skipped, page.skippedLargeFiles)) }
+                    if (page.skippedDirtyBuffers > 0) item { Text(uiString(R.string.ui_x_unsaved_buffer_s_unavailable_for_search_sa, page.skippedDirtyBuffers)) }
+                    if (page.hits.isEmpty()) item { Text(stringResource(R.string.ui_no_matches_in_scanned_files_first_20_folder), style = MaterialTheme.typography.bodySmall) }
                 }
                 items(results?.hits.orEmpty(), key = { "${it.path}:${it.line}:${it.column}" }) { hit ->
                     FileIdentityLabel(
@@ -123,13 +125,13 @@ fun SearchPanel(
         HorizontalDivider()
         
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("File Pattern", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.ui_file_pattern), style = MaterialTheme.typography.labelLarge)
             OutlinedTextField(globQuery, {
                 if (globQuery != it) { patternRequest++; globJob?.cancel(); globResults = null; globError = null; globBusy = false }
                 globQuery = it
-            }, Modifier.fillMaxWidth(), label = { Text("Glob pattern") }, placeholder = { Text("**/*.py") }, singleLine = true,
+            }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_glob_pattern)) }, placeholder = { Text("**/*.py") }, singleLine = true,
                 isError = globQuery.length > 256)
-            if (globQuery.length > 256) Text("Pattern must be at most 256 characters", color = MaterialTheme.colorScheme.error)
+            if (globQuery.length > 256) Text(stringResource(R.string.ui_pattern_must_be_at_most_256_characters), color = MaterialTheme.colorScheme.error)
             globError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = {
                 val request = globQuery
@@ -142,16 +144,16 @@ fun SearchPanel(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        if (serial == patternRequest) globError = "File search failed: ${error.message ?: error::class.java.simpleName}"
+                        if (serial == patternRequest) globError = "File search failed: ${error.userMessage()}"
                     } finally { if (serial == patternRequest) { globBusy = false; globJob = null } }
                 }
-            }, enabled = globQuery.length <= 256 && globQuery.isNotBlank() && !globBusy) { Text(if (globBusy) "Searching…" else "Find files") }
+            }, enabled = globQuery.length <= 256 && globQuery.isNotBlank() && !globBusy) { Text(if (globBusy) stringResource(R.string.ui_searching) else stringResource(R.string.ui_find_files)) }
             LazyColumn(Modifier.heightIn(max = 180.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 globResults?.let { page ->
-                    if (page.scanLimitReached) item { Text("Searched ${page.scannedEntries} entries with limits; results may be incomplete. " +
+                    if (page.scanLimitReached) item { Text(uiString(R.string.ui_searched_x_entries_with_limits_results_may_b, page.scannedEntries) +
                         (page.scanStopReasons.map { it.name.lowercase() } + page.searchStopReasons.map { it.name.lowercase() }).joinToString()) }
-                    else if (page.resultLimitReached) item { Text("Showing first ${page.paths.size} files; narrow the pattern for more.") }
-                    if (page.paths.isEmpty()) item { Text("No files found in the scanned folders (first 20 levels).", style = MaterialTheme.typography.labelSmall) }
+                    else if (page.resultLimitReached) item { Text(uiString(R.string.ui_showing_first_x_files_narrow_the_pattern_for, page.paths.size)) }
+                    if (page.paths.isEmpty()) item { Text(stringResource(R.string.ui_no_files_found_in_the_scanned_folders_first), style = MaterialTheme.typography.labelSmall) }
                 }
                 items(globResults?.paths.orEmpty(), key = { it }) { path ->
                     FileIdentityLabel(

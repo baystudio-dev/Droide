@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,7 +45,7 @@ fun WorkspaceSymbolsDialog(
         error = null
         val response = runSuspendCatching { lsp.workspaceSymbols(pathHint, q) }
         results = response.getOrElse {
-            error = it.message ?: it::class.java.simpleName
+            error = it.userMessage()
             emptyList()
         }
         loading = false
@@ -53,8 +55,8 @@ fun WorkspaceSymbolsDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Workspace Symbols", Modifier.weight(1f))
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close workspace symbols") }
+                Text(stringResource(R.string.ui_workspace_symbols), Modifier.weight(1f))
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_workspace_symbols)) }
             }
         },
         text = {
@@ -63,15 +65,15 @@ fun WorkspaceSymbolsDialog(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Search symbols…") },
+                    placeholder = { Text(stringResource(R.string.ui_search_symbols)) },
                     singleLine = true,
                     enabled = pathHint.isNotBlank(),
                 )
                 when {
-                    pathHint.isBlank() -> Text("Open a source file to search workspace symbols.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    pathHint.isBlank() -> Text(stringResource(R.string.ui_open_a_source_file_to_search_workspace_symbo), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     error != null -> DismissibleNotice(error.orEmpty(), color = MaterialTheme.colorScheme.error, ownerKey = lsp)
-                    query.isNotBlank() && results.isEmpty() -> Text("No symbols found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    query.isNotBlank() && results.isEmpty() -> Text(stringResource(R.string.ui_no_symbols_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
                     items(results.distinctBy { listOf(it.path, it.line, it.column, it.name) }.take(200), key = { "${it.path}:${it.line}:${it.column}:${it.name}" }) { symbol ->

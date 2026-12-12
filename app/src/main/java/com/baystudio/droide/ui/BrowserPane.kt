@@ -242,20 +242,20 @@ internal fun WorkspaceBrowserPane(
                         Box {
                             IconButton(onClick = { browserMenuOpen = true }, enabled = presented,
                                 modifier = Modifier.size(48.dp).semantics { stateDescription = browserStatus }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Browser actions")
+                                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.ui_browser_actions))
                             }
                             if (presented) DropdownMenu(expanded = presented && browserMenuOpen, onDismissRequest = { browserMenuOpen = false }) {
                                 if (preview != null && browserError == null) {
                                     DesktopBrowserPreviewMenu(preview, previewSize) { browserMenuOpen = false }
                                     HorizontalDivider()
                                 }
-                                DropdownMenuItem(text = { Text("Back") }, enabled = canNavigate,
+                                DropdownMenuItem(text = { Text(stringResource(R.string.ui_back)) }, enabled = canNavigate,
                                     leadingIcon = { Icon(Icons.Default.ArrowBack, contentDescription = null) },
                                     onClick = { browserMenuOpen = false; navigate(inputUrl, "back") })
-                                DropdownMenuItem(text = { Text("Reload") }, enabled = canNavigate,
+                                DropdownMenuItem(text = { Text(stringResource(R.string.ui_reload)) }, enabled = canNavigate,
                                     leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                     onClick = { browserMenuOpen = false; navigate(inputUrl, "reload") })
-                                DropdownMenuItem(text = { Text("Go") }, enabled = canNavigate,
+                                DropdownMenuItem(text = { Text(stringResource(R.string.ui_go)) }, enabled = canNavigate,
                                     onClick = { browserMenuOpen = false; navigate(inputUrl) })
                                 val external = navigation.url.ifBlank { inputUrl }
                                 DropdownMenuItem(text = { Text(stringResource(R.string.browser_open_externally)) },
@@ -282,23 +282,23 @@ internal fun WorkspaceBrowserPane(
                                         onClick = { browserMenuOpen = false; end() })
                                 }
                                 HorizontalDivider()
-                                DropdownMenuItem(text = { Text(if (expanded) "Exit expanded browser" else "Expand browser") },
+                                DropdownMenuItem(text = { Text(if (expanded) stringResource(R.string.ui_exit_expanded_browser) else stringResource(R.string.ui_expand_browser)) },
                                     onClick = { browserMenuOpen = false; onExpandedChange(!expanded) })
                                 if (!expanded && !showDirectDisclosure) DropdownMenuItem(
-                                    text = { Text(if (keepActiveDisclosure) "Collapse Keep active controls" else "Show Keep active controls") },
+                                    text = { Text(if (keepActiveDisclosure) stringResource(R.string.ui_collapse_keep_active_controls) else stringResource(R.string.ui_show_keep_active_controls)) },
                                     modifier = Modifier.testTag("browser-menu-disclosure").semantics {
                                         stateDescription = if (keepActiveDisclosure) "Expanded" else "Collapsed"
                                     },
                                     onClick = { browserMenuOpen = false; keepActiveDisclosure = !keepActiveDisclosure })
-                                DropdownMenuItem(text = { Text("Keep active") },
-                                    trailingIcon = { Text(if (retention.keepActive) "On" else "Off") },
+                                DropdownMenuItem(text = { Text(stringResource(R.string.ui_keep_active)) },
+                                    trailingIcon = { Text(if (retention.keepActive) stringResource(R.string.ui_on) else stringResource(R.string.ui_off)) },
                                     modifier = Modifier.testTag("browser-menu-keep-active").semantics {
                                         stateDescription = if (retention.keepActive) "On" else "Off"
                                     },
                                     enabled = presented && !retention.stopping,
                                     onClick = { browserMenuOpen = false; changeKeepActive(!retention.keepActive) })
                                 onReviewAgentApproval?.let { review ->
-                                    DropdownMenuItem(text = { Text("Review Agent permission") },
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.ui_review_agent_permission)) },
                                         onClick = { browserMenuOpen = false; review() })
                                 }
                                 HorizontalDivider()
@@ -313,19 +313,19 @@ internal fun WorkspaceBrowserPane(
                             // Leaving expanded mode must never be gated by loading/stopping/renderer errors.
                             IconButton(onClick = { browserMenuOpen = false; onExpandedChange(false) },
                                 modifier = Modifier.size(48.dp).semantics { stateDescription = "Expanded browser" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Exit expanded browser")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ui_exit_expanded_browser))
                             }
                         } else {
                             IconButton(onClick = { browserMenuOpen = false; onExpandedChange(true) }, enabled = presented,
                                 modifier = Modifier.size(48.dp).semantics { stateDescription = "Normal browser" }) {
-                                Icon(Icons.Default.Fullscreen, contentDescription = "Expand browser")
+                                Icon(Icons.Default.Fullscreen, contentDescription = stringResource(R.string.ui_expand_browser))
                             }
                             if (showDirectDisclosure) IconButton(onClick = { keepActiveDisclosure = !keepActiveDisclosure }, enabled = presented,
                                 modifier = Modifier.size(48.dp).semantics {
                                     stateDescription = if (keepActiveDisclosure) "Expanded" else "Collapsed"
                                 }) {
                                 Icon(if (keepActiveDisclosure) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                    contentDescription = if (keepActiveDisclosure) "Collapse Keep active controls" else "Show Keep active controls")
+                                    contentDescription = if (keepActiveDisclosure) stringResource(R.string.ui_collapse_keep_active_controls) else stringResource(R.string.ui_show_keep_active_controls))
                             }
                         }
                     }
@@ -351,8 +351,8 @@ internal fun WorkspaceBrowserPane(
                         .testTag("browser-keep-active-controls").padding(horizontal = 12.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text("Keep active", style = MaterialTheme.typography.labelMedium)
-                            Text(if (retention.stopping) "Stopping browser work…" else "Uses more RAM. Runs only while Droide is visible.",
+                            Text(stringResource(R.string.ui_keep_active), style = MaterialTheme.typography.labelMedium)
+                            Text(if (retention.stopping) stringResource(R.string.ui_stopping_browser_work) else stringResource(R.string.ui_uses_more_ram_runs_only_while_droide_is_visi),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = retention.keepActive, enabled = presented && !retention.stopping,
@@ -368,10 +368,10 @@ internal fun WorkspaceBrowserPane(
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(failure, color = MaterialTheme.colorScheme.error)
                     if (!failure.startsWith("Browser released")) {
-                        Text("Check that Android System WebView or Chrome is installed and enabled, then retry.", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.ui_check_that_android_system_webview_or_chrome), style = MaterialTheme.typography.bodySmall)
                     }
                     Button(onClick = { browserError = null; status = "Ready"; browserGeneration++ },
-                        enabled = presented && !retention.stopping) { Text("Retry browser") }
+                        enabled = presented && !retention.stopping) { Text(stringResource(R.string.ui_retry_browser)) }
                 }
             } else key(browserGeneration) {
                 val measurePreview = if (preview != null) Modifier.onSizeChanged { previewSize = it.toSize() } else Modifier
@@ -485,14 +485,14 @@ internal fun WorkspaceBrowserPane(
 
     if (confirmStop) AlertDialog(
         onDismissRequest = { confirmStop = false },
-        title = { Text("Stop browser work?") },
-        text = { Text("Turning off Keep active will stop current and queued browser operations. Actions the website already performed cannot be undone.") },
+        title = { Text(stringResource(R.string.ui_stop_browser_work)) },
+        text = { Text(stringResource(R.string.ui_turning_off_keep_active_will_stop_current_an)) },
         confirmButton = { TextButton(onClick = {
             runUiCatching(::showBrowserFailure) {
                 if (agentBrowser.setKeepActive(false, cancelActive = true)) confirmStop = false
             }
-        }) { Text("Stop and turn off") } },
-        dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
+        }) { Text(stringResource(R.string.ui_stop_and_turn_off)) } },
+        dismissButton = { TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.ui_cancel)) } },
     )
 
     pendingDialog?.let { dialog ->
@@ -527,17 +527,17 @@ internal fun WorkspaceBrowserPane(
                         if (dialog.type == "prompt") OutlinedTextField(
                             promptText,
                             { promptText = it.take(AgentBrowserDialogs.MAX_RESPONSE_CHARACTERS) },
-                            label = { Text("Response") },
+                            label = { Text(stringResource(R.string.ui_response)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         onReviewAgentApproval?.let { review ->
-                            OutlinedButton(onClick = review) { Text("Review Agent permission") }
+                            OutlinedButton(onClick = review) { Text(stringResource(R.string.ui_review_agent_permission)) }
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { respond(true) }) { Text("OK") } },
-                dismissButton = { TextButton(onClick = { respond(false) }) { Text("Cancel") } },
+                confirmButton = { TextButton(onClick = { respond(true) }) { Text(stringResource(R.string.ui_ok)) } },
+                dismissButton = { TextButton(onClick = { respond(false) }) { Text(stringResource(R.string.ui_cancel)) } },
             )
         }
     }

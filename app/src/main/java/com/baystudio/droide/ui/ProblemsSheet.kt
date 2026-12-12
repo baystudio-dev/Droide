@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -87,17 +89,17 @@ fun ProblemsSheet(
     }
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.82f)) {
         if (onClose != null) {
-            DroidePanelHeader(title = "Problems", subtitle = "${rows.size} issue${if (rows.size == 1) "" else "s"}", onClose = { dismissActions(); onClose() })
+            DroidePanelHeader(title = stringResource(R.string.ui_problems), subtitle = uiString(if (rows.size == 1) R.string.ui_header_problem_count_one else R.string.ui_header_problem_count_other, rows.size), onClose = { dismissActions(); onClose() })
         } else {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Problems", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.ui_problems), style = MaterialTheme.typography.titleLarge)
                 Text("${rows.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             HorizontalDivider()
         }
         if (rows.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                Text("No reported problems", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.ui_no_reported_problems), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
@@ -143,14 +145,14 @@ fun ProblemsSheet(
                                         val result = runSuspendCatching { lsp.codeActions(row.path, diagnostic) }
                                         if (request != actionRequest || actionTarget !== row) return@launch
                                         actions = result.getOrElse {
-                                            actionError = it.message ?: it::class.java.simpleName
+                                            actionError = it.userMessage()
                                             emptyList()
                                         }
                                         if (diagnostic.reportGuard?.accepts() == false || actionTarget !== row) actions = emptyList()
                                         else actions = actions.filter { it.activationGuard?.accepts() != false }
                                         loadingActions = false
                                     }
-                                }) { Icon(Icons.Default.Build, contentDescription = "Quick Fix") }
+                                }) { Icon(Icons.Default.Build, contentDescription = stringResource(R.string.ui_quick_fix)) }
                             }
                         },
                         modifier = Modifier.clickable { if (row.lspDiagnostic?.reportGuard?.accepts() != false) onOpen(row.path, row.line, row.column) },
@@ -165,14 +167,14 @@ fun ProblemsSheet(
     if (target != null) {
         AlertDialog(
             onDismissRequest = ::dismissActions,
-            title = { Text("Quick Fix") },
+            title = { Text(stringResource(R.string.ui_quick_fix)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(target.message, maxLines = 3)
                     if (loadingActions) LinearProgressIndicator(Modifier.fillMaxWidth())
                     actionError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
                     if (!loadingActions && actionError == null && actions.isEmpty()) {
-                        Text("No code actions available for this diagnostic.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.ui_no_code_actions_available_for_this_diagnosti), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
                         items(actions) { action ->
@@ -233,7 +235,7 @@ fun ProblemsSheet(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = ::dismissActions) { Text("Close") } },
+            confirmButton = { TextButton(onClick = ::dismissActions) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 }

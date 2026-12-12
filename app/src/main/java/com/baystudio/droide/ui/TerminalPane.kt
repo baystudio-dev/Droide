@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.icu.text.BreakIterator
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -332,7 +334,7 @@ private fun BoxScope.PendingKeyboardTextAction(pendingText: State<(() -> Boolean
     // Preserve the terminal's input focus. Expose the action, never the draft (it may be a password).
     FilledTonalButton(onClick = { insert() }, modifier = Modifier.align(Alignment.TopEnd)
         .padding(4.dp).focusProperties { canFocus = false }) {
-        Text("Insert without Enter")
+        Text(stringResource(R.string.ui_insert_without_enter))
     }
 }
 
@@ -506,7 +508,7 @@ private fun PipeTerminalPane(
           if (!followOutput && scrollState.maxValue > 0) TextButton(
               onClick = { scope.launch { scrollToLatest(); followOutput = true } },
               modifier = Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.surface).padding(end = 6.dp),
-          ) { Text("Latest output") }
+          ) { Text(stringResource(R.string.ui_latest_output)) }
         }
         TerminalCommandKeyboardInput(codingKeyboardMode) {
             Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -520,7 +522,7 @@ private fun PipeTerminalPane(
                         accessoryInputFocus.onFocusChanged(accessoryFocusOwner, it.isFocused)
                         if (!it.isFocused) accessoryModifiers.clear()
                     },
-                    placeholder = { Text("command") },
+                    placeholder = { Text(stringResource(R.string.ui_command_2)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Text,
@@ -530,7 +532,7 @@ private fun PipeTerminalPane(
                     keyboardActions = KeyboardActions(onSend = { submit() }),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 )
-                IconButton(onClick = { submit() }) { Icon(Icons.Default.Send, "Run") }
+                IconButton(onClick = { submit() }) { Icon(Icons.Default.Send, stringResource(R.string.ui_run)) }
             }
         }
     }

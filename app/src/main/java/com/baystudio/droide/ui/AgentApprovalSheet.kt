@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -55,18 +57,18 @@ internal fun AgentApprovalContent(request: ApprovalRequest, maxHeight: Dp,
             .padding(horizontal = 12.dp, vertical = 6.dp),
         minimumBodyHeight = textControlHeight(MaterialTheme.typography.bodySmall, 0.dp),
         header = {
-            Text(if (request.kind == ToolchainInstallConsent.KIND) "Android SDK license" else "Permission required",
+            Text(if (request.kind == ToolchainInstallConsent.KIND) stringResource(R.string.ui_android_sdk_license) else stringResource(R.string.ui_permission_required),
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         },
         body = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(request.summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                 request.browserContext?.let { browser ->
-                    Text("Action: ${browser.operation}", style = MaterialTheme.typography.bodySmall)
-                    Text("Page: ${browser.pagePreview}", style = MaterialTheme.typography.bodySmall)
-                    browser.targetPreview?.takeIf { it.isNotBlank() }?.let { Text("Target: $it", style = MaterialTheme.typography.bodySmall) }
-                    Text("Permission reason: ${browser.reason}", style = MaterialTheme.typography.bodySmall)
-                    browser.outputScope?.let { Text("Output scope: $it", style = MaterialTheme.typography.bodySmall) }
+                    Text(uiString(R.string.ui_action_x, browser.operation), style = MaterialTheme.typography.bodySmall)
+                    Text(uiString(R.string.ui_page_x, browser.pagePreview), style = MaterialTheme.typography.bodySmall)
+                    browser.targetPreview?.takeIf { it.isNotBlank() }?.let { Text(uiString(R.string.ui_target_x, it), style = MaterialTheme.typography.bodySmall) }
+                    Text(uiString(R.string.ui_permission_reason_x, browser.reason), style = MaterialTheme.typography.bodySmall)
+                    browser.outputScope?.let { Text(uiString(R.string.ui_output_scope_x, it), style = MaterialTheme.typography.bodySmall) }
                     browser.outputDisclosure?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
                 if (request.action.isNotBlank() || request.resource.isNotBlank()) {
@@ -123,14 +125,14 @@ internal fun AgentApprovalContent(request: ApprovalRequest, maxHeight: Dp,
                 HorizontalDivider(color = DroideColors.Border)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton({ onResolve(ApprovalResolution.DENY) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Reject") }
+                    OutlinedButton({ onResolve(ApprovalResolution.DENY) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_reject)) }
                     Button({ onResolve(ApprovalResolution.ALLOW_ONCE) }, Modifier.weight(1f).heightIn(min = 48.dp)) {
                         Text(when (request.kind) { ToolchainInstallConsent.KIND -> "Accept & install"; "lsp_project_analysis" -> "Enable analysis"; else -> "Allow once" })
                     }
                 }
                 if (request.canAllowForSession) {
                     TextButton({ onResolve(ApprovalResolution.ALLOW_SESSION) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(if (request.browserContext?.sessionAccess == true) "Allow this site for this session" else "Always allow for this session")
+                        Text(if (request.browserContext?.sessionAccess == true) stringResource(R.string.ui_allow_this_site_for_this_session) else stringResource(R.string.ui_always_allow_for_this_session))
                     }
                 }
             }

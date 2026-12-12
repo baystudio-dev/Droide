@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -84,15 +86,15 @@ internal fun AgentMessageActions(markdown: String, linkError: String? = null) {
                     modifier = Modifier.size(48.dp).semantics { stateDescription = if (copied) "Copied" else "" },
                 ) {
                     Icon(if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-                        "Copy response", Modifier.size(19.dp),
+                        stringResource(R.string.ui_copy_response), Modifier.size(19.dp),
                         tint = copyTint)
                 }
                 if (select != null) {
                     IconButton(onClick = { select(markdown) }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.TextFields, "Select response text", Modifier.size(20.dp), tint = DroideColors.Muted)
+                        Icon(Icons.Default.TextFields, stringResource(R.string.ui_select_response_text), Modifier.size(20.dp), tint = DroideColors.Muted)
                     }
                 }
-                if (copied) Text("Copied", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                if (copied) Text(stringResource(R.string.ui_copied), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
             (copyError ?: linkError)?.let {
                 DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = markdown)
@@ -162,14 +164,14 @@ private fun AgentTextSelectionDialog(markdown: String, onDismiss: () -> Unit) {
             color = DroideColors.Surface) {
             Column(Modifier.padding(horizontal = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Select text", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.ui_select_text), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Close, "Close text selection", Modifier.size(20.dp))
+                        Icon(Icons.Default.Close, stringResource(R.string.ui_close_text_selection), Modifier.size(20.dp))
                     }
                 }
                 val loaded = document
                 if (loaded?.sourceMode == true) {
-                    Text("Full response source · all pages", style = MaterialTheme.typography.labelSmall,
+                    Text(stringResource(R.string.ui_full_response_source_all_pages), style = MaterialTheme.typography.labelSmall,
                         color = DroideColors.Muted, modifier = Modifier.padding(bottom = 6.dp))
                 }
                 if (loaded == null) {
@@ -210,10 +212,10 @@ private fun AgentTextSelectionDialog(markdown: String, onDismiss: () -> Unit) {
                     if (loaded.pages.size > 1) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = { page--; copyStatus = null }, enabled = page > 0, modifier = Modifier.heightIn(min = 48.dp)) { Text("Previous") }
+                            TextButton(onClick = { page--; copyStatus = null }, enabled = page > 0, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_previous)) }
                             Text("${page + 1} / ${loaded.pages.size}", style = MaterialTheme.typography.labelSmall)
                             TextButton(onClick = { page++; copyStatus = null }, enabled = page < loaded.pages.lastIndex,
-                                modifier = Modifier.heightIn(min = 48.dp)) { Text("Next") }
+                                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_next)) }
                         }
                     }
                 }
@@ -226,7 +228,7 @@ private fun AgentTextSelectionDialog(markdown: String, onDismiss: () -> Unit) {
                             copyStatus = copyAgentText(context, view.text.subSequence(start, end).toString(), "Droide selection") ?: "Copied"
                         }
                     }, enabled = range.first >= 0 && range.second >= 0 && range.first != range.second,
-                        modifier = Modifier.heightIn(min = 48.dp)) { Text("Copy selection") }
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_copy_selection)) }
                     copyStatus?.let { Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
                 }
             }

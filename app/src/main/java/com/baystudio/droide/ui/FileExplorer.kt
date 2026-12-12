@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -431,7 +433,7 @@ private fun WorkspaceFileExplorer(
         } catch (failure: Exception) {
             if (state.query == requestQuery) {
                 state.searchResults = emptyList()
-                state.searchNotice = "File search failed: ${failure.message ?: failure::class.java.simpleName}"
+                state.searchNotice = "File search failed: ${failure.userMessage()}"
             }
         } finally {
             workspaceChanges.cancel()
@@ -494,12 +496,12 @@ private fun WorkspaceFileExplorer(
                     state.query = it
                 },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                placeholder = { Text("Search files") },
+                placeholder = { Text(stringResource(R.string.ui_search_files)) },
                 singleLine = true,
                 leadingIcon = { if (searchBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp) else Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
                 trailingIcon = {
                     when {
-                        state.query.isNotBlank() -> IconButton(onClick = { state.query = "" }) { Icon(Icons.Default.Close, "Clear file search", Modifier.size(17.dp)) }
+                        state.query.isNotBlank() -> IconButton(onClick = { state.query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.ui_clear_file_search), Modifier.size(17.dp)) }
                     }
                 },
             )
@@ -508,43 +510,43 @@ private fun WorkspaceFileExplorer(
                 Text(state.activeDirectory.ifBlank { "Project root" }, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!compactToolbar) {
                     IconButton(onClick = importFile, enabled = canImport, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Default.Upload, "Import file", Modifier.size(18.dp))
+                        Icon(Icons.Default.Upload, stringResource(R.string.ui_import_file), Modifier.size(18.dp))
                     }
-                    IconButton(onClick = newFile, Modifier.size(34.dp)) { Icon(Icons.Default.NoteAdd, "New file", Modifier.size(18.dp)) }
-                    IconButton(onClick = newFolder, Modifier.size(34.dp)) { Icon(Icons.Default.CreateNewFolder, "New folder", Modifier.size(18.dp)) }
-                    IconButton(onClick = ::refresh, Modifier.size(34.dp), enabled = !syncBusy) { Icon(Icons.Default.Refresh, "Refresh Explorer and linked folder", Modifier.size(18.dp)) }
+                    IconButton(onClick = newFile, Modifier.size(34.dp)) { Icon(Icons.Default.NoteAdd, stringResource(R.string.ui_new_file), Modifier.size(18.dp)) }
+                    IconButton(onClick = newFolder, Modifier.size(34.dp)) { Icon(Icons.Default.CreateNewFolder, stringResource(R.string.ui_new_folder), Modifier.size(18.dp)) }
+                    IconButton(onClick = ::refresh, Modifier.size(34.dp), enabled = !syncBusy) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_explorer_and_linked_folder), Modifier.size(18.dp)) }
                 }
                 Box {
-                    IconButton(onClick = { toolbarMenu = true }, Modifier.size(34.dp)) { Icon(Icons.Default.MoreVert, "Explorer options", Modifier.size(18.dp)) }
+                    IconButton(onClick = { toolbarMenu = true }, Modifier.size(34.dp)) { Icon(Icons.Default.MoreVert, stringResource(R.string.ui_explorer_options), Modifier.size(18.dp)) }
                     DropdownMenu(expanded = toolbarMenu, onDismissRequest = { toolbarMenu = false }) {
                         if (compactToolbar) {
-                            DropdownMenuItem(text = { Text("Import file") }, enabled = canImport,
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_import_file)) }, enabled = canImport,
                                 onClick = { toolbarMenu = false; importFile() })
-                            DropdownMenuItem(text = { Text("New file") }, onClick = { toolbarMenu = false; newFile() })
-                            DropdownMenuItem(text = { Text("New folder") }, onClick = { toolbarMenu = false; newFolder() })
-                            DropdownMenuItem(text = { Text("Refresh Explorer and linked folder") }, enabled = !syncBusy,
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_new_file)) }, onClick = { toolbarMenu = false; newFile() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_new_folder)) }, onClick = { toolbarMenu = false; newFolder() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_refresh_explorer_and_linked_folder)) }, enabled = !syncBusy,
                                 onClick = { toolbarMenu = false; refresh() })
                             HorizontalDivider()
                         }
                         onSaveAll?.let { save ->
-                            DropdownMenuItem(text = { Text("Save All") }, enabled = !mutationBusy,
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_save_all)) }, enabled = !mutationBusy,
                                 leadingIcon = { Icon(Icons.Default.Save, null) },
                                 onClick = { toolbarMenu = false; save() })
                             HorizontalDivider()
                         }
-                        DropdownMenuItem(text = { Text("Undo Move") }, enabled = !mutationBusy && state.undoMoves.isNotEmpty(),
+                        DropdownMenuItem(text = { Text(stringResource(R.string.ui_undo_move)) }, enabled = !mutationBusy && state.undoMoves.isNotEmpty(),
                             leadingIcon = { Icon(Icons.Default.Undo, null) }, onClick = { toolbarMenu = false; replayMove(false) })
-                        DropdownMenuItem(text = { Text("Redo Move") }, enabled = !mutationBusy && state.redoMoves.isNotEmpty(),
+                        DropdownMenuItem(text = { Text(stringResource(R.string.ui_redo_move)) }, enabled = !mutationBusy && state.redoMoves.isNotEmpty(),
                             leadingIcon = { Icon(Icons.Default.Redo, null) }, onClick = { toolbarMenu = false; replayMove(true) })
                         HorizontalDivider()
                         onExport?.let { export ->
-                            DropdownMenuItem(text = { Text("Export all") },
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_export_all)) },
                                 leadingIcon = { Icon(Icons.Default.Download, null, Modifier.size(16.dp)) },
                                 onClick = { toolbarMenu = false; export("", true) })
                             HorizontalDivider()
                         }
                         onExportStatus?.let { status ->
-                            DropdownMenuItem(text = { Text("Export status") }, onClick = { toolbarMenu = false; status() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_export_status)) }, onClick = { toolbarMenu = false; status() })
                         }
                         ExplorerSortOrder.entries.forEach { order ->
                             val label = when (order) {
@@ -564,25 +566,25 @@ private fun WorkspaceFileExplorer(
                             toolbarMenu = false
                             importRecovery?.open()
                         })
-                        DropdownMenuItem(text = { Text("Recover misplaced files") }, onClick = {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.ui_recover_misplaced_files)) }, onClick = {
                             toolbarMenu = false; recoveryError = null; recoveryEntries = emptyList(); recoveryCursor = null
                             recoveryPageRequest = 0; recoveryLoaded = false; recoveryNotice = null; showRecovery = true
                         })
                     }
                 }
             }
-            if (safLinked) Text(syncMessage ?: "Linked folder · Refresh reconciles external and terminal changes", Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = if (syncMessage?.contains("pending/conflict") == true) MaterialTheme.colorScheme.error else DroideColors.Muted)
+            if (safLinked) Text(syncMessage ?: stringResource(R.string.ui_linked_folder_refresh_reconciles_external_an), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = if (syncMessage?.contains("pending/conflict") == true) MaterialTheme.colorScheme.error else DroideColors.Muted)
             if (exportStatusLabel != null && onExportStatus != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onExportStatus, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                         Icon(Icons.Default.Download, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(exportStatusLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-                        Text("Details", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.ui_details), style = MaterialTheme.typography.labelSmall)
                     }
                     onDismissExportStatus?.let { dismiss ->
                         IconButton(onClick = dismiss) {
-                            Icon(Icons.Default.Close, "Dismiss export status", Modifier.size(18.dp))
+                            Icon(Icons.Default.Close, stringResource(R.string.ui_dismiss_export_status), Modifier.size(18.dp))
                         }
                     }
                 }
@@ -620,7 +622,7 @@ private fun WorkspaceFileExplorer(
                                 onClick = {
                                     imports?.cancel()
                                 },
-                            ) { Text("Cancel") }
+                            ) { Text(stringResource(R.string.ui_cancel)) }
                         }
                     }
                     if (progress.phase == StreamWritePhase.COPYING && progress.fraction != null && progress.completedBytes > 0L) {
@@ -658,7 +660,7 @@ private fun WorkspaceFileExplorer(
                             }
                         }
                     }
-                    if (!searchBusy && state.searchResults.isEmpty() && state.searchNotice?.startsWith("File search failed") != true) item { Text("No matching files in the first 20 folder levels", Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
+                    if (!searchBusy && state.searchResults.isEmpty() && state.searchNotice?.startsWith("File search failed") != true) item { Text(stringResource(R.string.ui_no_matching_files_in_the_first_20_folder_lev), Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
                 }
             } else {
                 val rows = visibleTreeRows
@@ -670,7 +672,7 @@ private fun WorkspaceFileExplorer(
                                 onClick = { loadMore(row.parent) },
                                 enabled = paging[row.parent] != state.pageGeneration,
                                 modifier = Modifier.padding(start = 8.dp + explorerIndent(row.depth, treeWidth, treeReservedWidth)),
-                            ) { Text(if (paging[row.parent] == state.pageGeneration) "Loading…" else "Load more files in ${row.parent.ifBlank { "/" }}") }
+                            ) { Text(if (paging[row.parent] == state.pageGeneration) stringResource(R.string.ui_loading) else "Load more files in ${row.parent.ifBlank { "/" }}") }
                         } else {
                             ExplorerEntryRow(entry, row.depth, expanded = entry.path in state.expandedPaths,
                                 selected = state.selectedPath == entry.path, style = entryStyle,
@@ -678,7 +680,7 @@ private fun WorkspaceFileExplorer(
                                 onActions = { actionTarget = entry })
                         }
                     }
-                    if (rows.isEmpty()) item { Text("Empty project", Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
+                    if (rows.isEmpty()) item { Text(stringResource(R.string.ui_empty_project), Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
                 }
             }
         }
@@ -704,18 +706,18 @@ private fun WorkspaceFileExplorer(
                         OutlinedButton(onClick = { actionTarget = null; export(target.path, target.isDir) }) {
                             Icon(Icons.Default.Download, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (target.isDir) "Export folder" else "Export file")
+                            Text(if (target.isDir) stringResource(R.string.ui_export_folder) else stringResource(R.string.ui_export_file))
                         }
                     }
                 }
             },
             confirmButton = { Row {
-                TextButton(onClick = { dialogError = null; moveDirectory = target.path.substringBeforeLast('/', ""); movingRecoveredFile = false; showMove = target; actionTarget = null }) { Text("Move to…") }
-                TextButton(onClick = { dialogError = null; showRename = target.path; actionTarget = null }) { Text("Rename") }
+                TextButton(onClick = { dialogError = null; moveDirectory = target.path.substringBeforeLast('/', ""); movingRecoveredFile = false; showMove = target; actionTarget = null }) { Text(stringResource(R.string.ui_move_to)) }
+                TextButton(onClick = { dialogError = null; showRename = target.path; actionTarget = null }) { Text(stringResource(R.string.ui_rename)) }
             } },
             dismissButton = { TextButton(enabled = !mutationBusy, onClick = {
                 mutate { showDelete = files.prepareExplorerDelete(target); actionTarget = null }
-            }) { Text("Delete") } },
+            }) { Text(stringResource(R.string.ui_delete)) } },
         )
     }
 
@@ -727,10 +729,10 @@ private fun WorkspaceFileExplorer(
 
     if (showRecovery && showMove == null) AlertDialog(
         onDismissRequest = { if (!mutationBusy) showRecovery = false },
-        title = { Text("Recover misplaced files") },
+        title = { Text(stringResource(R.string.ui_recover_misplaced_files)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Move only your own files and folders. Droide system files are protected.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_move_only_your_own_files_and_folders_droide), style = MaterialTheme.typography.bodySmall)
                 recoveryError?.let { DismissibleNotice(it, color = DroideColors.Error, ownerKey = state) }
                 recoveryNotice?.let { DismissibleNotice(it, color = DroideColors.Muted, ownerKey = state) }
                 if (recoveryBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -743,25 +745,25 @@ private fun WorkspaceFileExplorer(
                             Text(entry.path.substringAfterLast('/'), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             TextButton(onClick = {
                                 dialogError = null; moveDirectory = ""; movingRecoveredFile = true; showMove = entry
-                            }, enabled = !mutationBusy) { Text("Move out") }
+                            }, enabled = !mutationBusy) { Text(stringResource(R.string.ui_move_out)) }
                         }
                     }
                     if (recoveryLoaded && recoveryEntries.isEmpty() && recoveryError == null) item {
-                        Text("No misplaced files found", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                        Text(stringResource(R.string.ui_no_misplaced_files_found), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                     }
                     if (recoveryCursor != null) item {
-                        TextButton(onClick = { recoveryPageRequest++ }, enabled = !recoveryBusy) { Text("Load more candidates") }
+                        TextButton(onClick = { recoveryPageRequest++ }, enabled = !recoveryBusy) { Text(stringResource(R.string.ui_load_more_candidates)) }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { showRecovery = false }, enabled = !mutationBusy) { Text("Close") } },
+        confirmButton = { TextButton(onClick = { showRecovery = false }, enabled = !mutationBusy) { Text(stringResource(R.string.ui_close)) } },
     )
 
     showMove?.let { target ->
         AlertDialog(
             onDismissRequest = { if (!mutationBusy) showMove = null },
-            title = { Text("Move to folder") },
+            title = { Text(stringResource(R.string.ui_move_to_folder)) },
             text = {
                 Column(Modifier.heightIn(max = (configuration.screenHeightDp * .60f).dp)
                     .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -771,15 +773,15 @@ private fun WorkspaceFileExplorer(
                         onValueChange = { moveDirectory = it },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !mutationBusy,
-                        label = { Text("Destination folder") },
-                        placeholder = { Text("src or leave empty for project root") },
+                        label = { Text(stringResource(R.string.ui_destination_folder)) },
+                        placeholder = { Text(stringResource(R.string.ui_src_or_leave_empty_for_project_root)) },
                         singleLine = true,
                     )
                     ExplorerMoveDestination(files, target, moveDirectory, !mutationBusy) { moveDirectory = it }
-                    Text("Update affected code references after moving.", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
-                    Text("Save or discard unsaved edits before moving. Pending sync for saved files is retried automatically.",
+                    Text(stringResource(R.string.ui_update_affected_code_references_after_moving), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                    Text(stringResource(R.string.ui_save_or_discard_unsaved_edits_before_moving),
                         style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
-                    if (movingRecoveredFile) Text("Move only files or folders you created.", style = MaterialTheme.typography.labelSmall)
+                    if (movingRecoveredFile) Text(stringResource(R.string.ui_move_only_files_or_folders_you_created), style = MaterialTheme.typography.labelSmall)
                     MutationError()
                 }
             },
@@ -808,17 +810,17 @@ private fun WorkspaceFileExplorer(
                     performMove(files.observeMove(source, destination), target)
                     if (recovering) { recoveryEntries = emptyList(); recoveryCursor = null; recoveryPageRequest = 0; recoveryLoaded = false }
                 }
-            }) { Text("Move") } },
-            dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showMove = null }) { Text("Cancel") } },
+            }) { Text(stringResource(R.string.ui_move)) } },
+            dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showMove = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
     if (showNewFile) AlertDialog(
         onDismissRequest = { if (!mutationBusy) showNewFile = false },
-        title = { Text("New File") },
+        title = { Text(stringResource(R.string.ui_new_file_2)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(newName, { newName = it }, modifier = Modifier.fillMaxWidth(), enabled = !mutationBusy, label = { Text("File name") }, placeholder = { Text("Main.kt") }, singleLine = true)
+                OutlinedTextField(newName, { newName = it }, modifier = Modifier.fillMaxWidth(), enabled = !mutationBusy, label = { Text(stringResource(R.string.ui_file_name)) }, placeholder = { Text("Main.kt") }, singleLine = true)
                 var langMenu by remember { mutableStateOf(false) }
                 val langDef = LanguageRegistry.all.firstOrNull { it.id == newLang } ?: LanguageRegistry.all.first()
                 Box {
@@ -836,7 +838,7 @@ private fun WorkspaceFileExplorer(
                         }) }
                     }
                 }
-                Text("Location: /$newDirectory", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                Text(uiString(R.string.ui_location_x, newDirectory), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 MutationError()
             }
         },
@@ -860,17 +862,17 @@ private fun WorkspaceFileExplorer(
                     syncPending?.let { err = savedFileSyncMessage(it) }
                     openPath(path)
                 }
-            }) { Text("Create") }
+            }) { Text(stringResource(R.string.ui_create)) }
         },
-        dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showNewFile = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showNewFile = false }) { Text(stringResource(R.string.ui_cancel)) } },
     )
 
     if (showNewFolder) AlertDialog(
         onDismissRequest = { if (!mutationBusy) showNewFolder = false },
-        title = { Text("New Folder") },
+        title = { Text(stringResource(R.string.ui_new_folder_2)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(newName, { newName = it }, modifier = Modifier.fillMaxWidth(), enabled = !mutationBusy, label = { Text("Folder name") }, singleLine = true)
-            Text("Location: /$newDirectory", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            OutlinedTextField(newName, { newName = it }, modifier = Modifier.fillMaxWidth(), enabled = !mutationBusy, label = { Text(stringResource(R.string.ui_folder_name)) }, singleLine = true)
+            Text(uiString(R.string.ui_location_x, newDirectory), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             MutationError()
         } },
         confirmButton = {
@@ -896,16 +898,16 @@ private fun WorkspaceFileExplorer(
                     state.selectEntry(FileEntry(path, true, 0L, 0L)); state.expandedPaths = (state.expandedPaths + path).distinct()
                     syncPending?.let { mutationNotice = "Folder /${it.relativePath} is available. Workspace sync is pending; do not repeat creation." }
                 }
-            }) { Text("Create") }
+            }) { Text(stringResource(R.string.ui_create)) }
         },
-        dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showNewFolder = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showNewFolder = false }) { Text(stringResource(R.string.ui_cancel)) } },
     )
 
     if (showRename != null) AlertDialog(
         onDismissRequest = { if (!mutationBusy) showRename = null },
-        title = { Text("Rename") },
+        title = { Text(stringResource(R.string.ui_rename)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(newName, { newName = it }, modifier = Modifier.fillMaxWidth(), enabled = !mutationBusy, label = { Text("New name") }, singleLine = true)
+            OutlinedTextField(newName, { newName = it }, modifier = Modifier.fillMaxWidth(), enabled = !mutationBusy, label = { Text(stringResource(R.string.ui_new_name)) }, singleLine = true)
             MutationError()
         } },
         confirmButton = {
@@ -930,16 +932,16 @@ private fun WorkspaceFileExplorer(
                     }
                     showRename = null; newName = ""
                 }
-            }) { Text("Rename") }
+            }) { Text(stringResource(R.string.ui_rename)) }
         },
-        dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showRename = null }) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showRename = null }) { Text(stringResource(R.string.ui_cancel)) } },
     )
 
     showDelete?.let { selection ->
         val target = selection.entry
         AlertDialog(
             onDismissRequest = { if (!mutationBusy) showDelete = null },
-            title = { Text(if (target.isDir) "Delete folder?" else "Delete file?") },
+            title = { Text(if (target.isDir) stringResource(R.string.ui_delete_folder) else stringResource(R.string.ui_delete_file)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!target.isDir) FileIdentityLabel(target.path, target.path, iconSize = 16.dp, monospaced = true)
@@ -971,9 +973,9 @@ private fun WorkspaceFileExplorer(
                         showDelete = null
                         if (target.isDir && !safLinked) mutationNotice = "Folder removed from the project. Recovery data is retained; storage has not been reclaimed."
                     }
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.ui_delete)) }
             },
-            dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showDelete = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showDelete = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 }

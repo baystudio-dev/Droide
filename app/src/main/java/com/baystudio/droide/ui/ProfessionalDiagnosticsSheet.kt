@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -78,10 +80,10 @@ fun ProfessionalDiagnosticsSheet(
 
     LaunchedEffect(android, git, activeFile, apk?.absolutePath) { refresh() }
     Column(Modifier.fillMaxWidth().fillMaxHeight(.88f)) {
-        DroidePanelHeader(title = "Capability Health", onClose = onDismiss, actions = {
-            IconButton(onClick = { scope.launch { refresh() } }, enabled = !loading) { Icon(Icons.Default.Refresh, "Refresh capability health") }
+        DroidePanelHeader(title = stringResource(R.string.ui_header_capability_health), onClose = onDismiss, actions = {
+            IconButton(onClick = { scope.launch { refresh() } }, enabled = !loading) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_capability_health)) }
         })
-        Text("Missing providers are shown as setup requirements.", Modifier.padding(horizontal = 16.dp), color = DroideColors.Muted)
+        Text(stringResource(R.string.ui_missing_providers_are_shown_as_setup_require), Modifier.padding(horizontal = 16.dp), color = DroideColors.Muted)
         HorizontalDivider(Modifier.padding(top = 12.dp))
         if (loading) Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() }
         else LazyColumn(Modifier.weight(1f)) {
@@ -92,7 +94,7 @@ fun ProfessionalDiagnosticsSheet(
                     supportingContent = { Text(row.detail, maxLines = 3) },
                     trailingContent = {
                         Surface(shape = MaterialTheme.shapes.small, color = if (row.ready) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
-                            Text(if (row.ready) "Ready" else "Setup", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+                            Text(if (row.ready) stringResource(R.string.ui_ready) else stringResource(R.string.ui_setup), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
                         }
                     },
                 )

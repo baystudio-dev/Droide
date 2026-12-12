@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -97,7 +99,7 @@ fun McpHeaderStatusButton(
                 }
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text("Manage MCP") },
+                    text = { Text(stringResource(R.string.ui_manage_mcp)) },
                     leadingIcon = { Icon(Icons.Default.Settings, null) },
                     onClick = { expanded = false; selected = null; onManage() },
                 )
@@ -112,18 +114,18 @@ fun McpHeaderStatusButton(
                     Text("${selectedHealth.phase.pretty()} · ${selectedHealth.message}", style = MaterialTheme.typography.bodySmall)
                     selectedHealth.detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted, maxLines = 4, overflow = TextOverflow.Ellipsis) }
                     selectedHealth.toolsCount?.let { Text("$it discovered tool${if (it == 1) "" else "s"}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
-                    Text("${selectedHealth.source} · checked ${relativeAge(selectedHealth.lastCheckedAtMs)}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                    Text(uiString(R.string.ui_x_checked_x, selectedHealth.source, relativeAge(selectedHealth.lastCheckedAtMs)), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 }
                 HorizontalDivider()
                 if (!selectedHealth.workspaceIssue) {
                     DropdownMenuItem(
-                        text = { Text("Manage connection") },
+                        text = { Text(stringResource(R.string.ui_manage_connection)) },
                         leadingIcon = { Icon(Icons.Default.Refresh, null) },
                         onClick = { expanded = false; selected = null; onRetry(selectedHealth.serverName) },
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("Details") },
+                    text = { Text(stringResource(R.string.ui_details)) },
                     leadingIcon = { Icon(Icons.Default.Settings, null) },
                     onClick = { expanded = false; selected = null; onManage() },
                 )
@@ -135,10 +137,10 @@ fun McpHeaderStatusButton(
 @Composable
 private fun McpMenuHeader(title: String, onBack: (() -> Unit)? = null, onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ArrowBack, "Back") }
+        if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ArrowBack, stringResource(R.string.ui_back)) }
         else Spacer(Modifier.width(6.dp))
         Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Close, "Close MCP panel") }
+        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_mcp_panel)) }
     }
 }
 
@@ -192,13 +194,13 @@ fun McpSettingsSection(
             Column(Modifier.fillMaxWidth().padding(start = 54.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("${item.phase.pretty()} · ${item.source}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 item.command?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                item.protocolVersion?.let { Text("Protocol $it", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
-                item.toolsCount?.let { Text("$it discovered tools", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
+                item.protocolVersion?.let { Text(uiString(R.string.ui_protocol_x, it), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
+                item.toolsCount?.let { Text(uiString(R.string.ui_x_discovered_tools, it), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) }
                 item.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (item.isError) MaterialTheme.colorScheme.error else DroideColors.Text) }
                 serverActions?.invoke(item)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!item.workspaceIssue && (item.state != McpHealthState.DISABLED || item.phase == McpHealthPhase.PERMISSION)) OutlinedButton(onClick = { onRetry(item.serverName) }, enabled = "mcp:retry:${item.serverName}" !in pendingActions) { Text("Connect") }
-                    if (item.source == "Workspace" || item.workspaceIssue) TextButton(onClick = onOpenConfig, enabled = "mcp:config" !in pendingActions) { Text("Open config") }
+                    if (!item.workspaceIssue && (item.state != McpHealthState.DISABLED || item.phase == McpHealthPhase.PERMISSION)) OutlinedButton(onClick = { onRetry(item.serverName) }, enabled = "mcp:retry:${item.serverName}" !in pendingActions) { Text(stringResource(R.string.ui_connect)) }
+                    if (item.source == "Workspace" || item.workspaceIssue) TextButton(onClick = onOpenConfig, enabled = "mcp:config" !in pendingActions) { Text(stringResource(R.string.ui_open_config)) }
                 }
             }
         }
@@ -209,9 +211,9 @@ fun McpSettingsSection(
 
 @Composable
 private fun McpSettingsIntro() {
-    Text("MCP servers", style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.ui_mcp_servers), style = MaterialTheme.typography.labelLarge)
     Text(
-        "Supports local stdio servers with command arguments. Remote HTTP and custom environment variables are not supported.",
+        stringResource(R.string.ui_supports_local_stdio_servers_with_command_ar),
         style = MaterialTheme.typography.bodySmall,
         color = DroideColors.Muted,
     )
@@ -221,11 +223,11 @@ private fun McpSettingsIntro() {
 @Composable
 private fun McpSettingsFooter(onOpenConfig: () -> Unit, onOpenPermissions: () -> Unit, pendingActions: Set<String>) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onOpenConfig, enabled = "mcp:config" !in pendingActions) { Text("Open config") }
-        TextButton(onClick = onOpenPermissions) { Text("Permissions") }
+        TextButton(onClick = onOpenConfig, enabled = "mcp:config" !in pendingActions) { Text(stringResource(R.string.ui_open_config)) }
+        TextButton(onClick = onOpenPermissions) { Text(stringResource(R.string.ui_permissions)) }
     }
     Text(
-        "Servers start when needed and stay connected while in use.",
+        stringResource(R.string.ui_servers_start_when_needed_and_stay_connected),
         style = MaterialTheme.typography.labelSmall,
         color = DroideColors.Muted,
     )

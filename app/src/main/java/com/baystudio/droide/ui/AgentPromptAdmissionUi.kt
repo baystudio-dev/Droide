@@ -11,10 +11,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.baystudio.droide.R
 import com.baystudio.droide.core.AgentPendingInput
 import com.baystudio.droide.core.AgentPromptDelivery
 import com.baystudio.droide.core.AgentInputOrigin
@@ -67,7 +69,7 @@ internal fun AgentPendingPromptStrip(
                         tint = if (pending.delivery == AgentPromptDelivery.STEER) DroideColors.Primary else DroideColors.Muted,
                     )
                     Text(
-                        if (pending.delivery == AgentPromptDelivery.STEER) "Steer" else "Queue",
+                        if (pending.delivery == AgentPromptDelivery.STEER) stringResource(R.string.ui_steer) else stringResource(R.string.ui_queue),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (pending.delivery == AgentPromptDelivery.STEER) DroideColors.Primary else DroideColors.Muted,
@@ -81,13 +83,13 @@ internal fun AgentPendingPromptStrip(
                         color = DroideColors.Text,
                     )
                     IconButton(onClick = { onRemove(pending.id) }, modifier = Modifier.size(25.dp)) {
-                        Icon(Icons.Default.Close, "Remove pending prompt", Modifier.size(13.dp), tint = DroideColors.Muted)
+                        Icon(Icons.Default.Close, stringResource(R.string.ui_remove_pending_prompt), Modifier.size(13.dp), tint = DroideColors.Muted)
                     }
                 }
             }
         }
         if (inputs.size > 4) {
-            Text("+${inputs.size - 4} more pending", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            Text(uiString(R.string.ui_x_more_pending, inputs.size - 4), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
         }
     }
 }
@@ -102,32 +104,25 @@ internal fun AgentDeliveryControl(
     onSelect: (AgentPromptDelivery) -> Unit,
     canChooseDelivery: Boolean = true,
     onStop: (() -> Unit)? = null,
-    stopLabel: String = "Stop active agent run",
-    steerDescription: String = "Apply at the next safe step",
+    stopLabel: String = stringResource(R.string.agent_composer_stop_run),
+    steerDescription: String = stringResource(R.string.agent_delivery_steer_detail),
 ) {
     var expanded = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Box {
-        TextButton(
+        AgentControlButton(
+            label = stringResource(if (delivery == AgentPromptDelivery.STEER) R.string.agent_delivery_steer else R.string.agent_delivery_queue),
+            icon = if (delivery == AgentPromptDelivery.STEER) Icons.Default.CallSplit else Icons.Default.PlaylistAdd,
+            height = height,
+            compact = compact,
+            description = stringResource(R.string.agent_delivery_description),
+            active = expanded.value,
             onClick = { expanded.value = true },
-            modifier = Modifier.height(height).semantics { contentDescription = "Instruction delivery" },
-            contentPadding = PaddingValues(horizontal = if (compact) 5.dp else 7.dp, vertical = 0.dp),
-        ) {
-            Icon(
-                if (delivery == AgentPromptDelivery.STEER) Icons.Default.CallSplit else Icons.Default.PlaylistAdd,
-                null,
-                Modifier.size(14.dp),
-            )
-            if (!compact) {
-                Spacer(Modifier.width(4.dp))
-                Text(if (delivery == AgentPromptDelivery.STEER) "Steer" else "Queue", style = MaterialTheme.typography.labelSmall)
-            }
-            Icon(Icons.Default.ArrowDropDown, null, Modifier.size(12.dp))
-        }
+        )
         DropdownMenu(expanded = expanded.value, onDismissRequest = { expanded.value = false }) {
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text("Steer current run")
+                        Text(stringResource(R.string.agent_delivery_steer_title))
                         Text(steerDescription, style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                     }
                 },
@@ -139,8 +134,8 @@ internal fun AgentDeliveryControl(
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text("Queue next turn")
-                        Text("Runs in order when the current task is idle", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                        Text(stringResource(R.string.agent_delivery_queue_title))
+                        Text(stringResource(R.string.agent_delivery_queue_detail), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                     }
                 },
                 leadingIcon = { Icon(Icons.Default.PlaylistAdd, null) },
@@ -150,7 +145,7 @@ internal fun AgentDeliveryControl(
             )
             HorizontalDivider()
             DropdownMenuItem(
-                text = { Text(if (delivery == AgentPromptDelivery.STEER) "Send instruction" else "Queue instruction") },
+                text = { Text(stringResource(if (delivery == AgentPromptDelivery.STEER) R.string.agent_composer_send_instruction else R.string.agent_composer_queue_instruction)) },
                 leadingIcon = { Icon(Icons.Default.Send, null) },
                 enabled = canSubmit,
                 onClick = { expanded.value = false; onSubmit() },

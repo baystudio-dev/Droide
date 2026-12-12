@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -75,5 +77,5 @@ internal fun ArchivedExternalMessages(reader: PluginTranscriptReader, cache: Ext
         else -> Box(Modifier.fillMaxWidth().height(if (lastHeight > 0) with(LocalDensity.current) { lastHeight.toDp() } else 64.dp),
             contentAlignment = Alignment.Center) { if (ready) LinearProgressIndicator(Modifier.width(64.dp)) }
     }
-    if (failed) TextButton(onClick = { failed = false; attempt++ }) { Text("Couldn’t load these messages. Retry") }
+    if (failed) TextButton(onClick = { failed = false; attempt++ }) { Text(stringResource(R.string.ui_couldn_t_load_these_messages_retry)) }
 }

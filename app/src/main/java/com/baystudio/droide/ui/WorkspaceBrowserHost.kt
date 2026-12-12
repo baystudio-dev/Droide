@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -198,7 +200,7 @@ internal fun BrowserRetentionNotice(attached: Boolean, dialogPending: Boolean, o
             attached -> "Browser kept active · uses RAM"
             else -> "Keep active is on · browser not loaded"
         }, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, actions = {
-            TextButton(onClick = onOpenBrowser, modifier = Modifier.heightIn(min = 48.dp)) { Text("View browser") }
+            TextButton(onClick = onOpenBrowser, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_view_browser)) }
         })
     }
 }

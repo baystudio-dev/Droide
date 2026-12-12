@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -68,7 +70,7 @@ internal fun EditorLargeFileStatusBar(document: EditorDocument) {
                 )
             }
             IconButton(onClick = { document.dismissedAnalysisMessages["large-file"] = noticeIdentity }, Modifier.size(48.dp)) {
-                Icon(Icons.Default.Close, "Dismiss large file message", Modifier.size(18.dp))
+                Icon(Icons.Default.Close, stringResource(R.string.ui_dismiss_large_file_message), Modifier.size(18.dp))
             }
         }
     }

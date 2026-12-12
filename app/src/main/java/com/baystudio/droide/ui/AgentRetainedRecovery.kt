@@ -319,13 +319,13 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                     Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AgentRetainedRecoveryNotices(state)
-                        Text("Why this version is kept", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.ui_why_this_version_is_kept), style = MaterialTheme.typography.titleMedium)
                         Text("${retentionReview.item.operation.path} · ${retentionReview.item.role.label}")
-                        Text("Observed history revision ${retentionReview.revision} · SHA-256 ${retentionReview.sha256.take(16)}…")
-                        Text(if (retentionReview.editorAvailable) "${retentionReview.documentVersions.size} overlapping editor document version(s) checked."
-                            else "Editor versions could not be checked.")
+                        Text(uiString(R.string.ui_observed_history_revision_x_sha_256_x, retentionReview.revision, retentionReview.sha256.take(16)))
+                        Text(if (retentionReview.editorAvailable) uiString(R.string.ui_x_overlapping_editor_document_version_s_chec, retentionReview.documentVersions.size)
+                            else stringResource(R.string.ui_editor_versions_could_not_be_checked))
                         retentionReview.blockers.forEach { Text("• $it") }
-                        Text("Read-only check, not approval to release storage. Changes require a new check. All versions are kept; no space was freed.")
+                        Text(stringResource(R.string.ui_read_only_check_not_approval_to_release_stor))
                     }
                 } else if (versionReview != null || conflictReview != null) {
                     Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -333,17 +333,17 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                         AgentRetainedRecoveryNotices(state)
                         if (versionReview != null) {
                             Text(versionReview.item.operation.path)
-                            Text(if (versionReview.item.kind == AnchoredWorkspaceFiles.Kind.FILE) "${versionReview.bytes} bytes" else "Folder · ${versionReview.files} files")
+                            Text(if (versionReview.item.kind == AnchoredWorkspaceFiles.Kind.FILE) uiString(R.string.ui_x_bytes, versionReview.bytes) else uiString(R.string.ui_folder_x_files, versionReview.files))
                             Text("SHA-256 ${versionReview.digest.take(16)}…", style = MaterialTheme.typography.bodySmall)
-                            Text("Confirm after reviewing this version. Data is kept; changes require a new review.")
-                            TextButton(onClick = controller::acknowledge, enabled = !state.busy) { Text("Acknowledge reviewed version") }
+                            Text(stringResource(R.string.ui_confirm_after_reviewing_this_version_data_is))
+                            TextButton(onClick = controller::acknowledge, enabled = !state.busy) { Text(stringResource(R.string.ui_acknowledge_reviewed_version)) }
                         } else if (conflictReview != null) {
                             Text(conflictReview.path)
-                            Text(if (conflictReview.matchingFiles) "Saved project and CLI files match."
-                                else "Saved project and CLI files differ. Merge or copy the preferred contents before resolving.")
-                            if (conflictReview.unreviewedVersions > 0) Text("Review ${conflictReview.unreviewedVersions} changed retained versions first.")
-                            Text("Use matching saved files as the sync baseline. Unsaved editor changes are neither saved nor discarded. All retained versions are kept.")
-                            TextButton(onClick = controller::resolveConflict, enabled = !state.busy && conflictReview.canResolve) { Text("Resolve matching saved files") }
+                            Text(if (conflictReview.matchingFiles) stringResource(R.string.ui_saved_project_and_cli_files_match)
+                                else stringResource(R.string.ui_saved_project_and_cli_files_differ_merge_or))
+                            if (conflictReview.unreviewedVersions > 0) Text(uiString(R.string.ui_review_x_changed_retained_versions_first, conflictReview.unreviewedVersions))
+                            Text(stringResource(R.string.ui_use_matching_saved_files_as_the_sync_baselin))
+                            TextButton(onClick = controller::resolveConflict, enabled = !state.busy && conflictReview.canResolve) { Text(stringResource(R.string.ui_resolve_matching_saved_files)) }
                         }
                     }
                 } else if (interrupted != null) {
@@ -351,14 +351,14 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AgentRetainedRecoveryNotices(state)
                         Text(interrupted.operation.path)
-                        Text(if (interrupted.canComplete) "Change and retained versions verified. Complete the interrupted record to resume sync."
-                            else "Publication could not be verified. Keep this path protected as a conflict so other work can continue.")
-                        Text("Only recovery status changes. Files and retained versions are kept.")
+                        Text(if (interrupted.canComplete) stringResource(R.string.ui_change_and_retained_versions_verified_comple)
+                            else stringResource(R.string.ui_publication_could_not_be_verified_keep_this))
+                        Text(stringResource(R.string.ui_only_recovery_status_changes_files_and_retai))
                         TextButton(onClick = { controller.finishInterrupted(true) }, enabled = !state.busy && interrupted.canComplete) {
-                            Text("Complete verified change")
+                            Text(stringResource(R.string.ui_complete_verified_change))
                         }
                         TextButton(onClick = { controller.finishInterrupted(false) }, enabled = !state.busy) {
-                            Text("Keep as conflict")
+                            Text(stringResource(R.string.ui_keep_as_conflict))
                         }
                     }
                 } else if (selection != null || state.directory != null || state.archivingWorkingCopy) {
@@ -374,17 +374,17 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                         OutlinedTextField(
                             value = state.destination,
                             onValueChange = controller::destination,
-                            label = { Text("New project path") },
+                            label = { Text(stringResource(R.string.ui_new_project_path)) },
                             enabled = !state.busy,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         val selectedItem = selection?.item ?: state.directory
                         if (selectedItem != null && controller.supportsRetentionReview) {
-                            TextButton(onClick = { controller.reviewRetention(selectedItem) }, enabled = !state.busy) { Text("Check why this version is kept") }
+                            TextButton(onClick = { controller.reviewRetention(selectedItem) }, enabled = !state.busy) { Text(stringResource(R.string.ui_check_why_this_version_is_kept)) }
                         }
                         if (selectedItem != null && controller.canReview(selectedItem)) {
-                            TextButton(onClick = { controller.inspectVersion(selectedItem) }, enabled = !state.busy) { Text("Review this version") }
+                            TextButton(onClick = { controller.inspectVersion(selectedItem) }, enabled = !state.busy) { Text(stringResource(R.string.ui_review_this_version)) }
                         }
                     }
                 } else {
@@ -402,12 +402,12 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                         }
                         items(if (controller.supportsConflictReview) state.page?.conflicts.orEmpty() else emptyList(), key = { "conflict:$it" }) { path ->
                             TextButton(onClick = { controller.inspectConflict(path) }, enabled = !state.busy,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Review conflict · $path") }
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(uiString(R.string.ui_review_conflict_x, path)) }
                         }
                         items(state.page?.interrupted.orEmpty(), key = { "interrupted:${it.id}" }) { operation ->
                             TextButton(onClick = { controller.inspectInterrupted(operation) }, enabled = !state.busy,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                                Text("Review interrupted change · ${operation.path}")
+                                Text(uiString(R.string.ui_review_interrupted_change_x, operation.path))
                             }
                         }
                         items(state.page?.items.orEmpty(), key = { "${it.operation.id}:${it.role}" }) { item ->
@@ -423,22 +423,22 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                             }
                         }
                         if (state.page?.items?.isEmpty() == true && state.page.interrupted.isEmpty())
-                            item(key = "empty") { Text("No retained files on this page.") }
+                            item(key = "empty") { Text(stringResource(R.string.ui_no_retained_files_on_this_page)) }
                         if (state.error != null && controller.supportsSqliteEvidence) item(key = "sqlite-evidence") {
-                            Text("Stops active CLI sessions. Keeps the workspace blocked and saves raw evidence without replaying the database.")
+                            Text(stringResource(R.string.ui_stops_active_cli_sessions_keeps_the_workspac))
                             TextButton(onClick = controller::captureSqliteEvidence, enabled = !state.busy) {
-                                Text("Preserve rollback evidence (does not resume workspace)")
+                                Text(stringResource(R.string.ui_preserve_rollback_evidence_does_not_resume_w))
                             }
-                            Text("Copies database pages to a separate candidate without opening it in SQLite. The result is unverified and cannot resume this workspace.")
+                            Text(stringResource(R.string.ui_copies_database_pages_to_a_separate_candidat))
                             TextButton(onClick = controller::buildSqliteCandidate, enabled = !state.busy) {
-                                Text("Build unverified forensic candidate")
+                                Text(stringResource(R.string.ui_build_unverified_forensic_candidate))
                             }
                         }
                         item(key = "navigation") {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { controller.page(null) }, enabled = !state.busy) { Text("Refresh") }
+                                TextButton(onClick = { controller.page(null) }, enabled = !state.busy) { Text(stringResource(R.string.ui_refresh)) }
                                 state.page?.next?.let { cursor ->
-                                    TextButton(onClick = { controller.page(cursor) }, enabled = !state.busy) { Text("Next") }
+                                    TextButton(onClick = { controller.page(cursor) }, enabled = !state.busy) { Text(stringResource(R.string.ui_next)) }
                                 }
                             }
                         }
@@ -446,15 +446,15 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                 }
                 Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (retentionReview != null || versionReview != null || conflictReview != null || interrupted != null) {
-                        TextButton(onClick = { controller.page(null) }, enabled = !state.busy) { Text("Back") }
+                        TextButton(onClick = { controller.page(null) }, enabled = !state.busy) { Text(stringResource(R.string.ui_back)) }
                     }
-                    TextButton(onClick = controller::close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") }
+                    TextButton(onClick = controller::close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_close)) }
                     if (state.inspection != null || state.directory != null || state.archivingWorkingCopy) {
                         TextButton(
                             onClick = controller::save,
                             enabled = !state.busy && state.destination.isNotBlank(),
                             modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text(if (state.directory != null || state.archivingWorkingCopy) "Save TAR copy" else "Save copy") }
+                        ) { Text(if (state.directory != null || state.archivingWorkingCopy) stringResource(R.string.ui_save_tar_copy) else stringResource(R.string.ui_save_copy)) }
                     }
                 }
             }
@@ -465,7 +465,7 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
 @Composable
 private fun AgentRetainedRecoveryNotices(state: AgentRetainedRecoveryState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Save a file or folder archive with a new project name. Originals and conflicts are kept. Review and resolve separately.")
+        Text(stringResource(R.string.ui_save_a_file_or_folder_archive_with_a_new_pro))
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.error?.let { DismissibleNotice(it, color = DroideColors.Error) }
         state.notice?.let { Text(it) }

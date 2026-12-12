@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
@@ -54,13 +56,13 @@ internal fun NewProjectChangesPanel(
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (finishing) "Finish preparing project" else "Save changes?", Modifier.weight(1f),
+                    Text(if (finishing) stringResource(R.string.ui_finish_preparing_project) else stringResource(R.string.ui_save_changes), Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = onCancel, enabled = enabled) { Icon(Icons.Default.Close, "Cancel", Modifier.size(20.dp)) }
+                    IconButton(onClick = onCancel, enabled = enabled) { Icon(Icons.Default.Close, stringResource(R.string.ui_cancel), Modifier.size(20.dp)) }
                 }
-                Text(if (finishing) "Your editor buffers are clean. Retry to continue."
-                    else if (paths.size == 1) "1 file has unsaved work in this project."
-                    else "${paths.size} files have unsaved work in this project.", style = MaterialTheme.typography.bodyMedium)
+                Text(if (finishing) stringResource(R.string.ui_your_editor_buffers_are_clean_retry_to_conti)
+                    else if (paths.size == 1) stringResource(R.string.ui_1_file_has_unsaved_work_in_this_project)
+                    else uiString(R.string.ui_x_files_have_unsaved_work_in_this_project, paths.size), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(10.dp))
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 136.dp), userScrollEnabled = expanded) {
                     items(if (expanded) paths else paths.take(3), key = { it }) { path ->
@@ -69,14 +71,14 @@ internal fun NewProjectChangesPanel(
                     }
                 }
                 if (paths.size > 3) TextButton(onClick = { expanded = !expanded }, enabled = enabled) {
-                    Text(if (expanded) "Show less" else "Show all ${paths.size} files")
+                    Text(if (expanded) stringResource(R.string.ui_show_less) else uiString(R.string.ui_show_all_x_files, paths.size))
                 }
                 error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall) }
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!finishing) OutlinedButton(onClick = onDiscard, enabled = enabled, modifier = Modifier.weight(1f)) { Text("Discard") }
-                    Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f)) { Text(if (finishing) "Retry" else "Save All") }
+                    if (!finishing) OutlinedButton(onClick = onDiscard, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.ui_discard)) }
+                    Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f)) { Text(if (finishing) stringResource(R.string.ui_retry) else stringResource(R.string.ui_save_all)) }
                 }
             }
         }

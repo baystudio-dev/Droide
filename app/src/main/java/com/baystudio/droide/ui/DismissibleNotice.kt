@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -132,7 +134,7 @@ private fun NoticeRow(message: String, modifier: Modifier, color: Color, actions
                 color = color)
             actions?.invoke()
             IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Close, "Dismiss message", Modifier.size(18.dp))
+                Icon(Icons.Default.Close, stringResource(R.string.ui_dismiss_message), Modifier.size(18.dp))
             }
         }
     } else if (actions != null) {
@@ -148,7 +150,7 @@ internal fun DismissibleSnackbarHost(state: SnackbarHostState, modifier: Modifie
                 { TextButton(onClick = data::performAction) { Text(label) } }
             },
             dismissAction = {
-                IconButton(onClick = data::dismiss) { Icon(Icons.Default.Close, "Dismiss message") }
+                IconButton(onClick = data::dismiss) { Icon(Icons.Default.Close, stringResource(R.string.ui_dismiss_message)) }
             },
         ) { Text(data.visuals.message) }
     }

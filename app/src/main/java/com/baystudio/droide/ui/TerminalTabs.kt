@@ -1,5 +1,6 @@
 package com.baystudio.droide.ui
 
+import com.baystudio.droide.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
@@ -57,7 +58,7 @@ internal fun TerminalTabs(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                             IconButton(onClick = { onClose(tab.id) }, Modifier.size(DroideDimensions.EditorTabBar)) {
-                                Icon(Icons.Default.Close, "Close terminal ${tab.title}", Modifier.size(18.dp))
+                                Icon(Icons.Default.Close, uiString(R.string.ui_close_terminal_x, tab.title), Modifier.size(18.dp))
                             }
                         }
                         HorizontalDivider(Modifier.align(Alignment.BottomCenter), thickness = 2.dp,

@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -18,9 +20,9 @@ import kotlinx.coroutines.*
 internal fun AgentInputReview(review: ApprovalInputReview) {
     var viewing by remember(review) { mutableStateOf(false) }
     Column {
-        Text("${review.label.title} · ${review.byteLength} UTF-8 bytes", style = MaterialTheme.typography.labelSmall)
+        Text(uiString(R.string.ui_x_x_utf_8_bytes, review.label.title, review.byteLength), style = MaterialTheme.typography.labelSmall)
         if (review.optionsSummary.isNotBlank()) Text(review.optionsSummary, style = MaterialTheme.typography.labelSmall)
-        TextButton({ viewing = true }, Modifier.testTag("agent-read-full-input")) { Text("Read full ${review.label.title.lowercase()}") }
+        TextButton({ viewing = true }, Modifier.testTag("agent-read-full-input")) { Text(uiString(R.string.ui_read_full_x, review.label.title.lowercase())) }
     }
     if (viewing) {
         var page by remember(review) { mutableIntStateOf(0) }
@@ -38,16 +40,16 @@ internal fun AgentInputReview(review: ApprovalInputReview) {
         Dialog(onDismissRequest = { viewing = false }) {
             Surface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 600.dp).padding(16.dp)) {
-                    Text("${review.label.title} · page ${page + 1}", style = MaterialTheme.typography.titleMedium)
+                    Text(uiString(R.string.ui_x_page_x, review.label.title, page + 1), style = MaterialTheme.typography.titleMedium)
                     SelectionContainer { Text("SHA-256: ${review.sha256}", style = MaterialTheme.typography.labelSmall) }
                     Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(page) { rememberScrollState() })) {
-                        SelectionContainer { Text(if (failed) "Input unavailable or request expired. Close this review." else loaded?.text ?: "Loading…",
+                        SelectionContainer { Text(if (failed) stringResource(R.string.ui_input_unavailable_or_request_expired_close_t) else loaded?.text ?: "Loading…",
                             Modifier.testTag("agent-full-input-page")) }
                     }
                     Row {
-                        TextButton({ page-- }, enabled = page > 0 && loaded != null) { Text("Previous") }
-                        TextButton({ page++ }, enabled = loaded?.hasNext == true && page < Int.MAX_VALUE - 1) { Text("Next") }
-                        TextButton({ viewing = false }) { Text("Close") }
+                        TextButton({ page-- }, enabled = page > 0 && loaded != null) { Text(stringResource(R.string.ui_previous)) }
+                        TextButton({ page++ }, enabled = loaded?.hasNext == true && page < Int.MAX_VALUE - 1) { Text(stringResource(R.string.ui_next)) }
+                        TextButton({ viewing = false }) { Text(stringResource(R.string.ui_close)) }
                     }
                 }
             }

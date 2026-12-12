@@ -140,8 +140,8 @@ class WorkspaceRemovalNoticeTest {
             val local = java.io.File(project.rootPath, "draft.txt").apply { writeText("work") }
             var requested: String? = null
             mountDrawer(manager) { requested = it }
-            compose.onAllNodesWithContentDescription("Project actions").assertCountEquals(1)
-            compose.onNodeWithContentDescription("Project actions").performClick()
+            compose.onAllNodesWithContentDescription("Aksi proyek").assertCountEquals(1)
+            compose.onNodeWithContentDescription("Aksi proyek").performClick()
             compose.onNodeWithText("Hapus Proyek…").performClick()
             compose.onNodeWithText("Hapus permanen").assertDoesNotExist()
             compose.onNodeWithText("Pindah ke Default").performClick()

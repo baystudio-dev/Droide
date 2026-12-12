@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,7 +33,7 @@ private fun AgentSessionDialog(title: String, onDismiss: () -> Unit, content: @C
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Close, "Close $title")
+                            Icon(Icons.Default.Close, uiString(R.string.ui_close_x, title))
                         }
                     }
                     HorizontalDivider(color = DroideColors.Border)
@@ -58,16 +60,16 @@ internal fun AgentResultsDialog(
     }
     AgentSessionDialog("Session results", onDismiss) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (historyIsWindowed) "Results from loaded messages. Load earlier messages to see older results."
-                else "Recorded files and media. Project files open their current contents.",
+            Text(if (historyIsWindowed) stringResource(R.string.ui_results_from_loaded_messages_load_earlier_me)
+                else stringResource(R.string.ui_recorded_files_and_media_project_files_open),
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
-            TextButton(onClick = { offset = 0; refresh++ }) { Text("Refresh") }
+            TextButton(onClick = { offset = 0; refresh++ }) { Text(stringResource(R.string.ui_refresh)) }
         }
         val current = page
         if (current == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(24.dp))
         } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (current.entries.isEmpty()) item { Text("No recorded results yet.", color = DroideColors.Muted) }
+            if (current.entries.isEmpty()) item { Text(stringResource(R.string.ui_no_recorded_results_yet), color = DroideColors.Muted) }
             items(current.entries, key = { it.key }) { result ->
                 when (result) {
                     is AgentSessionResult.Media -> AgentMediaCard(result.ref, workDir)
@@ -76,9 +78,9 @@ internal fun AgentResultsDialog(
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Page ${offset / AgentSessionResults.PAGE_SIZE + 1}", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-            TextButton(onClick = { offset -= AgentSessionResults.PAGE_SIZE }, enabled = current != null && offset > 0) { Text("Previous") }
-            TextButton(onClick = { offset += AgentSessionResults.PAGE_SIZE }, enabled = current?.hasNext == true) { Text("Next") }
+            Text(uiString(R.string.ui_page_x_2, offset / AgentSessionResults.PAGE_SIZE + 1), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            TextButton(onClick = { offset -= AgentSessionResults.PAGE_SIZE }, enabled = current != null && offset > 0) { Text(stringResource(R.string.ui_previous)) }
+            TextButton(onClick = { offset += AgentSessionResults.PAGE_SIZE }, enabled = current?.hasNext == true) { Text(stringResource(R.string.ui_next)) }
         }
     }
 }
@@ -102,8 +104,8 @@ private fun AgentResultFile(result: AgentSessionResult.File, root: File, onOpen:
         FileIdentityLabel(result.path, modifier = Modifier.fillMaxWidth())
         Text("${result.activity.replace('_', ' ')} · Step ${result.step}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
         Row {
-            if (onOpen != null) TextButton(onClick = { act(onOpen) }, enabled = !opening) { Text("Open") }
-            if (onExport != null) TextButton(onClick = { act(onExport) }, enabled = !opening) { Text("Export") }
+            if (onOpen != null) TextButton(onClick = { act(onOpen) }, enabled = !opening) { Text(stringResource(R.string.ui_open)) }
+            if (onExport != null) TextButton(onClick = { act(onExport) }, enabled = !opening) { Text(stringResource(R.string.ui_export)) }
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         HorizontalDivider(color = DroideColors.Border)
@@ -121,18 +123,18 @@ internal fun AgentWorkflowsDialog(loadTemplates: suspend () -> List<AgentWorkflo
     }
     AgentSessionDialog("Workflows", onDismiss) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { Text("Choose a reusable plan, then describe your task before sending.", style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted) }
+            item { Text(stringResource(R.string.ui_choose_a_reusable_plan_then_describe_your_ta), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted) }
             if (templates == null) item { CircularProgressIndicator(Modifier.size(24.dp)) }
-            if (failed) item { Text("Could not load workflows. Check Manage Skills and reopen this view.") }
-            else if (templates?.isEmpty() == true) item { Text("No invocable workflow templates. Check Manage Skills.") }
+            if (failed) item { Text(stringResource(R.string.ui_could_not_load_workflows_check_manage_skills)) }
+            else if (templates?.isEmpty() == true) item { Text(stringResource(R.string.ui_no_invocable_workflow_templates_check_manage)) }
             items(templates.orEmpty(), key = { it.skill }) { template ->
                 Column {
                     Text(template.title, style = MaterialTheme.typography.titleSmall)
                     Text(template.description, style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
-                    TextButton(onClick = { onSelect(template.invocation) }) { Text("Use template") }
+                    TextButton(onClick = { onSelect(template.invocation) }) { Text(stringResource(R.string.ui_use_template)) }
                 }
             }
-            if (onManageSkills != null) item { TextButton(onClick = onManageSkills) { Text("Add or manage skills") } }
+            if (onManageSkills != null) item { TextButton(onClick = onManageSkills) { Text(stringResource(R.string.ui_add_or_manage_skills)) } }
         }
     }
 }
@@ -146,7 +148,7 @@ internal fun AgentContinuationDialog(
     AgentSessionDialog("Continue task", onDismiss) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text(availability.description, style = MaterialTheme.typography.bodyMedium) }
-            if (recent.isNotEmpty()) item { Text("Recent recorded activities", style = MaterialTheme.typography.titleSmall) }
+            if (recent.isNotEmpty()) item { Text(stringResource(R.string.ui_recent_recorded_activities), style = MaterialTheme.typography.titleSmall) }
             items(recent) { part ->
                 Column {
                     Text(part.toolName.ifBlank { part.title }.replace('_', ' '), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -160,6 +162,6 @@ internal fun AgentContinuationDialog(
             }
         }
         TextButton(onClick = onPrepare, enabled = availability == AgentContinuation.READY,
-            modifier = Modifier.align(Alignment.End).padding(8.dp)) { Text("Prepare continuation") }
+            modifier = Modifier.align(Alignment.End).padding(8.dp)) { Text(stringResource(R.string.ui_prepare_continuation)) }
     }
 }

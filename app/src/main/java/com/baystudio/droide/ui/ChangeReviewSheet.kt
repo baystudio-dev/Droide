@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,19 +57,19 @@ fun ChangeReviewSheet(git: GitManager, onOpenSourceControl: () -> Unit, onDismis
     LaunchedEffect(git) { refresh() }
 
     Column(Modifier.fillMaxWidth().fillMaxHeight(.9f)) {
-        DroidePanelHeader(title = "Review Changes", onClose = onDismiss, actions = {
-            IconButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Icon(Icons.Default.Refresh, "Refresh review") }
+        DroidePanelHeader(title = stringResource(R.string.ui_header_review_changes), onClose = onDismiss, actions = {
+            IconButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_review)) }
         })
         HorizontalDivider()
         when {
             repositoryReady == null || busy && repositoryReady == null -> Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() }
             repositoryReady == false -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("This project is not a Git repository yet.")
-                Button(onClick = onOpenSourceControl) { Text("Open Source Control") }
+                Text(stringResource(R.string.ui_this_project_is_not_a_git_repository_yet))
+                Button(onClick = onOpenSourceControl) { Text(stringResource(R.string.ui_open_source_control)) }
             }
             else -> {
                 LazyColumn(Modifier.weight(.34f).fillMaxWidth()) {
-                    item { Text("${changes.size} changed file(s)", Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium) }
+                    item { Text(uiString(R.string.ui_x_changed_file_s, changes.size), Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium) }
                     items(changes, key = { "${it.staged}:${it.kind}:${it.path}" }) { change ->
                         ListItem(
                             headlineContent = { FileIdentityLabel(change.path, change.path, iconSize = 14.dp) },
@@ -76,9 +78,9 @@ fun ChangeReviewSheet(git: GitManager, onOpenSourceControl: () -> Unit, onDismis
                     }
                 }
                 HorizontalDivider()
-                Text("Unified diff", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.ui_unified_diff), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
                 Box(Modifier.weight(.66f).fillMaxWidth()) { DiffText(diff.ifBlank { if (changes.isEmpty()) "(working tree clean)" else "(no tracked diff; untracked files can be opened from Source Control)" }, scrollable = true) }
-                TextButton(onClick = onOpenSourceControl, Modifier.padding(horizontal = 8.dp)) { Text("Open full Source Control") }
+                TextButton(onClick = onOpenSourceControl, Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.ui_open_full_source_control)) }
             }
         }
         error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }

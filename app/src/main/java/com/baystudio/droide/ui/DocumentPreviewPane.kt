@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -138,19 +140,19 @@ internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, standalon
     }
 
     Column(Modifier.fillMaxSize()) {
-        Text(if (kind == DocumentPreviewPolicy.Kind.DOCX) "DOCX · read-only text" else "Document preview · read-only",
+        Text(if (kind == DocumentPreviewPolicy.Kind.DOCX) stringResource(R.string.ui_docx_read_only_text) else stringResource(R.string.ui_document_preview_read_only),
             style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (kind == DocumentPreviewPolicy.Kind.PDF) {
-                TextButton(onClick = { textMode = false }) { Text("Pages") }
-                TextButton(onClick = { textMode = true }) { Text("Text") }
-                TextButton(onClick = { page-- }, enabled = page > 0 && !opening && !paused) { Text("Previous") }
+                TextButton(onClick = { textMode = false }) { Text(stringResource(R.string.ui_pages)) }
+                TextButton(onClick = { textMode = true }) { Text(stringResource(R.string.ui_text)) }
+                TextButton(onClick = { page-- }, enabled = page > 0 && !opening && !paused) { Text(stringResource(R.string.ui_previous)) }
                 Text("${page + 1} / ${if (pageCount > 0) pageCount.toString() else "…"}", Modifier.padding(vertical = 12.dp))
-                TextButton(onClick = { page++ }, enabled = pageCount > page + 1 && !opening && !paused) { Text("Next") }
-                if (!textMode) TextButton(onClick = { zoom = if (zoom == 1) 2 else 1 }) { Text("Zoom ${zoom}×") }
+                TextButton(onClick = { page++ }, enabled = pageCount > page + 1 && !opening && !paused) { Text(stringResource(R.string.ui_next)) }
+                if (!textMode) TextButton(onClick = { zoom = if (zoom == 1) 2 else 1 }) { Text(uiString(R.string.ui_zoom_x, zoom)) }
             }
-            if (kind != DocumentPreviewPolicy.Kind.LEGACY_WORD) TextButton(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Stop") }
-            TextButton(onClick = { paused = false; attempt++ }) { Text("Reopen") }
+            if (kind != DocumentPreviewPolicy.Kind.LEGACY_WORD) TextButton(onClick = { paused = !paused }) { Text(if (paused) stringResource(R.string.ui_resume) else stringResource(R.string.ui_stop)) }
+            TextButton(onClick = { paused = false; attempt++ }) { Text(stringResource(R.string.ui_reopen)) }
         }
         if (kind == DocumentPreviewPolicy.Kind.DOCX) {
             DismissibleNotice("Main-body paragraphs and tables. Original page layout, images, headers and footnotes are not reproduced.", ownerKey = owner)
@@ -158,10 +160,10 @@ internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, standalon
         HorizontalDivider()
         when {
             opening || loadingPage -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(); Text(if (opening) "Opening locally…" else "Loading page locally…")
+                CircularProgressIndicator(); Text(if (opening) stringResource(R.string.ui_opening_locally) else stringResource(R.string.ui_loading_page_locally))
             }
             error != null -> DismissibleNotice(error.orEmpty(), color = MaterialTheme.colorScheme.error, ownerKey = owner)
-            paused -> Text("Preview stopped.", Modifier.padding(16.dp))
+            paused -> Text(stringResource(R.string.ui_preview_stopped), Modifier.padding(16.dp))
             docx != null -> {
                 val reading = requireNotNull(docx)
                 if (reading.notice.isNotBlank()) DismissibleNotice(reading.notice, ownerKey = owner)
@@ -170,7 +172,7 @@ internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, standalon
             result != null -> {
                 val current = requireNotNull(result)
                 if (textMode) {
-                    if (!current.textSupported) Text("Text extraction requires Android 15 or newer in this preview. Use Pages to read this PDF.",
+                    if (!current.textSupported) Text(stringResource(R.string.ui_text_extraction_requires_android_15_or_newer),
                         Modifier.padding(16.dp))
                     else {
                         if (current.truncated) DismissibleNotice("Text preview limited to 64,000 characters on this page.", ownerKey = owner)
@@ -181,7 +183,7 @@ internal fun DocumentPreviewPane(workspaceIdentity: Any, path: String, standalon
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val displayWidth = maxWidth * zoom
                         Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
-                            Image(bitmap.asImageBitmap(), contentDescription = "PDF page ${page + 1}",
+                            Image(bitmap.asImageBitmap(), contentDescription = uiString(R.string.ui_pdf_page_x, page + 1),
                                 modifier = Modifier.width(displayWidth).aspectRatio(bitmap.width.toFloat() / bitmap.height))
                         }
                     }

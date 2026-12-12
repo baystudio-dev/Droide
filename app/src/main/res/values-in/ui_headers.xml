@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_header_agent_sessions">Sesi Agen</string>
+    <string name="ui_header_agent_history">Riwayat Agen</string>
+    <string name="ui_header_apk_analyzer">Penganalisis APK</string>
+    <string name="ui_header_apk_build_first">Build APK terlebih dahulu untuk menganalisisnya.</string>
+    <string name="ui_header_android_device">Android &amp; Perangkat</string>
+    <string name="ui_header_android_device_subtitle">Debugging nirkabel · toolchain · sertifikasi perangkat</string>
+    <string name="ui_header_capability_health">Kesehatan Kapabilitas</string>
+    <string name="ui_header_token_usage">Penggunaan Token</string>
+    <string name="ui_header_review_changes">Tinjau Perubahan</string>
+    <string name="ui_header_test_tasks">Tugas Tes</string>
+    <string name="ui_header_isolated_workspaces">Ruang Kerja Terisolasi</string>
+    <string name="ui_header_problem_count_one">%1$s masalah</string>
+    <string name="ui_header_problem_count_other">%1$s masalah</string>
+    <string name="ui_agent_header_subtitle">%1$s · Agen Droide · proyek saat ini</string>
+    <string name="ui_agent_session_placeholder_title">Sesi agen</string>
+    <string name="ui_new_x_session">Sesi %1$s baru</string>
+    <string name="ui_editor_recovery_read_failed">Pemulihan editor tidak dapat dibaca. Draf tersimpan tetap dipertahankan.</string>
+    <string name="ui_copy_address">Salin alamat</string>
+</resources>

@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,14 +50,14 @@ fun CommandPalette(
         onDismissRequest = onDismiss,
         title = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Command Palette", Modifier.weight(1f))
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close command palette") }
+                Text(stringResource(R.string.ui_command_palette), Modifier.weight(1f))
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_command_palette)) }
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                    placeholder = { Text("Search commands…") }, singleLine = true)
+                    placeholder = { Text(stringResource(R.string.ui_search_commands)) }, singleLine = true)
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
                 LazyColumn(Modifier.heightIn(max = 260.dp)) {

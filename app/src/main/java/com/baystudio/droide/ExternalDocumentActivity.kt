@@ -1,5 +1,6 @@
 package com.baystudio.droide
 
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.Lifecycle
@@ -73,15 +74,15 @@ class ExternalDocumentActivity : ComponentActivity() {
                         val doc = model.opened
                         val pickerReady by model.pickerRequests.collectAsState()
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = ::close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close file") }
-                            Text(doc?.name ?: "Open file", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = ::close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_close_file)) }
+                            Text(doc?.name ?: stringResource(R.string.ui_open_file), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (doc?.kind == ExternalDocument.Kind.TEXT) {
                                 if (model.editing) {
                                     if (doc.writable) TextButton(enabled = model.dirty && !model.saving,
-                                        onClick = { model.saveOriginal(capture()) }) { Text("Save") }
+                                        onClick = { model.saveOriginal(capture()) }) { Text(stringResource(R.string.ui_save)) }
                                     TextButton(enabled = !model.saving && !model.pickerOpen && !pickerReady,
-                                        onClick = { model.prepareCopy(capture()) }) { Text("Save a copy…") }
-                                } else TextButton(onClick = { model.editCopy() }) { Text("Edit a copy") }
+                                        onClick = { model.prepareCopy(capture()) }) { Text(stringResource(R.string.ui_save_a_copy)) }
+                                } else TextButton(onClick = { model.editCopy() }) { Text(stringResource(R.string.ui_edit_a_copy)) }
                             }
                         }
                         HorizontalDivider()
@@ -102,9 +103,9 @@ class ExternalDocumentActivity : ComponentActivity() {
                         }
                     }
                     if (confirmDiscard) AlertDialog(onDismissRequest = { confirmDiscard = false },
-                        title = { Text("Discard unsaved changes?") }, text = { Text(model.opened?.name.orEmpty()) },
-                        confirmButton = { TextButton(onClick = { confirmDiscard = false; model.discardOnClose(); finish() }) { Text("Discard") } },
-                        dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } })
+                        title = { Text(stringResource(R.string.ui_discard_unsaved_changes)) }, text = { Text(model.opened?.name.orEmpty()) },
+                        confirmButton = { TextButton(onClick = { confirmDiscard = false; model.discardOnClose(); finish() }) { Text(stringResource(R.string.ui_discard)) } },
+                        dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.ui_keep_editing)) } })
                 }
             }
         }

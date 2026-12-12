@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -29,16 +31,16 @@ internal fun LandscapeTerminalSessions(
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             snapshot.tabs.forEach { tab ->
                 DropdownMenuItem(text = { Text(tab.title) },
-                    leadingIcon = { if (tab.id == snapshot.activeId) Icon(Icons.Default.Check, "Selected terminal", Modifier.size(18.dp)) },
+                    leadingIcon = { if (tab.id == snapshot.activeId) Icon(Icons.Default.Check, stringResource(R.string.ui_selected_terminal), Modifier.size(18.dp)) },
                     onClick = { expanded = false; onSelect(tab.id) })
             }
             if (snapshot.tabs.isNotEmpty()) HorizontalDivider()
-            DropdownMenuItem(text = { Text("New Ubuntu terminal") }, enabled = createEnabled,
+            DropdownMenuItem(text = { Text(stringResource(R.string.ui_new_ubuntu_terminal)) }, enabled = createEnabled,
                 onClick = { expanded = false; onCreate() })
             snapshot.activeTab?.let { tab ->
                 (tab.session as? NativePtySessionHandle)?.displayedPtySession?.collectAsState()?.value
                 DropdownMenuItem(text = { Text(TerminalControlAction.forSession(tab.session).label) }, onClick = { expanded = false; onInterrupt() })
-                DropdownMenuItem(text = { Text("Close terminal ${tab.title}") }, onClick = { expanded = false; onClose(tab.id) })
+                DropdownMenuItem(text = { Text(uiString(R.string.ui_close_terminal_x, tab.title)) }, onClick = { expanded = false; onClose(tab.id) })
             }
         }
     }

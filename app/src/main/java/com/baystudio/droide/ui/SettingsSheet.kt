@@ -129,11 +129,12 @@ fun SettingsScreen(
     val scope = rememberWorkspaceCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
+    val copyAddressLabel = stringResource(R.string.ui_copy_address)
     val officialLinkActions = remember(context, scope, snackbar, clipboard) {
         SettingsOfficialLinkActions(scope,
             dispatch = { link -> SettingsOfficialLinkLauncher.open(context, link) },
             reportFailure = { link, message ->
-                if (snackbar.showSnackbar(message, actionLabel = "Copy address", withDismissAction = true) == SnackbarResult.ActionPerformed) {
+                if (snackbar.showSnackbar(message, actionLabel = copyAddressLabel, withDismissAction = true) == SnackbarResult.ActionPerformed) {
                     val copied = try {
                         clipboard.setText(AnnotatedString(link.targetLabel))
                         true
@@ -169,7 +170,7 @@ fun SettingsScreen(
     val settingsActions = remember(scope, snackbar) {
         SettingsActionRunner(scope,
             pendingChanged = { actionPending = it },
-            reportFailure = { label, failure -> snackbar.showSnackbar("$label: ${failure.message ?: failure::class.java.simpleName}") },
+            reportFailure = { label, failure -> snackbar.showSnackbar("$label: ${failure.userMessage()}") },
             reportResult = { message -> snackbar.showSnackbar(message) })
     }
     fun savePreference(key: String, label: String, action: suspend () -> Unit) {
@@ -800,7 +801,7 @@ private fun PermissionSettings(policy: PermissionPolicyDocument, pending: Set<St
     )
     SectionTitle("Project policy")
     Text(
-        "Category controls preserve more-restrictive matching rules. Agent-specific rules can override Allow or Ask; Deny remains enforced across policy layers.",
+        stringResource(R.string.ui_category_controls_preserve_more_restrictive),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -969,7 +970,7 @@ private fun OpenSourceLicenseList(manifest: OpenSourceLicenseManifest, onLicense
             Modifier.fillMaxWidth(),
             singleLine = true,
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            placeholder = { Text("Search libraries") },
+            placeholder = { Text(stringResource(R.string.ui_search_libraries)) },
         )
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.fillMaxSize()) {
@@ -1013,7 +1014,7 @@ private fun LegalTextPage(title: String, text: String, onBack: () -> Unit, showB
 @Composable
 private fun LegalPageTitle(title: String, onBack: () -> Unit, showBackHeader: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (showBackHeader) IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
+        if (showBackHeader) IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.ui_back)) }
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
     }
     Spacer(Modifier.height(8.dp))
@@ -1128,7 +1129,7 @@ internal fun DeveloperSessionSettings(onOpenNotificationSettings: () -> Unit, on
         }
     }
     Text(
-        "Your keyboard app controls its number row.",
+        stringResource(R.string.ui_your_keyboard_app_controls_its_number_row),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = 8.dp),
@@ -1138,8 +1139,8 @@ internal fun DeveloperSessionSettings(onOpenNotificationSettings: () -> Unit, on
 
 @Composable private fun ComfortableAccessoryKeysRow(checked: Boolean, onChecked: (Boolean) -> Unit, enabled: Boolean = true) {
     ListItem(
-        headlineContent = { Text("Comfortable accessory keys") },
-        supportingContent = { Text("48dp mobile accessory-key row instead of compact 44dp") },
+        headlineContent = { Text(stringResource(R.string.ui_comfortable_accessory_keys)) },
+        supportingContent = { Text(stringResource(R.string.ui_48dp_mobile_accessory_key_row_instead_of_com)) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

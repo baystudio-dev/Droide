@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,17 +37,17 @@ fun TasksSheet(manager: TaskManager, onDismiss: () -> Unit, beforeRun: suspend (
             throw cancelled
         } catch (failure: Exception) {
             tasks = emptyList()
-            error = "Could not load tasks: ${failure.message ?: failure::class.java.simpleName}"
+            error = "Could not load tasks: ${failure.userMessage()}"
         } finally { loading = false }
     }
 
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.86f)) {
-        DroidePanelHeader(title = "Tasks", onClose = onDismiss, actions = {
+        DroidePanelHeader(title = stringResource(R.string.ui_tasks), onClose = onDismiss, actions = {
             running?.let {
                 OutlinedButton(onClick = {
                     controller.stop()
                 }, enabled = !stopping) {
-                    Icon(Icons.Default.Close, null); Spacer(Modifier.width(4.dp)); Text(if (stopping) "Stopping…" else "Stop")
+                    Icon(Icons.Default.Close, null); Spacer(Modifier.width(4.dp)); Text(if (stopping) stringResource(R.string.ui_stopping) else stringResource(R.string.ui_stop))
                 }
             }
         })
@@ -56,7 +58,7 @@ fun TasksSheet(manager: TaskManager, onDismiss: () -> Unit, beforeRun: suspend (
         } else {
             LazyColumn(Modifier.weight(1f)) {
                 if (tasks.isEmpty() && error?.startsWith("Could not load tasks:") != true) item {
-                    Text("No tasks found. Add tasks with command arguments to .droide/tasks.json.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.ui_no_tasks_found_add_tasks_with_command_argume), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(tasks) { task ->
                     ListItem(
@@ -88,7 +90,7 @@ fun TasksSheet(manager: TaskManager, onDismiss: () -> Unit, beforeRun: suspend (
             result?.let { r ->
                 HorizontalDivider()
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${r.task.label}  •  exit ${r.exitCode}  •  ${r.durationMs} ms", style = MaterialTheme.typography.labelLarge)
+                    Text(uiString(R.string.ui_x_exit_x_x_ms, r.task.label, r.exitCode, r.durationMs), style = MaterialTheme.typography.labelLarge)
                     Surface(Modifier.fillMaxWidth().heightIn(max = 240.dp), tonalElevation = 1.dp) {
                         Text(r.output.ifBlank { "(no output)" }, Modifier.verticalScroll(rememberScrollState()).padding(8.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     }

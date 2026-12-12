@@ -143,7 +143,7 @@ fun ProjectDrawer(
     var removalNotice by remember { mutableStateOf<Pair<String, DroideProject?>?>(null) }
 
     Column(Modifier.fillMaxWidth()) {
-        DroidePanelHeader(title = "Projects", onClose = onDismiss)
+        DroidePanelHeader(title = stringResource(R.string.ui_projects), onClose = onDismiss)
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -152,19 +152,19 @@ fun ProjectDrawer(
             OutlinedButton(onClick = { showCloneProject = true }) {
                 Icon(Icons.Default.CloudDownload, null)
                 Spacer(Modifier.width(6.dp))
-                Text("Clone Git")
+                Text(stringResource(R.string.ui_clone_git))
             }
             Spacer(Modifier.width(8.dp))
             FilledTonalButton(onClick = { openOrCreate(false) }, enabled = !creating && !decisionOpen) {
                 Icon(Icons.Default.Add, null)
                 Spacer(Modifier.width(6.dp))
-                Text("New Project")
+                Text(stringResource(R.string.ui_new_project))
             }
             ProjectCatalogRecoveryEntry(manager)
         }
         if (!showNewProject && !decisionOpen) error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Recent projects", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ui_recent_projects), style = MaterialTheme.typography.titleSmall)
             TextButton(
                 enabled = recentProjects.any { it.id != "default" && it.id != active },
                 onClick = {
@@ -174,7 +174,7 @@ fun ProjectDrawer(
                             .onFailure { error = it.message ?: "Could not clear recent projects" }
                     }
                 },
-            ) { Text("Clear Recent") }
+            ) { Text(stringResource(R.string.ui_clear_recent)) }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 420.dp)) {
             items(recentProjects, key = { "recent:${it.id}" }) { project ->
@@ -206,7 +206,7 @@ fun ProjectDrawer(
                     TextButton(onClick = { showOtherProjects = !showOtherProjects }, modifier = Modifier.fillMaxWidth()) {
                         Icon(if (showOtherProjects) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Other projects (${otherProjects.size})")
+                        Text(uiString(R.string.ui_other_projects_x, otherProjects.size))
                     }
                 }
             }
@@ -241,7 +241,7 @@ fun ProjectDrawer(
                     TextButton(onClick = { showStoredProjects = !showStoredProjects }, modifier = Modifier.fillMaxWidth()) {
                         Icon(if (showStoredProjects) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Stored projects (${storedProjects.size})")
+                        Text(uiString(R.string.ui_stored_projects_x, storedProjects.size))
                     }
                 }
                 if (showStoredProjects) {
@@ -267,7 +267,7 @@ fun ProjectDrawer(
                                                 .onFailure { restoreError = project.id to (it.message ?: "Could not restore project") }
                                             restoringId = null
                                         }
-                                    }) { Text(if (restoringId == project.id) "Restoring…" else "Restore") }
+                                    }) { Text(if (restoringId == project.id) stringResource(R.string.ui_restoring) else stringResource(R.string.ui_restore)) }
                                     IconButton(onClick = { requestDeletion(project) }, enabled = restoringId != project.id) {
                                         Icon(Icons.Default.DeleteOutline, stringResource(R.string.project_delete_action))
                                     }
@@ -284,10 +284,10 @@ fun ProjectDrawer(
         OutlinedButton(onClick = onPickSaf, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.FolderOpen, null)
             Spacer(Modifier.width(8.dp))
-            Text("Open folder from device")
+            Text(stringResource(R.string.ui_open_folder_from_device))
         }
         Text(
-            "External folders open through Android's folder picker.",
+            stringResource(R.string.ui_external_folders_open_through_android_s_fold),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -318,14 +318,14 @@ fun ProjectDrawer(
         val template = ProjectTemplateRegistry.byId(templateId) ?: ProjectTemplateRegistry.all.first()
         AlertDialog(
             onDismissRequest = { if (!creating) showNewProject = false },
-            title = { Text("New Project") },
+            title = { Text(stringResource(R.string.ui_new_project)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it.take(120) },
-                        label = { Text("Project name") },
+                        label = { Text(stringResource(R.string.ui_project_name)) },
                         placeholder = { Text(template.name) },
                         singleLine = true,
                         enabled = !creating,
@@ -351,7 +351,7 @@ fun ProjectDrawer(
                     }
                     Text(template.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        "Templates create project files only. Toolchains are installed separately.",
+                        stringResource(R.string.ui_templates_create_project_files_only_toolchai),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -361,9 +361,9 @@ fun ProjectDrawer(
                 Button(
                     enabled = !creating,
                     onClick = { openOrCreate(true) },
-                ) { Text(if (creating) "Creating…" else "Create") }
+                ) { Text(if (creating) stringResource(R.string.ui_creating) else stringResource(R.string.ui_create)) }
             },
-            dismissButton = { TextButton(onClick = { showNewProject = false }, enabled = !creating) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showNewProject = false }, enabled = !creating) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
@@ -377,13 +377,13 @@ fun ProjectDrawer(
                     cloneError = null
                 }
             },
-            title = { Text("Clone Git Repository") },
+            title = { Text(stringResource(R.string.ui_clone_git_repository)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = cloneUrl,
                         onValueChange = { cloneUrl = it.take(2_000) },
-                        label = { Text("Repository URL") },
+                        label = { Text(stringResource(R.string.ui_repository_url)) },
                         placeholder = { Text("https://github.com/owner/repo.git") },
                         singleLine = true,
                         enabled = !cloning,
@@ -391,7 +391,7 @@ fun ProjectDrawer(
                     OutlinedTextField(
                         value = cloneName,
                         onValueChange = { cloneName = it.take(120) },
-                        label = { Text("Project name (optional)") },
+                        label = { Text(stringResource(R.string.ui_project_name_optional)) },
                         placeholder = { Text(suggestedName) },
                         singleLine = true,
                         enabled = !cloning,
@@ -399,16 +399,16 @@ fun ProjectDrawer(
                     OutlinedTextField(
                         value = cloneToken,
                         onValueChange = { cloneToken = it.take(4_096) },
-                        label = { Text("PAT override (optional)") },
+                        label = { Text(stringResource(R.string.ui_pat_override_optional)) },
                         supportingText = {
-                            Text("GitHub account is used for HTTPS URLs. A PAT here is temporary.")
+                            Text(stringResource(R.string.ui_github_account_is_used_for_https_urls_a_pat))
                         },
                         singleLine = true,
                         enabled = !cloning,
                         visualTransformation = PasswordVisualTransformation(),
                     )
                     Text(
-                        "Clones into a private workspace. Failed attempts may leave partial files.",
+                        stringResource(R.string.ui_clones_into_a_private_workspace_failed_attem),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -441,13 +441,13 @@ fun ProjectDrawer(
                             cloning = false
                         }
                     },
-                ) { Text(if (cloning) "Cloning…" else "Clone") }
+                ) { Text(if (cloning) stringResource(R.string.ui_cloning) else stringResource(R.string.ui_clone)) }
             },
             dismissButton = {
                 TextButton(
                     enabled = !cloning,
                     onClick = { showCloneProject = false; cloneToken = ""; cloneError = null },
-                ) { Text("Cancel") }
+                ) { Text(stringResource(R.string.ui_cancel)) }
             },
         )
     }
@@ -462,15 +462,15 @@ fun ProjectDrawer(
     pendingRemoval?.let { project ->
         AlertDialog(
             onDismissRequest = { if (!removing) pendingRemoval = null },
-            title = { Text("Remove workspace?") },
+            title = { Text(stringResource(R.string.ui_remove_workspace)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Remove ${project.name} from Droide's project list?")
-                    Text("Removes this project from the list only. Files and storage usage stay unchanged.")
-                    Text("You can restore it later from Stored projects.")
+                    Text(uiString(R.string.ui_remove_x_from_droide_s_project_list, project.name))
+                    Text(stringResource(R.string.ui_removes_this_project_from_the_list_only_file))
+                    Text(stringResource(R.string.ui_you_can_restore_it_later_from_stored_project))
                     if (project.treeUri != null) {
                         Text(
-                            "The original external folder is kept.",
+                            stringResource(R.string.ui_the_original_external_folder_is_kept),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -495,10 +495,10 @@ fun ProjectDrawer(
                             removing = false
                         }
                     },
-                ) { Text(if (removing) "Removing…" else "Remove Workspace") }
+                ) { Text(if (removing) stringResource(R.string.ui_removing) else stringResource(R.string.ui_remove_workspace_2)) }
             },
             dismissButton = {
-                TextButton(enabled = !removing, onClick = { pendingRemoval = null }) { Text("Cancel") }
+                TextButton(enabled = !removing, onClick = { pendingRemoval = null }) { Text(stringResource(R.string.ui_cancel)) }
             },
         )
     }
@@ -512,21 +512,21 @@ fun ProjectDrawer(
 internal fun WorkspaceRemovalNotice(name: String, outcome: DroideProject?, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (outcome == null) "Workspace not registered" else "Workspace removed") },
+        title = { Text(if (outcome == null) stringResource(R.string.ui_workspace_not_registered) else stringResource(R.string.ui_workspace_removed)) },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (outcome == null) "$name is no longer registered in Droide."
-                    else "$name was removed from Droide's project list.")
+                Text(if (outcome == null) uiString(R.string.ui_x_is_no_longer_registered_in_droide, name)
+                    else uiString(R.string.ui_x_was_removed_from_droide_s_project_list, name))
                 if (outcome != null) {
-                    Text("This action does not move or delete files and does not free storage space.")
-                    Text("Find this project under Stored projects to restore it later.")
-                    Text("Original project location:", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.ui_this_action_does_not_move_or_delete_files_an))
+                    Text(stringResource(R.string.ui_find_this_project_under_stored_projects_to_r))
+                    Text(stringResource(R.string.ui_original_project_location), style = MaterialTheme.typography.bodySmall)
                     SelectionContainer { Text(outcome.rootPath, style = MaterialTheme.typography.bodySmall) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.ui_close)) } },
     )
 }
 
@@ -546,36 +546,36 @@ private fun ProjectHistoryRow(
         headlineContent = { Text(project.name) },
         supportingContent = {
             Text(
-                if (onRestoreRecent != null) "Not in Recent · ${project.rootPath.takeLast(48)}" else project.rootPath.takeLast(56),
+                if (onRestoreRecent != null) uiString(R.string.ui_not_in_recent_x, project.rootPath.takeLast(48)) else project.rootPath.takeLast(56),
                 maxLines = 1,
             )
         },
         trailingContent = {
             Row {
-                if (active) Icon(Icons.Default.Check, contentDescription = "Active project")
+                if (active) Icon(Icons.Default.Check, contentDescription = stringResource(R.string.ui_active_project))
                 if (onRemoveRecent != null || onRestoreRecent != null || onRemoveWorkspace != null || onDeleteProject != null) {
                     Box {
                         IconButton(onClick = { onMenuExpandedChange(true) }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Project actions")
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.ui_project_actions))
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }) {
                             onRemoveRecent?.let { action ->
                                 DropdownMenuItem(
-                                    text = { Text("Remove from Recent") },
+                                    text = { Text(stringResource(R.string.ui_remove_from_recent)) },
                                     leadingIcon = { Icon(Icons.Default.History, null) },
                                     onClick = action,
                                 )
                             }
                             onRestoreRecent?.let { action ->
                                 DropdownMenuItem(
-                                    text = { Text("Add to Recent") },
+                                    text = { Text(stringResource(R.string.ui_add_to_recent)) },
                                     leadingIcon = { Icon(Icons.Default.Restore, null) },
                                     onClick = action,
                                 )
                             }
                             onRemoveWorkspace?.let { action ->
                                 DropdownMenuItem(
-                                    text = { Text("Remove Workspace…") },
+                                    text = { Text(stringResource(R.string.ui_remove_workspace_3)) },
                                     leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, null) },
                                     onClick = action,
                                 )

@@ -150,7 +150,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
             if (busy || !statusText.startsWith("git error:")) CircularProgressIndicator()
             else Column {
                 Text(statusText, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { runRead { refreshState() } }) { Text("Retry") }
+                TextButton(onClick = { runRead { refreshState() } }) { Text(stringResource(R.string.ui_retry)) }
             }
         }
         return
@@ -158,10 +158,10 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
     if (repositoryReady == false) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Default.Source, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("Start Source Control", style = MaterialTheme.typography.titleMedium)
-            Text("This folder is not a Git repository. Initialize creates .git only.", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.ui_start_source_control), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ui_this_folder_is_not_a_git_repository_initiali), style = MaterialTheme.typography.bodyMedium)
             Button(onClick = { runOperation { git.init() } }, enabled = !busy) {
-                Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(if (busy) "Initializing…" else "Initialize Repository")
+                Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(if (busy) stringResource(R.string.ui_initializing) else stringResource(R.string.ui_initialize_repository))
             }
             Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -181,13 +181,13 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(onClick = { runRead { refreshState() } }, enabled = !busy) { Icon(Icons.Default.Refresh, "Refresh") }
-                AssistChip(onClick = { runOperation { git.fetch(token = token.ifBlank { null }) } }, label = { Text("Fetch") }, enabled = !busy)
-                AssistChip(onClick = { runOperation { git.pull(token = token.ifBlank { null }) } }, label = { Text("Pull") }, enabled = !busy)
-                AssistChip(onClick = { runOperation { git.push(token = token.ifBlank { null }) } }, label = { Text("Push") }, enabled = !busy)
-                AssistChip(onClick = { runRead { git.log() } }, label = { Text("Log") }, enabled = !busy)
-                AssistChip(onClick = { runRead { git.diff() } }, label = { Text("Diff") }, enabled = !busy)
-                AssistChip(onClick = { runRead { git.branches() } }, label = { Text("Branches") }, enabled = !busy)
+                IconButton(onClick = { runRead { refreshState() } }, enabled = !busy) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh)) }
+                AssistChip(onClick = { runOperation { git.fetch(token = token.ifBlank { null }) } }, label = { Text(stringResource(R.string.ui_fetch)) }, enabled = !busy)
+                AssistChip(onClick = { runOperation { git.pull(token = token.ifBlank { null }) } }, label = { Text(stringResource(R.string.ui_pull)) }, enabled = !busy)
+                AssistChip(onClick = { runOperation { git.push(token = token.ifBlank { null }) } }, label = { Text(stringResource(R.string.ui_push)) }, enabled = !busy)
+                AssistChip(onClick = { runRead { git.log() } }, label = { Text(stringResource(R.string.ui_log)) }, enabled = !busy)
+                AssistChip(onClick = { runRead { git.diff() } }, label = { Text(stringResource(R.string.ui_diff)) }, enabled = !busy)
+                AssistChip(onClick = { runRead { git.branches() } }, label = { Text(stringResource(R.string.ui_branches)) }, enabled = !busy)
             }
         }
 
@@ -196,8 +196,8 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                 token,
                 { token = it.take(4_096) },
                 Modifier.fillMaxWidth(),
-                label = { Text("PAT override (optional)") },
-                supportingText = { Text("GitHub account is used for HTTPS remotes. A PAT here is temporary.") },
+                label = { Text(stringResource(R.string.ui_pat_override_optional)) },
+                supportingText = { Text(stringResource(R.string.ui_github_account_is_used_for_https_remotes_a_p)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
             )
@@ -208,7 +208,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text("Commit identity", style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.ui_commit_identity), style = MaterialTheme.typography.titleSmall)
                             Text(
                                 identity?.let { "${it.name} <${it.email}>" } ?: "Not configured for this repository",
                                 style = MaterialTheme.typography.bodySmall,
@@ -220,7 +220,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                                 identityEditing = !identityEditing
                                 identityName = identity?.name.orEmpty()
                                 identityEmail = identity?.email.orEmpty()
-                            }, enabled = !busy) { Text(if (identityEditing) "Cancel" else "Edit") }
+                            }, enabled = !busy) { Text(if (identityEditing) stringResource(R.string.ui_cancel) else stringResource(R.string.ui_edit)) }
                         }
                     }
                     if (identityEditing || identity == null) {
@@ -228,7 +228,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                             identityName,
                             { identityName = it.take(200) },
                             Modifier.fillMaxWidth(),
-                            label = { Text("Git user.name") },
+                            label = { Text(stringResource(R.string.ui_git_user_name)) },
                             singleLine = true,
                             enabled = !busy,
                         )
@@ -236,8 +236,8 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                             identityEmail,
                             { identityEmail = it.take(320) },
                             Modifier.fillMaxWidth(),
-                            label = { Text("Git user.email") },
-                            supportingText = { Text("This is commit author metadata, separate from GitHub sign-in credentials.") },
+                            label = { Text(stringResource(R.string.ui_git_user_email)) },
+                            supportingText = { Text(stringResource(R.string.ui_this_is_commit_author_metadata_separate_from)) },
                             singleLine = true,
                             enabled = !busy,
                         )
@@ -253,7 +253,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                                     }
                                 },
                                 enabled = identityName.isNotBlank() && identityEmail.isNotBlank() && !busy,
-                            ) { Text("Save identity") }
+                            ) { Text(stringResource(R.string.ui_save_identity)) }
                             if (identity != null) {
                                 OutlinedButton(onClick = {
                                     runOperation {
@@ -263,7 +263,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                                         identityEditing = true
                                         result
                                     }
-                                }, enabled = !busy) { Text("Clear") }
+                                }, enabled = !busy) { Text(stringResource(R.string.ui_clear)) }
                             }
                         }
                     }
@@ -273,8 +273,8 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
 
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Changes (${working.size})", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { runOperation { git.stageAll() } }, enabled = working.isNotEmpty() && !busy) { Text("Stage all") }
+                Text(uiString(R.string.ui_changes_x, working.size), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { runOperation { git.stageAll() } }, enabled = working.isNotEmpty() && !busy) { Text(stringResource(R.string.ui_stage_all)) }
             }
         }
         items(working, key = { "w:${it.path}:${it.kind}" }) { change ->
@@ -306,7 +306,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
             )
         }
 
-        item { Text("Staged Changes (${staged.size})", style = MaterialTheme.typography.titleMedium) }
+        item { Text(uiString(R.string.ui_staged_changes_x, staged.size), style = MaterialTheme.typography.titleMedium) }
         items(staged, key = { "s:${it.path}:${it.kind}" }) { change ->
             GitChangeRow(
                 change = change,
@@ -324,7 +324,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                 commitMsg,
                 { commitMsg = it.take(500) },
                 Modifier.fillMaxWidth(),
-                label = { Text("Commit message") },
+                label = { Text(stringResource(R.string.ui_commit_message)) },
                 placeholder = { Text("feat: update") },
                 singleLine = true,
             )
@@ -344,33 +344,33 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
             ) {
                 Icon(Icons.Default.Commit, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Commit staged changes")
+                Text(stringResource(R.string.ui_commit_staged_changes))
             }
         }
 
         item { HorizontalDivider() }
-        item { Text("Branches", style = MaterialTheme.typography.titleMedium) }
+        item { Text(stringResource(R.string.ui_branches), style = MaterialTheme.typography.titleMedium) }
         item {
             OutlinedTextField(
                 branch,
                 { branch = it.take(200) },
                 Modifier.fillMaxWidth(),
-                label = { Text("Branch") },
+                label = { Text(stringResource(R.string.ui_branch)) },
                 singleLine = true,
             )
         }
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { runOperation { git.checkout(branch) } }, enabled = branch.isNotBlank() && !busy) { Text("Switch") }
-                OutlinedButton(onClick = { runOperation { git.checkout(branch, create = true) } }, enabled = branch.isNotBlank() && !busy) { Text("Create & switch") }
+                Button(onClick = { runOperation { git.checkout(branch) } }, enabled = branch.isNotBlank() && !busy) { Text(stringResource(R.string.ui_switch)) }
+                OutlinedButton(onClick = { runOperation { git.checkout(branch, create = true) } }, enabled = branch.isNotBlank() && !busy) { Text(stringResource(R.string.ui_create_switch)) }
             }
         }
 
         item { HorizontalDivider() }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Stashes (${stashes.size})", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { runOperation { git.stash(includeUntracked = true) } }, enabled = changes.isNotEmpty() && !busy) { Text("Stash changes") }
+                Text(uiString(R.string.ui_stashes_x, stashes.size), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { runOperation { git.stash(includeUntracked = true) } }, enabled = changes.isNotEmpty() && !busy) { Text(stringResource(R.string.ui_stash_changes)) }
             }
         }
         items(stashes, key = { "${it.index}:${it.id}" }) { stash ->
@@ -379,15 +379,15 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                 supportingContent = { Text(stash.message, maxLines = 2) },
                 trailingContent = {
                     Row {
-                        TextButton(onClick = { runOperation { git.applyStash(stash) } }, enabled = !busy) { Text("Apply") }
-                        IconButton(onClick = { pendingStash = stash }, enabled = !busy) { Icon(Icons.Default.DeleteOutline, "Drop stash") }
+                        TextButton(onClick = { runOperation { git.applyStash(stash) } }, enabled = !busy) { Text(stringResource(R.string.ui_apply)) }
+                        IconButton(onClick = { pendingStash = stash }, enabled = !busy) { Icon(Icons.Default.DeleteOutline, stringResource(R.string.ui_drop_stash)) }
                     }
                 },
             )
         }
 
         item { HorizontalDivider() }
-        item { Text("History (${history.size})", style = MaterialTheme.typography.titleMedium) }
+        item { Text(uiString(R.string.ui_history_x, history.size), style = MaterialTheme.typography.titleMedium) }
         items(history, key = { it.id }) { commit ->
             ListItem(
                 headlineContent = { Text(commit.subject.ifBlank { "(no subject)" }, maxLines = 2) },
@@ -403,7 +403,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
 
         item { HorizontalDivider() }
         item {
-            Text("Git output", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ui_git_output), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
             Card(Modifier.fillMaxWidth()) {
                 Text(
@@ -427,7 +427,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                     }
                 }
             },
-            confirmButton = { TextButton(enabled = !diffBusy, onClick = { diffTitle = null }) { Text("Close") } },
+            confirmButton = { TextButton(enabled = !diffBusy, onClick = { diffTitle = null }) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 
@@ -435,7 +435,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
         val preview = conflictPreview?.takeIf { it.path == change.path }
         AlertDialog(
             onDismissRequest = { if (!conflictBusy) pendingResolve = null },
-            title = { Text("Resolve merge conflict", maxLines = 2) },
+            title = { Text(stringResource(R.string.ui_resolve_merge_conflict), maxLines = 2) },
             text = {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
@@ -445,12 +445,12 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                     conflictError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (conflictBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (!conflictBusy && preview?.blocks?.isEmpty() == true && conflictError == null) {
-                        Text("No conflict markers remain. Review the file, then mark it resolved and stage it.")
+                        Text(stringResource(R.string.ui_no_conflict_markers_remain_review_the_file_t))
                     }
                     if (preview != null) preview.blocks.forEach { block ->
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Conflict ${block.index + 1}", style = MaterialTheme.typography.titleSmall)
+                                Text(uiString(R.string.ui_conflict_x, block.index + 1), style = MaterialTheme.typography.titleSmall)
                                 ConflictVersion("Current · ${block.currentLabel}", block.current)
                                 block.base?.let { ConflictVersion("Base", it) }
                                 ConflictVersion("Incoming · ${block.incomingLabel}", block.incoming)
@@ -495,12 +495,12 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                         pendingResolve = null
                         runOperation { git.stage(change.path, allowConflictResolution = true) }
                     },
-                ) { Text("Mark resolved & stage") }
+                ) { Text(stringResource(R.string.ui_mark_resolved_stage)) }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { onOpen(change.path); pendingResolve = null }, enabled = !conflictBusy) { Text("Open file") }
-                    TextButton(onClick = { pendingResolve = null }, enabled = !conflictBusy) { Text("Close") }
+                    TextButton(onClick = { onOpen(change.path); pendingResolve = null }, enabled = !conflictBusy) { Text(stringResource(R.string.ui_open_file)) }
+                    TextButton(onClick = { pendingResolve = null }, enabled = !conflictBusy) { Text(stringResource(R.string.ui_close)) }
                 }
             },
         )
@@ -521,20 +521,20 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
     pendingDiscard?.let { change ->
         AlertDialog(
             onDismissRequest = { pendingDiscard = null },
-            title = { Text("Discard changes?") },
+            title = { Text(stringResource(R.string.ui_discard_changes)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FileIdentityLabel(change.path, change.path, iconSize = 18.dp, monospaced = true)
-                    Text("Discard this working-tree change? It cannot be recovered.")
+                    Text(stringResource(R.string.ui_discard_this_working_tree_change_it_cannot_b))
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     pendingDiscard = null
                     runOperation { git.discardWorkingTree(change) }
-                }) { Text("Discard") }
+                }) { Text(stringResource(R.string.ui_discard)) }
             },
-            dismissButton = { TextButton(onClick = { pendingDiscard = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pendingDiscard = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 }
@@ -576,8 +576,8 @@ private fun GitChangeRow(
         leadingContent = { SuggestionChip(onClick = onOpen, enabled = change.kind != GitChangeKind.DELETED, label = { Text(marker) }) },
         trailingContent = {
             Row {
-                IconButton(onClick = onDiff, enabled = enabled) { Icon(Icons.Default.Difference, "View diff") }
-                if (onDiscard != null) IconButton(onClick = onDiscard, enabled = enabled) { Icon(Icons.Default.Restore, "Discard") }
+                IconButton(onClick = onDiff, enabled = enabled) { Icon(Icons.Default.Difference, stringResource(R.string.ui_view_diff)) }
+                if (onDiscard != null) IconButton(onClick = onDiscard, enabled = enabled) { Icon(Icons.Default.Restore, stringResource(R.string.ui_discard)) }
                 TextButton(onClick = primaryAction, enabled = enabled) { Text(primaryLabel) }
             }
         },

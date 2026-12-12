@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -85,12 +87,12 @@ fun ModelPickerSheet(
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Models", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.ui_models), style = MaterialTheme.typography.titleMedium)
                     provider?.let { ProviderIdentityLabel(it.id, it.name, iconSize = 20.dp) }
                 }
-                Text("Models available from this provider", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                Text(stringResource(R.string.ui_models_available_from_this_provider), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
-            IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close model picker") }
+            IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_model_picker)) }
         }
 
         if (connected) {
@@ -98,21 +100,21 @@ fun ModelPickerSheet(
                 value = query,
                 onValueChange = { query = it.take(160) },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search ${provider?.name ?: providerId} models…") },
+                placeholder = { Text(uiString(R.string.ui_search_x_models, provider?.name ?: providerId)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 singleLine = true,
-                supportingText = { Text("Search by ID, display name, vision, tools, or reasoning") },
+                supportingText = { Text(stringResource(R.string.ui_search_by_id_display_name_vision_tools_or_re)) },
             )
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { message ->
             Surface(color = DroideColors.Warning.copy(alpha = .08f), shape = MaterialTheme.shapes.small) {
                 WorkspaceNotice(PROVIDER_MODELS_NOTICE, message, color = DroideColors.Warning, owner = providerId, actions = {
-                    if (provider != null && !connected) TextButton(onClick = onConnectProvider) { Text("Connect") }
+                    if (provider != null && !connected) TextButton(onClick = onConnectProvider) { Text(stringResource(R.string.ui_connect)) }
                     else if (provider != null) TextButton(onClick = {
                         dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, providerId))
                         retryNonce++
-                    }) { Text("Retry") }
+                    }) { Text(stringResource(R.string.ui_retry)) }
                 })
             }
         }
@@ -136,7 +138,7 @@ fun ModelPickerSheet(
             }
         }
         if (connected && !loading && visibleModels.isEmpty() && error == null) {
-            Text("No matching model returned by this provider.", style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
+            Text(stringResource(R.string.ui_no_matching_model_returned_by_this_provider), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
         }
     }
 }

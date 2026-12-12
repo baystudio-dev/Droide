@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -65,7 +67,7 @@ internal fun DroideEditorTabs(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FileTypeBrandIcon(path, size = 16.dp)
-                    if (dirty) Icon(Icons.Default.Circle, "Unsaved", Modifier.size(7.dp), tint = DroideColors.Primary)
+                    if (dirty) Icon(Icons.Default.Circle, stringResource(R.string.ui_unsaved), Modifier.size(7.dp), tint = DroideColors.Primary)
                     Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                     IconButton(onClick = { onClose(path) }, modifier = Modifier.size(DroideDimensions.EditorTabBar)) { Icon(Icons.Default.Close, "Close ${path.substringAfterLast('/')}", Modifier.size(16.dp)) }
                 }

@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,20 +34,20 @@ fun AgentHistoryDrawer(
 ) {
     var tab by rememberSaveable { mutableStateOf(if (selectedBackendId == "droide") 0 else 1) }
     Column(Modifier.fillMaxWidth()) {
-        DroidePanelHeader(title = "Agent History", onClose = onDismiss)
+        DroidePanelHeader(title = stringResource(R.string.ui_header_agent_history), onClose = onDismiss)
         TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Droide History") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Plugin History") })
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.ui_droide_history)) })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.ui_plugin_history)) })
         }
         if (!selectionEnabled) Text(
-            "A task is running. You can browse history; finish it or use Stop before opening another conversation.",
+            stringResource(R.string.ui_a_task_is_running_you_can_browse_history_fin),
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
         )
         if (tab == 0) SessionDrawer(manager, onPickDroide, showHeader = false, selectionEnabled = selectionEnabled, onDeleted = onDroideDeleted)
         else if (pluginHistory != null) PluginHistoryDrawer(
             pluginHistory, selectedBackendId.takeUnless { it == "droide" }, selectionEnabled, onPickPlugin, onPluginDeleted,
         )
-        else Text("Plugin history is unavailable in this workspace.", Modifier.padding(16.dp))
+        else Text(stringResource(R.string.ui_plugin_history_is_unavailable_in_this_worksp), Modifier.padding(16.dp))
     }
 }
 
@@ -111,25 +113,25 @@ private fun PluginHistoryDrawer(
             Box {
                 TextButton(onClick = { filterMenu = true }) {
                     Text(WorkspaceAgentPluginCatalog.entries.firstOrNull { it.id == filter }?.displayName ?: filter ?: "All plugins")
-                    Icon(Icons.Default.ArrowDropDown, "Filter plugin history")
+                    Icon(Icons.Default.ArrowDropDown, stringResource(R.string.ui_filter_plugin_history))
                 }
                 DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
-                    DropdownMenuItem(text = { Text("All plugins") }, onClick = { filter = null; filterMenu = false })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.ui_all_plugins)) }, onClick = { filter = null; filterMenu = false })
                     WorkspaceAgentPluginCatalog.entries.forEach { spec ->
                         DropdownMenuItem(text = { Text(spec.displayName) }, onClick = { filter = spec.id; filterMenu = false })
                     }
                 }
             }
-            IconButton(onClick = { refresh++ }, enabled = !working) { Icon(Icons.Default.Refresh, "Refresh plugin history") }
+            IconButton(onClick = { refresh++ }, enabled = !working) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_plugin_history)) }
         }
         OutlinedTextField(
             value = query, onValueChange = { query = it.take(200) }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Search plugin history") }, singleLine = true,
+            label = { Text(stringResource(R.string.ui_search_plugin_history)) }, singleLine = true,
             leadingIcon = { Icon(Icons.Default.Search, null) },
         )
         if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
-        if (olderPages > 0) TextButton(onClick = { refresh++ }, enabled = !working) { Text("Latest conversations") }
+        if (olderPages > 0) TextButton(onClick = { refresh++ }, enabled = !working) { Text(stringResource(R.string.ui_latest_conversations)) }
         LazyColumn(Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(entries, key = { it.id }) { entry ->
                 val agentName = WorkspaceAgentPluginCatalog.entries.firstOrNull { it.id == entry.agentId }?.displayName ?: entry.agentId
@@ -139,7 +141,7 @@ private fun PluginHistoryDrawer(
                             headlineContent = { Text(entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall) },
                             supportingContent = {
                                 Column {
-                                    Text("$agentName · ${entry.messageCount} messages", style = MaterialTheme.typography.labelSmall)
+                                    Text(uiString(R.string.ui_x_x_messages, agentName, entry.messageCount), style = MaterialTheme.typography.labelSmall)
                                     Text("${formatter.format(Date(entry.updatedAt))} · ${entry.status.name.lowercase().replaceFirstChar(Char::uppercaseChar)}", style = MaterialTheme.typography.labelSmall)
                                 }
                             },
@@ -147,23 +149,23 @@ private fun PluginHistoryDrawer(
                         )
                         IconButton(
                             onClick = { deleteTarget = entry }, enabled = selectionEnabled && !working && entry.status != PluginHistoryStatus.RUNNING,
-                        ) { Icon(Icons.Default.Delete, "Delete plugin conversation ${entry.title}") }
+                        ) { Icon(Icons.Default.Delete, uiString(R.string.ui_delete_plugin_conversation_x, entry.title)) }
                     }
                 }
             }
             if (entries.isEmpty() && !working && error == null) item {
-                Text("No saved plugin conversations match this filter.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_no_saved_plugin_conversations_match_this_fil), style = MaterialTheme.typography.bodySmall)
             }
             if (cursor != null) item {
-                TextButton(onClick = { olderPage() }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("Older conversations") }
+                TextButton(onClick = { olderPage() }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_older_conversations)) }
             }
         }
     }
     deleteTarget?.let { entry ->
         AlertDialog(
             onDismissRequest = { if (!actionWorking) deleteTarget = null },
-            title = { Text("Delete saved conversation?") },
-            text = { Text("Delete “${entry.title}” from Droide history? The CLI's own history and project files are kept.") },
+            title = { Text(stringResource(R.string.ui_delete_saved_conversation)) },
+            text = { Text(uiString(R.string.ui_delete_x_from_droide_history_the_cli_s_own_h, entry.title)) },
             confirmButton = {
                 TextButton(enabled = selectionEnabled && !actionWorking, onClick = {
                     actionWorking = true
@@ -171,9 +173,9 @@ private fun PluginHistoryDrawer(
                         try { history.delete(entry.id); onDeleted(entry); deleteTarget = null; refresh++ }
                         finally { actionWorking = false }
                     }
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.ui_delete)) }
             },
-            dismissButton = { TextButton(enabled = !actionWorking, onClick = { deleteTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !actionWorking, onClick = { deleteTarget = null }) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 }

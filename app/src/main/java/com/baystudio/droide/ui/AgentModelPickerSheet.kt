@@ -1,5 +1,7 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.ui.res.stringResource
+import com.baystudio.droide.R
 import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -145,7 +147,7 @@ fun AgentModelPickerMenu(
             Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("CHOOSE MODEL", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            Text(stringResource(R.string.ui_choose_model), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             TextButton(
                 onClick = {
                     browsingLocal = !browsingLocal
@@ -156,7 +158,7 @@ fun AgentModelPickerMenu(
             ) {
                 ProviderBrandMark(LocalLlamaServerPolicy.PROVIDER_ID, null, 14.dp)
                 Spacer(Modifier.width(4.dp))
-                Text(if (browsingLocal) "Cloud" else "Local ${localState.models.size}", style = MaterialTheme.typography.labelSmall)
+                Text(if (browsingLocal) stringResource(R.string.ui_cloud) else uiString(R.string.ui_local_x, localState.models.size), style = MaterialTheme.typography.labelSmall)
             }
             if (!browsingLocal) {
                 TextButton(
@@ -168,7 +170,7 @@ fun AgentModelPickerMenu(
                 ) {
                     ProviderIdentityLabel(selectedProvider.id, selectedProvider.name, iconSize = 15.dp)
                     Spacer(Modifier.width(2.dp))
-                    Icon(Icons.Default.ArrowDropDown, "Choose provider", Modifier.size(15.dp))
+                    Icon(Icons.Default.ArrowDropDown, stringResource(R.string.ui_choose_provider), Modifier.size(15.dp))
                 }
             }
         }
@@ -178,7 +180,7 @@ fun AgentModelPickerMenu(
                 value = localQuery,
                 onValueChange = { localQuery = it.take(PICKER_QUERY_MAX_CHARS) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 4.dp),
-                placeholder = { Text("Search certified local GGUF…") },
+                placeholder = { Text(stringResource(R.string.ui_search_certified_local_gguf)) },
                 leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(17.dp)) },
                 singleLine = true,
                 enabled = !localState.busy,
@@ -188,21 +190,21 @@ fun AgentModelPickerMenu(
                 localState.progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth().padding(horizontal = 7.dp)) }
                     ?: LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 7.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(localState.message ?: "Preparing local model runtime", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted, maxLines = 2)
-                    TextButton(onClick = { localJob?.cancel() }) { Text("Cancel") }
+                    Text(localState.message ?: stringResource(R.string.ui_preparing_local_model_runtime), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted, maxLines = 2)
+                    TextButton(onClick = { localJob?.cancel() }) { Text(stringResource(R.string.ui_cancel)) }
                 }
             } else if (localState.message != null) {
                 DismissibleNotice(localState.message.orEmpty(),
                     color = if (localState.phase == LocalLlamaAgentModelController.Phase.FAILED) DroideColors.Warning else DroideColors.Muted,
                     ownerKey = localModels, actions = {
                         IconButton(onClick = { scope.launchUiCatching(onError = { error = "Cannot refresh local models: ${it.message}" }) { localModels.refresh() } }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Refresh, "Refresh certified local models", Modifier.size(16.dp))
+                            Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh_certified_local_models), Modifier.size(16.dp))
                         }
                     })
             }
             if (!localState.busy && visibleLocalModels.isEmpty()) {
                 Text(
-                    "No certified local model. Import one in Settings → Providers & Models.",
+                    stringResource(R.string.ui_no_certified_local_model_import_one_in_setti),
                     Modifier.padding(10.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = DroideColors.Muted,
@@ -229,7 +231,7 @@ fun AgentModelPickerMenu(
                                 )
                             }
                         },
-                        trailingIcon = if (selected) {{ Icon(Icons.Default.Check, "Selected local model", tint = DroideColors.Primary) }} else null,
+                        trailingIcon = if (selected) {{ Icon(Icons.Default.Check, stringResource(R.string.ui_selected_local_model), tint = DroideColors.Primary) }} else null,
                         onClick = {
                             if (localJob?.isActive == true) return@DropdownMenuItem
                             localJob = scope.launch {
@@ -251,7 +253,7 @@ fun AgentModelPickerMenu(
                 value = providerQuery,
                 onValueChange = { providerQuery = it.take(PICKER_QUERY_MAX_CHARS) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 4.dp),
-                placeholder = { Text("Search providers…") },
+                placeholder = { Text(stringResource(R.string.ui_search_providers)) },
                 leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(17.dp)) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodySmall,
@@ -273,8 +275,8 @@ fun AgentModelPickerMenu(
                             }
                         },
                         trailingIcon = when {
-                            provider.id == selectedProvider.id -> {{ Icon(Icons.Default.Check, "Selected provider", tint = DroideColors.Primary) }}
-                            !connected -> {{ Icon(Icons.Default.Lock, "Not connected", Modifier.size(14.dp), tint = DroideColors.Muted) }}
+                            provider.id == selectedProvider.id -> {{ Icon(Icons.Default.Check, stringResource(R.string.ui_selected_provider), tint = DroideColors.Primary) }}
+                            !connected -> {{ Icon(Icons.Default.Lock, stringResource(R.string.ui_not_connected), Modifier.size(14.dp), tint = DroideColors.Muted) }}
                             else -> null
                         },
                         onClick = {
@@ -286,14 +288,14 @@ fun AgentModelPickerMenu(
                 }
             }
             if (visibleProviders.isEmpty()) {
-                Text("No matching provider.", Modifier.padding(10.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                Text(stringResource(R.string.ui_no_matching_provider), Modifier.padding(10.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
         } else {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it.take(PICKER_QUERY_MAX_CHARS) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 4.dp),
-                placeholder = { Text("Search models…") },
+                placeholder = { Text(stringResource(R.string.ui_search_models)) },
                 leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(17.dp)) },
                 singleLine = true,
                 enabled = connectedProviders[selectedProvider.id] == true,
@@ -303,24 +305,24 @@ fun AgentModelPickerMenu(
             error?.let { message ->
                 WorkspaceNotice(PROVIDER_MODELS_NOTICE, message, color = DroideColors.Warning, owner = selectedProvider.id, actions = {
                     if (connectedProviders[selectedProvider.id] != true) {
-                        TextButton(onClick = { onConnectProvider(selectedProvider.id) }) { Text("Connect") }
+                        TextButton(onClick = { onConnectProvider(selectedProvider.id) }) { Text(stringResource(R.string.ui_connect)) }
                     } else {
                         TextButton(onClick = {
                             dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, selectedProvider.id))
                             retryNonce++
-                        }) { Text("Retry") }
+                        }) { Text(stringResource(R.string.ui_retry)) }
                     }
                 })
             }
             if (!loading && error == null && visibleModels.isEmpty()) {
-                Text("No matching model returned by this provider.", Modifier.padding(10.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                Text(stringResource(R.string.ui_no_matching_model_returned_by_this_provider), Modifier.padding(10.dp), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
             ModelPickerMenuList(menuWidth, if (landscape) 175.dp else 225.dp) {
                 items(visibleModels, key = { it }) { model ->
                     val selected = selectedProvider.id == currentProviderId && model == currentModel
                     DropdownMenuItem(
                         text = { ModelPickerRow(selectedProvider, model) },
-                        trailingIcon = if (selected) {{ Icon(Icons.Default.Check, "Selected model", tint = DroideColors.Primary) }} else null,
+                        trailingIcon = if (selected) {{ Icon(Icons.Default.Check, stringResource(R.string.ui_selected_model), tint = DroideColors.Primary) }} else null,
                         onClick = { onPick(selectedProvider.id, model); onDismiss() },
                     )
                 }
@@ -330,14 +332,14 @@ fun AgentModelPickerMenu(
         HorizontalDivider(color = DroideColors.Border)
         if (browsingLocal) {
             DropdownMenuItem(
-                text = { Text("Refresh certified local models") },
+                text = { Text(stringResource(R.string.ui_refresh_certified_local_models)) },
                 leadingIcon = { Icon(Icons.Default.Refresh, null) },
                 enabled = !localState.busy,
                 onClick = { scope.launchUiCatching(onError = { error = "Cannot refresh local models: ${it.message}" }) { localModels.refresh() } },
             )
         } else {
             DropdownMenuItem(
-                text = { Text("Connect Provider") },
+                text = { Text(stringResource(R.string.ui_connect_provider)) },
                 leadingIcon = { Icon(Icons.Default.AddLink, null) },
                 onClick = { onConnectProvider(selectedProvider.id) },
             )
@@ -437,7 +439,7 @@ fun AgentModelPickerSheet(
             value = providerQuery,
             onValueChange = { providerQuery = it.take(PICKER_QUERY_MAX_CHARS) },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search provider…") },
+            placeholder = { Text(stringResource(R.string.ui_search_provider)) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodySmall,
@@ -461,8 +463,8 @@ fun AgentModelPickerSheet(
                     },
                     trailingContent = {
                         when {
-                            selectedProvider.id == provider.id -> Icon(Icons.Default.Check, "Selected provider", tint = DroideColors.Primary)
-                            !connected -> Icon(Icons.Default.Lock, "Not connected", Modifier.size(14.dp), tint = DroideColors.Muted)
+                            selectedProvider.id == provider.id -> Icon(Icons.Default.Check, stringResource(R.string.ui_selected_provider), tint = DroideColors.Primary)
+                            !connected -> Icon(Icons.Default.Lock, stringResource(R.string.ui_not_connected), Modifier.size(14.dp), tint = DroideColors.Muted)
                         }
                     },
                     modifier = Modifier.clickable { selectedProviderId = provider.id },
@@ -471,7 +473,7 @@ fun AgentModelPickerSheet(
             }
         }
         if (visibleProviders.isEmpty()) {
-            Text("No matching provider.", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            Text(stringResource(R.string.ui_no_matching_provider), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
         }
     }
 
@@ -480,7 +482,7 @@ fun AgentModelPickerSheet(
             value = query,
             onValueChange = { query = it.take(PICKER_QUERY_MAX_CHARS) },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search ${selectedProvider.name} models…") },
+            placeholder = { Text(uiString(R.string.ui_search_x_models, selectedProvider.name)) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             singleLine = true,
             enabled = connectedProviders[selectedProvider.id] == true,
@@ -490,12 +492,12 @@ fun AgentModelPickerSheet(
             Surface(color = DroideColors.Warning.copy(alpha = .08f), shape = MaterialTheme.shapes.small) {
                 WorkspaceNotice(PROVIDER_MODELS_NOTICE, message, color = DroideColors.Warning, owner = selectedProvider.id, actions = {
                     if (connectedProviders[selectedProvider.id] != true) {
-                        TextButton(onClick = { onConnectProvider(selectedProvider.id) }) { Text("Connect") }
+                        TextButton(onClick = { onConnectProvider(selectedProvider.id) }) { Text(stringResource(R.string.ui_connect)) }
                     } else {
                         TextButton(onClick = {
                             dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, selectedProvider.id))
                             retryNonce++
-                        }) { Text("Retry") }
+                        }) { Text(stringResource(R.string.ui_retry)) }
                     }
                 })
             }
@@ -508,13 +510,13 @@ fun AgentModelPickerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ModelPickerRow(selectedProvider, model, Modifier.weight(1f))
-                    if (selected) Icon(Icons.Default.Check, "Selected model", tint = DroideColors.Primary)
+                    if (selected) Icon(Icons.Default.Check, stringResource(R.string.ui_selected_model), tint = DroideColors.Primary)
                 }
                 HorizontalDivider(color = DroideColors.Border.copy(alpha = .6f))
             }
         }
         if (!loading && error == null && visibleModels.isEmpty()) {
-            Text("No matching model returned by this provider.", style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
+            Text(stringResource(R.string.ui_no_matching_model_returned_by_this_provider), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
         }
     }
 
@@ -526,11 +528,11 @@ fun AgentModelPickerSheet(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Choose model", style = MaterialTheme.typography.titleMedium)
-                Text("Live models from connected providers", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                Text(stringResource(R.string.ui_choose_model_2), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.ui_live_models_from_connected_providers), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
             OutlinedButton(onClick = { onConnectProvider(selectedProvider.id) }) {
-                Icon(Icons.Default.AddLink, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Connect Provider")
+                Icon(Icons.Default.AddLink, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ui_connect_provider))
             }
         }
         if (twoPane) {
@@ -543,7 +545,7 @@ fun AgentModelPickerSheet(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), content = providerSelector)
             Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), content = modelPane)
         }
-        TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Close") }
+        TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_close)) }
     }
 }
 
