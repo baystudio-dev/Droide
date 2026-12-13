@@ -35,6 +35,7 @@ jobs:
             tail -n 50 "$RUNNER_TEMP/emulator.log"
             exit 1
           fi
+          python3 -B -c 'import json; print("::notice title=android-update.json::" + json.dumps(json.load(open("android-update.json")), separators=(",", ":")))'
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: verified-signed-upgrade
