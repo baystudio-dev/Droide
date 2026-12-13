@@ -1,0 +1,28 @@
+name: Report Droide 1.03.12 CI artifacts
+on:
+  push:
+    branches: ['verify/ci-artifacts-1.03.12']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download and hash the F-Droid source build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 49075331028 49075330909; do
+            mkdir -p "$run/apk" "$run/tests"
+            gh run download "$run" -n droide-fdroid-source-release -D "$run/apk"
+            gh run download "$run" -n droide-host-regression-reports -D "$run/tests"
+            python3 -B report_ci_artifacts.py "$run"
+          done
