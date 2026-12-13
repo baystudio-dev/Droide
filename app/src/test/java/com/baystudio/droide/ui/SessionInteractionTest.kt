@@ -93,6 +93,7 @@ class SessionInteractionTest {
         awaitSessionUi { compose.onAllNodesWithContentDescription("Delete").fetchSemanticsNodes().size == 2 }
         assertEquals(2, runBlocking { manager.count() })
         compose.onAllNodesWithContentDescription("Delete")[0].performClick()
+        compose.onNodeWithText("Delete").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Delete").fetchSemanticsNodes().size == 1 }
         assertEquals(1, runBlocking { manager.count() })
         compose.onNodeWithContentDescription("Refresh sessions").assertIsEnabled()
@@ -108,6 +109,7 @@ class SessionInteractionTest {
         }
         assertEquals(1, runBlocking { manager.count() })
         compose.onNodeWithContentDescription("Delete").assertIsEnabled().performClick()
+        compose.onNodeWithText("Delete").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Delete").fetchSemanticsNodes().isEmpty() }
         assertEquals(0, runBlocking { manager.count() })
         compose.onNodeWithContentDescription("Refresh sessions").assertIsEnabled()

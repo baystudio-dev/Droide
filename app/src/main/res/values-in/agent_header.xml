@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_header_status_ready">Agen siap</string>
+    <string name="agent_header_status_working">Agen bekerja</string>
+    <string name="agent_header_status_attention">Agen perlu perhatian</string>
+    <string name="agent_header_status_setup">Agen belum disiapkan</string>
+    <string name="agent_header_messages_none">Belum ada pesan</string>
+    <string name="agent_header_working">Bekerja…</string>
+    <string name="agent_header_close">Tutup %1$s</string>
+    <string name="agent_header_recent_sessions">Sesi terbaru</string>
+    <string name="agent_header_section_droide">Sesi Droide</string>
+    <string name="agent_header_section_plugin">Sesi plugin</string>
+    <string name="agent_header_no_droide">Belum ada sesi Droide</string>
+    <string name="agent_header_no_plugin">Belum ada sesi plugin</string>
+    <string name="agent_header_all_history">Semua riwayat sesi…</string>
+    <string name="agent_header_busy_note">Selesaikan atau hentikan tugas aktif untuk berpindah atau menghapus sesi.</string>
+    <string name="agent_header_delete_session">Hapus sesi %1$s</string>
+    <string name="agent_header_delete_title">Hapus sesi ini?</string>
+    <string name="agent_header_delete_droide_body">“%1$s” akan dihapus permanen dari riwayat Droide.</string>
+    <string name="agent_header_just_now">Baru saja</string>
+    <string name="agent_header_load_failed">Tidak dapat memuat sesi</string>
+    <string name="plugin_history_status_running">Berjalan</string>
+    <string name="plugin_history_status_completed">Selesai</string>
+    <string name="plugin_history_status_stopped">Dihentikan</string>
+    <string name="plugin_history_status_failed">Gagal</string>
+    <string name="plugin_history_status_interrupted">Terputus</string>
+    <plurals name="agent_header_message_count">
+        <item quantity="other">%1$d pesan</item>
+    </plurals>
+</resources>

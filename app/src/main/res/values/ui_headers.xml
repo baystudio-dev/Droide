@@ -13,7 +13,6 @@
     <string name="ui_header_isolated_workspaces">Isolated Workspaces</string>
     <string name="ui_header_problem_count_one">%1$s issue</string>
     <string name="ui_header_problem_count_other">%1$s issues</string>
-    <string name="ui_agent_header_subtitle">%1$s · Droide Agent · current project</string>
     <string name="ui_agent_session_placeholder_title">Agent session</string>
     <string name="ui_new_x_session">New %1$s session</string>
     <string name="ui_editor_recovery_read_failed">Editor recovery could not be read. Saved drafts were kept.</string>

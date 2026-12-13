@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_header_status_ready">Agent ready</string>
+    <string name="agent_header_status_working">Agent working</string>
+    <string name="agent_header_status_attention">Agent needs attention</string>
+    <string name="agent_header_status_setup">Agent not set up</string>
+    <string name="agent_header_messages_none">No messages yet</string>
+    <string name="agent_header_working">Working…</string>
+    <string name="agent_header_close">Close %1$s</string>
+    <string name="agent_header_recent_sessions">Recent sessions</string>
+    <string name="agent_header_section_droide">Droide sessions</string>
+    <string name="agent_header_section_plugin">Plugin sessions</string>
+    <string name="agent_header_no_droide">No saved Droide sessions</string>
+    <string name="agent_header_no_plugin">No saved plugin sessions</string>
+    <string name="agent_header_all_history">All session history…</string>
+    <string name="agent_header_busy_note">Finish or stop the active task to switch or delete sessions.</string>
+    <string name="agent_header_delete_session">Delete session %1$s</string>
+    <string name="agent_header_delete_title">Delete this session?</string>
+    <string name="agent_header_delete_droide_body">“%1$s” will be permanently removed from Droide history.</string>
+    <string name="agent_header_just_now">Just now</string>
+    <string name="agent_header_load_failed">Cannot load sessions</string>
+    <string name="plugin_history_status_running">Running</string>
+    <string name="plugin_history_status_completed">Completed</string>
+    <string name="plugin_history_status_stopped">Stopped</string>
+    <string name="plugin_history_status_failed">Failed</string>
+    <string name="plugin_history_status_interrupted">Interrupted</string>
+    <plurals name="agent_header_message_count">
+        <item quantity="one">%1$d message</item>
+        <item quantity="other">%1$d messages</item>
+    </plurals>
+</resources>

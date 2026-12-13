@@ -108,7 +108,6 @@
     <string name="ui_choose_model_2">Choose model</string>
     <string name="ui_live_models_from_connected_providers">Live models from connected providers</string>
     <string name="ui_new_agent_session">New agent session</string>
-    <string name="ui_agent_sessions">Agent sessions</string>
     <string name="ui_cli_uses_its_saved_working_copy_save_editor">CLI uses its saved working copy. Save editor changes to include them.</string>
     <string name="ui_ask_about_the_project_edit_files_or_run_tool">Ask about the project, edit files, or run tools.</string>
     <string name="ui_showing_the_latest_16_attachments_x_earlier">Showing the latest 16 attachments; %1$s earlier attachments remain in the completed conversation.</string>

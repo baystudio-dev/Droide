@@ -33,6 +33,8 @@ fun SessionDrawer(
     val scope = rememberWorkspaceCoroutineScope()
     var actionError by remember(manager) { mutableStateOf<String?>(null) }
     var working by remember(manager) { mutableStateOf(false) }
+    // Deleting a saved conversation is permanent, so it always asks first (same as plugin history).
+    var deleteTarget by remember(manager) { mutableStateOf<SessionSummary?>(null) }
     val titleRevision by manager.titleRevision.collectAsState()
     LaunchedEffect(manager, titleRevision) {
         runSuspendCatching { manager.listSummaries() }
@@ -80,11 +82,7 @@ fun SessionDrawer(
                                 checkNotNull(manager.fork(s.id)) { "Cannot fork this session. It needs a complete conversation history." }
                                 sessions = manager.listSummaries()
                             } }, enabled = !working && selectionEnabled, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.CallSplit, stringResource(R.string.ui_fork), modifier = Modifier.size(18.dp)) }
-                            IconButton(onClick = { runAction {
-                                manager.delete(s.id)
-                                onDeleted(s.id)
-                                sessions = manager.listSummaries()
-                            } }, enabled = !working && selectionEnabled, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Delete, stringResource(R.string.ui_delete), modifier = Modifier.size(18.dp)) }
+                            IconButton(onClick = { deleteTarget = s }, enabled = !working && selectionEnabled, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Delete, stringResource(R.string.ui_delete), modifier = Modifier.size(18.dp)) }
                         }
                     }
                 }
@@ -92,5 +90,23 @@ fun SessionDrawer(
             if (sessions.isEmpty()) item { Text(stringResource(R.string.ui_no_saved_sessions), style = MaterialTheme.typography.bodySmall) }
         }
         }
+    }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.agent_header_delete_title)) },
+            text = { Text(stringResource(R.string.agent_header_delete_droide_body, target.title)) },
+            confirmButton = {
+                TextButton(enabled = !working && selectionEnabled, onClick = {
+                    deleteTarget = null
+                    runAction {
+                        manager.delete(target.id)
+                        onDeleted(target.id)
+                        sessions = manager.listSummaries()
+                    }
+                }) { Text(stringResource(R.string.ui_delete)) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.ui_cancel)) } },
+        )
     }
 }

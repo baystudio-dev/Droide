@@ -308,6 +308,7 @@ class AgentChatMediaUiTest {
             }) }
             compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Delete").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("Delete").performClick()
+            compose.onNodeWithText("Delete").performClick()
             compose.waitUntil(5_000) { agent.currentSessionId == null }
             assertFalse(state.isCurrentMediaDraft(oldToken))
             assertEquals("", state.input.value)

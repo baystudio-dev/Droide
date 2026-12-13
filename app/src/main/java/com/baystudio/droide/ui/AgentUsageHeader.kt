@@ -5,15 +5,17 @@ import com.baystudio.droide.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +33,8 @@ internal fun AgentUsageHeaderButton(context: AgentContextUsage?, paneWidth: Dp, 
     compaction: AgentCompactionActivity? = null) {
     val label = if (compaction?.running == true) "…"
         else if (context == null && compaction?.afterTokens != null) "✓" else agentContextLabel(context)
-    AgentUsageHeaderBadge(label, null, "Usage and billing", paneWidth, onClick, compaction?.running == true)
+    val fraction = context?.contextLimit?.takeIf { it > 0 }?.let { limit -> context.usedTokens.toFloat() / limit.toFloat() }
+    AgentUsageHeaderBadge(label, null, "Usage and billing", paneWidth, onClick, compaction?.running == true, fraction)
 }
 
 internal fun isCompactContextCommand(text: String, hasAttachments: Boolean, external: Boolean): Boolean =
@@ -51,7 +54,7 @@ internal fun AgentCompactionSummary(activity: AgentCompactionActivity) {
 }
 
 internal fun agentContextLabel(context: AgentContextUsage?): String {
-    if (context == null) return "?"
+    if (context == null) return UNKNOWN_CONTEXT_LABEL
     val prefix = if (context.isEstimated) "≈" else ""
     val limit = context.contextLimit?.toLong() ?: return prefix + formatUsageTokenCount(context.usedTokens)
     val percentage = when {
@@ -84,44 +87,66 @@ internal fun AgentContextSummary(context: AgentContextUsage?) {
 internal fun ExternalAgentUsageHeaderButton(usage: WorkspaceAgentUsageSnapshot?, paneWidth: Dp, onClick: () -> Unit) {
     val reported = usage?.takeIf { it.used >= 0L && it.size > 0L }
     val label = when {
-        reported == null -> "?"
+        reported == null -> UNKNOWN_CONTEXT_LABEL
         reported.used > reported.size -> ">100%"
         reported.used == reported.size -> "100%"
         else -> "${(reported.used.toDouble() / reported.size.toDouble() * 100.0).toInt().coerceAtMost(99)}%"
     }
-    AgentUsageHeaderBadge(label, null, "CLI context usage", paneWidth, onClick)
+    val fraction = reported?.let { (it.used.toDouble() / it.size.toDouble()).toFloat() }
+    AgentUsageHeaderBadge(label, null, "CLI context usage", paneWidth, onClick, fraction = fraction)
+}
+
+/** Shown before any request reports context usage. */
+internal const val UNKNOWN_CONTEXT_LABEL = "—"
+
+/** Ring colour follows how full the context window is: calm, then warning from 70%, error from 90%. */
+internal fun contextRingColor(fraction: Float?): Color = when {
+    fraction == null -> DroideColors.Muted
+    fraction >= .9f -> DroideColors.Error
+    fraction >= .7f -> DroideColors.Warning
+    else -> DroideColors.Primary
 }
 
 @Composable
 private fun AgentUsageHeaderBadge(label: String, cost: String?, description: String, paneWidth: Dp, onClick: () -> Unit,
-    loading: Boolean = false) {
+    loading: Boolean = false, fraction: Float? = null) {
     val showCost = paneWidth >= 320.dp
     val showTokens = paneWidth >= 280.dp
+    val ringColor = contextRingColor(fraction)
+    val critical = fraction != null && fraction >= .9f
     Box(
         modifier = Modifier
             .heightIn(min = 40.dp)
             .widthIn(min = 36.dp, max = 120.dp)
-            .clip(MaterialTheme.shapes.extraSmall)
+            .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.heightIn(min = 24.dp).widthIn(min = 24.dp, max = 112.dp),
-            color = DroideColors.Surface2,
-            border = BorderStroke(1.dp, DroideColors.Border),
-            shape = MaterialTheme.shapes.extraSmall,
+            modifier = Modifier.heightIn(min = 28.dp).widthIn(min = 28.dp, max = 112.dp),
+            color = if (critical) DroideColors.Error.copy(alpha = .10f) else DroideColors.Surface2,
+            border = BorderStroke(1.dp, if (critical) DroideColors.Error.copy(alpha = .55f) else DroideColors.Border),
+            shape = RoundedCornerShape(50),
         ) {
             Row(
-                Modifier.padding(horizontal = if (showTokens) 6.dp else 5.dp),
+                Modifier.padding(start = 6.dp, end = if (showTokens) 9.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                if (loading) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.5.dp)
-                else Icon(Icons.Default.DataUsage, null, Modifier.size(13.dp), tint = DroideColors.Muted)
+                if (loading) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                else CircularProgressIndicator(
+                    progress = { (fraction ?: 0f).coerceIn(0f, 1f) },
+                    modifier = Modifier.size(14.dp),
+                    color = ringColor,
+                    strokeWidth = 2.dp,
+                    trackColor = DroideColors.BorderStrong,
+                    strokeCap = StrokeCap.Round,
+                )
                 if (showTokens) {
-                    Spacer(Modifier.width(4.dp))
-                    Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Spacer(Modifier.width(5.dp))
+                    Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, maxLines = 1,
+                        color = if (fraction != null && fraction >= .7f) ringColor else LocalContentColor.current)
                 }
                 if (showTokens && showCost && cost != null) {
                     Text(" · $cost", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted, maxLines = 1)

@@ -262,6 +262,41 @@ internal fun IdeScreen(
         onError = { snackbarHostState.showSnackbar("Action failed: ${it.userMessage()}") },
         block = block,
     )
+    // One history path for the full history sheet and the agent header switcher.
+    val pickDroideHistory by rememberUpdatedState<(DroideSession) -> Unit>({ saved -> launchUserAction {
+        check(!agentUiState.externalController.busy && agentUiState.preflightJob.value?.isActive != true) { "Finish the active task or use Stop before opening another conversation." }
+        agent.loadSession(saved, requireIdle = true)
+        agentPlugins.selectBrowserChat("droide", null)
+        agentUiState.backendId.value = "droide"
+        showSessions = false
+        openAgentPane()
+    } })
+    val pickPluginHistory by rememberUpdatedState<(PluginHistorySummary) -> Unit>({ entry -> launchUserAction {
+        check(!agent.busy.value && !agentUiState.externalController.busy && agentUiState.preflightJob.value?.isActive != true) { "Finish the active task or use Stop before opening another conversation." }
+        val saved = agentUiState.externalController.openSaved(entry.id, entry.agentId)
+        check(!agent.busy.value && agentUiState.preflightJob.value?.isActive != true) { "The active task changed; finish it or use Stop before opening another conversation." }
+        agentPlugins.selectBrowserChat(saved.summary.agentId, saved.summary.nativeSessionId)
+        agentUiState.backendId.value = saved.summary.agentId
+        agent.setMode(if (saved.summary.mode == WorkspaceAgentMode.PLAN) AgentMode.PLAN else AgentMode.BUILD)
+        showSessions = false
+        openAgentPane()
+    } })
+    val droideHistoryDeleted by rememberUpdatedState<(String) -> Unit>({ deletedId ->
+        agentUiState.forgetDeletedComposer(AgentChatConversationKey("droide", deletedId))
+        resetDeletedAgentConversation(agent, agentUiState, deletedId)
+    })
+    val pluginHistoryDeleted by rememberUpdatedState<(PluginHistorySummary) -> Unit>({ entry ->
+        agentUiState.forgetDeletedComposer(AgentChatConversationKey(entry.agentId, entry.id))
+        agentUiState.externalController.resetDeletedConversation(entry.id, entry.agentId, agentPlugins)
+    })
+    val agentHistoryActions = remember {
+        AgentHistoryActions(
+            pickDroide = { pickDroideHistory(it) },
+            pickPlugin = { pickPluginHistory(it) },
+            droideDeleted = { droideHistoryDeleted(it) },
+            pluginDeleted = { pluginHistoryDeleted(it) },
+        )
+    }
     val explorerLease = remember(explorerRefresh) { explorerRefresh.newUiLease() }
     DisposableEffect(explorerRefresh, explorerLease) { onDispose { explorerRefresh.detach(explorerLease) } }
     val visibleFiles = remember(files, documents, editorState, explorerState, explorerRefresh, explorerLease) {
@@ -1344,7 +1379,7 @@ internal fun IdeScreen(
             @Composable
             fun AgentSurface() {
                 Box(Modifier.fillMaxSize().workspaceApprovalAttention(WorkspaceApprovalSurface.AGENT) { approvalAttention = it }.droideContentMotion("agent", enabled = physicalLandscape && !typingImeActive)) {
-                    AgentPane(agent = agent, uiState = agentUiState, providerConnections = providerConnections, localLlamaModels = localLlamaModels, agentPlugins = workspaceAgentPluginsForStartup(extensions.installedComponentsEnabled, agentPlugins), approvals = approvals, captureIdeContext = { editorBridge.capture(); captureAgentIdeContext(files.root, activeFile, activeLanguageName, openFiles, editorState, editorBridge.currentCursorLocation(), diagnostics, androidBuildDiagnostics) }, onSessions = { showSessions = true }, onUiError = { message -> scope.launchUiCatching { snackbarHostState.showSnackbar(message) } }, onComposerFocusChanged = { agentComposerFocused = it; if (physicalLandscape) accessoryInputFocus.onFocusChanged(agentFocusOwner, it); if (it) { editorBridge.yieldToAgentComposer(); approvalAttention = WorkspaceApprovalSurface.AGENT } }, onClose = { isChatVisible = false },
+                    AgentPane(agent = agent, uiState = agentUiState, providerConnections = providerConnections, localLlamaModels = localLlamaModels, agentPlugins = workspaceAgentPluginsForStartup(extensions.installedComponentsEnabled, agentPlugins), approvals = approvals, captureIdeContext = { editorBridge.capture(); captureAgentIdeContext(files.root, activeFile, activeLanguageName, openFiles, editorState, editorBridge.currentCursorLocation(), diagnostics, androidBuildDiagnostics) }, onSessions = { showSessions = true }, historyActions = agentHistoryActions, projectName = projectName, onUiError = { message -> scope.launchUiCatching { snackbarHostState.showSnackbar(message) } }, onComposerFocusChanged = { agentComposerFocused = it; if (physicalLandscape) accessoryInputFocus.onFocusChanged(agentFocusOwner, it); if (it) { editorBridge.yieldToAgentComposer(); approvalAttention = WorkspaceApprovalSurface.AGENT } }, onClose = { isChatVisible = false },
                         hasUnsavedEditorText = editorState::hasDirtyDocuments,
                         onManageMcp = { openSettings("TOOLS") },
                         onManagePlugins = { openSettings("PLUGINS") },
@@ -1806,33 +1841,11 @@ internal fun IdeScreen(
                 pluginHistory = agentUiState.pluginHistory,
                 selectedBackendId = agentUiState.backendId.value,
                 selectionEnabled = !historyAgentBusy && !agentUiState.externalController.busy && agentUiState.preflightJob.value?.isActive != true,
-                onPickDroide = { saved -> launchUserAction {
-                    check(!agentUiState.externalController.busy && agentUiState.preflightJob.value?.isActive != true) { "Finish the active task or use Stop before opening another conversation." }
-                    agent.loadSession(saved, requireIdle = true)
-                    agentPlugins.selectBrowserChat("droide", null)
-                    agentUiState.backendId.value = "droide"
-                    showSessions = false
-                    openAgentPane()
-                } },
-                onPickPlugin = { entry -> launchUserAction {
-                    check(!agent.busy.value && !agentUiState.externalController.busy && agentUiState.preflightJob.value?.isActive != true) { "Finish the active task or use Stop before opening another conversation." }
-                    val saved = agentUiState.externalController.openSaved(entry.id, entry.agentId)
-                    check(!agent.busy.value && agentUiState.preflightJob.value?.isActive != true) { "The active task changed; finish it or use Stop before opening another conversation." }
-                    agentPlugins.selectBrowserChat(saved.summary.agentId, saved.summary.nativeSessionId)
-                    agentUiState.backendId.value = saved.summary.agentId
-                    agent.setMode(if (saved.summary.mode == WorkspaceAgentMode.PLAN) AgentMode.PLAN else AgentMode.BUILD)
-                    showSessions = false
-                    openAgentPane()
-                } },
+                onPickDroide = agentHistoryActions.pickDroide,
+                onPickPlugin = agentHistoryActions.pickPlugin,
                 onDismiss = dismiss,
-                onDroideDeleted = { deletedId ->
-                    agentUiState.forgetDeletedComposer(AgentChatConversationKey("droide", deletedId))
-                    resetDeletedAgentConversation(agent, agentUiState, deletedId)
-                },
-                onPluginDeleted = { entry ->
-                    agentUiState.forgetDeletedComposer(AgentChatConversationKey(entry.agentId, entry.id))
-                    agentUiState.externalController.resetDeletedConversation(entry.id, entry.agentId, agentPlugins)
-                },
+                onDroideDeleted = agentHistoryActions.droideDeleted,
+                onPluginDeleted = agentHistoryActions.pluginDeleted,
             )
         }
         if (showSettings) settingsNavigation.SaveableStateProvider(workspaceKey) { SettingsScreen(

@@ -112,7 +112,7 @@ private fun PluginHistoryDrawer(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Box {
                 TextButton(onClick = { filterMenu = true }) {
-                    Text(WorkspaceAgentPluginCatalog.entries.firstOrNull { it.id == filter }?.displayName ?: filter ?: "All plugins")
+                    Text(WorkspaceAgentPluginCatalog.entries.firstOrNull { it.id == filter }?.displayName ?: filter ?: stringResource(R.string.ui_all_plugins))
                     Icon(Icons.Default.ArrowDropDown, stringResource(R.string.ui_filter_plugin_history))
                 }
                 DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
@@ -142,7 +142,7 @@ private fun PluginHistoryDrawer(
                             supportingContent = {
                                 Column {
                                     Text(uiString(R.string.ui_x_x_messages, agentName, entry.messageCount), style = MaterialTheme.typography.labelSmall)
-                                    Text("${formatter.format(Date(entry.updatedAt))} · ${entry.status.name.lowercase().replaceFirstChar(Char::uppercaseChar)}", style = MaterialTheme.typography.labelSmall)
+                                    Text("${formatter.format(Date(entry.updatedAt))} · ${stringResource(pluginHistoryStatusLabel(entry.status))}", style = MaterialTheme.typography.labelSmall)
                                 }
                             },
                             modifier = Modifier.weight(1f).clickable(enabled = selectionEnabled && !working) { onPick(entry) },

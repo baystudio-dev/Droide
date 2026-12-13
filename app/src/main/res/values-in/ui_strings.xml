@@ -108,7 +108,6 @@
     <string name="ui_choose_model_2">Pilih model</string>
     <string name="ui_live_models_from_connected_providers">Model langsung dari penyedia yang terhubung</string>
     <string name="ui_new_agent_session">Sesi agen baru</string>
-    <string name="ui_agent_sessions">Sesi agen</string>
     <string name="ui_cli_uses_its_saved_working_copy_save_editor">CLI memakai salinan kerja yang tersimpan. Simpan perubahan editor agar ikut terbaca.</string>
     <string name="ui_ask_about_the_project_edit_files_or_run_tool">Tanyakan tentang proyek, edit file, atau jalankan alat.</string>
     <string name="ui_showing_the_latest_16_attachments_x_earlier">Menampilkan 16 lampiran terbaru; %1$s lampiran sebelumnya tetap ada di percakapan yang selesai.</string>

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.MapsUgc
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,8 @@ fun AgentPane(
     approvals: ApprovalManager = agent.approvals,
     captureIdeContext: () -> AgentIdeContextSnapshot? = { null },
     onSessions: () -> Unit = {},
+    historyActions: AgentHistoryActions? = null,
+    projectName: String? = null,
     onUiError: (String) -> Unit = {},
     onComposerFocusChanged: (Boolean) -> Unit = {},
     onClose: (() -> Unit)? = null,
@@ -150,6 +154,8 @@ fun AgentPane(
     val placeholderSessionTitle = stringResource(R.string.ui_agent_session_placeholder_title)
     val newSessionTitle = stringResource(R.string.ui_new_agent_session)
     var sessionTitle by remember(agent.currentSessionId) { mutableStateOf(placeholderSessionTitle) }
+    var sessionMessageCount by remember(agent.currentSessionId) { mutableStateOf<Int?>(null) }
+    var showSessionSwitcher by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
     var connectProviderId by rememberSaveable { mutableStateOf("pollinations") }
@@ -228,8 +234,9 @@ fun AgentPane(
         }
     }
     LaunchedEffect(agent.currentSessionId, messages.size, titleRevision) {
-        sessionTitle = runSuspendCatching { agent.currentSessionId?.let { agent.sessions.getSummary(it)?.title } }
-            .getOrNull() ?: newSessionTitle
+        val summary = runSuspendCatching { agent.currentSessionId?.let { agent.sessions.getSummary(it) } }.getOrNull()
+        sessionTitle = summary?.title ?: newSessionTitle
+        sessionMessageCount = summary?.messageCount
     }
     val activeParts = if (usingExternalAgent) externalState.streamParts else streamParts
     val activityCounts = remember(activeParts, usingExternalAgent) {
@@ -535,76 +542,114 @@ fun AgentPane(
             }
         }
         Column(Modifier.fillMaxSize()) {
-            if (!landscapeImeTyping) DroidePanelHeader(
-                title = if (usingExternalAgent) externalState.historyWindow?.summary?.title
-                    ?: externalState.messages.firstOrNull { it.role == "user" }?.content?.take(80)
-                    ?: uiString(R.string.ui_new_x_session, selectedExternalSpec?.displayName ?: "plugin") else sessionTitle,
-                subtitle = if (usingExternalAgent) null
-                    else uiString(R.string.ui_agent_header_subtitle, agentModeLabel(mode)),
-                onClose = onClose,
-                actions = {
-                    workspaceFilesControl()
-                    Box {
-                        val onUsageClick = {
-                            showModeMenu = false
-                            showReasoningMenu = false
-                            showUsageMenu = !showUsageMenu
-                        }
-                        if (usingExternalAgent) {
-                            ExternalAgentUsageHeaderButton(externalState.usage, paneWidth, onUsageClick)
-                        } else {
-                            AgentUsageHeaderButton(lastContextUsage?.forSelection(providerId, model), paneWidth, onUsageClick,
-                                compactionActivity?.takeIf { it.sessionId == agent.currentSessionId })
-                        }
-                        DropdownMenu(
-                            expanded = showUsageMenu,
-                            onDismissRequest = { showUsageMenu = false },
-                            modifier = Modifier.widthIn(min = 224.dp, max = 280.dp),
-                        ) {
-                            if (usingExternalAgent) {
-                                ExternalAgentUsageQuickMenu(externalState.usage)
-                            } else AgentUsageQuickMenu(
-                                usage = tokens,
-                                context = lastContextUsage?.forSelection(providerId, model),
-                                compaction = compactionActivity?.takeIf { it.sessionId == agent.currentSessionId },
-                                canCompact = configured && agent.currentSessionId != null && !busy && !preflightBusy,
-                                onViewBilling = {
-                                    showUsageMenu = false
-                                    if (uiState.backendId.value == "droide") showBillingSheet = true
-                                },
-                                onCompact = {
-                                    showUsageMenu = false
-                                    compactContext()
-                                },
-                            )
-                            if (!usingExternalAgent) ProjectCopyRecoveryMenuItem(imports = false,
-                                enabled = mediaRecoveryEnabled, onOpen = {
-                                    showUsageMenu = false
-                                    mediaRecovery?.open()
-                                })
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            if (conversationKey.sessionId == null) uiState.forgetChatPosition(conversationKey)
-                            if (usingExternalAgent) {
-                                val host = agentPlugins
-                                val plugin = selectedPlugin
-                                if (host != null && plugin != null) externalController.newSession(host, plugin.spec)
-                            } else agent.clear()
-                            if (conversationKey.sessionId == null) {
-                                input = ""
-                                uiState.discardMediaDraft()
+            if (!landscapeImeTyping) {
+                val headerRunActive = effectiveBusy || preflightBusy
+                val headerStatus = when {
+                    headerRunActive -> AgentHeaderStatus.WORKING
+                    uiState.submissionError.value != null || (if (usingExternalAgent)
+                        externalState.persistenceError != null || externalState.connectionError != null else persistenceError != null) ->
+                        AgentHeaderStatus.ATTENTION
+                    if (usingExternalAgent) detectedPlugins != null && selectedPlugin?.available != true else !configured ->
+                        AgentHeaderStatus.SETUP
+                    else -> AgentHeaderStatus.READY
+                }
+                val headerMessageCount = if (usingExternalAgent) externalState.historyWindow?.summary?.messageCount else sessionMessageCount
+                val headerRunLabel = stringResource(
+                    if (preflightBusy && !effectiveBusy) R.string.agent_composer_status_preflight else R.string.agent_header_working)
+                val headerCountLabel = if (headerMessageCount == null || headerMessageCount <= 0) stringResource(R.string.agent_header_messages_none)
+                    else pluralStringResource(R.plurals.agent_header_message_count, headerMessageCount, headerMessageCount)
+                val headerSubtitle = buildList {
+                    if (headerRunActive) add(headerRunLabel)
+                    if (usingExternalAgent) add(selectedExternalSpec?.displayName ?: agentBackendId)
+                    projectName?.takeIf { it.isNotBlank() }?.let(::add)
+                    if (!headerRunActive) add(headerCountLabel)
+                }.joinToString(" · ")
+                AgentPaneHeader(
+                    title = if (usingExternalAgent) externalState.historyWindow?.summary?.title
+                        ?: externalState.messages.firstOrNull { it.role == "user" }?.content?.take(80)
+                        ?: uiString(R.string.ui_new_x_session, selectedExternalSpec?.displayName ?: "plugin") else sessionTitle,
+                    subtitle = headerSubtitle,
+                    subtitleBusy = headerRunActive,
+                    status = headerStatus,
+                    pluginId = agentBackendId.takeIf { usingExternalAgent },
+                    onTitleClick = { if (historyActions != null) showSessionSwitcher = true else onSessions() },
+                    onClose = onClose,
+                    titleMenu = {
+                        if (historyActions != null) AgentSessionSwitcherMenu(
+                            expanded = showSessionSwitcher,
+                            onDismiss = { showSessionSwitcher = false },
+                            sessions = agent.sessions,
+                            pluginHistory = uiState.pluginHistory,
+                            currentDroideId = agent.currentSessionId.takeUnless { usingExternalAgent },
+                            currentPluginId = externalState.historyId.takeIf { usingExternalAgent },
+                            selectionEnabled = !busy && !externalBusy && !preflightBusy,
+                            actions = historyActions,
+                            onAllHistory = onSessions,
+                        )
+                    },
+                    actions = {
+                        workspaceFilesControl()
+                        Box {
+                            val onUsageClick = {
+                                showModeMenu = false
+                                showReasoningMenu = false
+                                showUsageMenu = !showUsageMenu
                             }
-                            customAnswer = ""
-                            taskCollapsed = false
-                            if (conversationKey.sessionId == null) setTaskHidden(false)
-                        },
-                        enabled = !busy && !externalBusy && !preflightBusy && (!usingExternalAgent || selectedPlugin?.available == true),
-                    ) { Icon(Icons.Default.Add, stringResource(R.string.ui_new_agent_session)) }
-                    IconButton(onClick = onSessions) { Icon(Icons.Default.History, stringResource(R.string.ui_agent_sessions)) }
-                },
-            )
+                            if (usingExternalAgent) {
+                                ExternalAgentUsageHeaderButton(externalState.usage, paneWidth, onUsageClick)
+                            } else {
+                                AgentUsageHeaderButton(lastContextUsage?.forSelection(providerId, model), paneWidth, onUsageClick,
+                                    compactionActivity?.takeIf { it.sessionId == agent.currentSessionId })
+                            }
+                            DropdownMenu(
+                                expanded = showUsageMenu,
+                                onDismissRequest = { showUsageMenu = false },
+                                modifier = Modifier.widthIn(min = 224.dp, max = 280.dp),
+                            ) {
+                                if (usingExternalAgent) {
+                                    ExternalAgentUsageQuickMenu(externalState.usage)
+                                } else AgentUsageQuickMenu(
+                                    usage = tokens,
+                                    context = lastContextUsage?.forSelection(providerId, model),
+                                    compaction = compactionActivity?.takeIf { it.sessionId == agent.currentSessionId },
+                                    canCompact = configured && agent.currentSessionId != null && !busy && !preflightBusy,
+                                    onViewBilling = {
+                                        showUsageMenu = false
+                                        if (uiState.backendId.value == "droide") showBillingSheet = true
+                                    },
+                                    onCompact = {
+                                        showUsageMenu = false
+                                        compactContext()
+                                    },
+                                )
+                                if (!usingExternalAgent) ProjectCopyRecoveryMenuItem(imports = false,
+                                    enabled = mediaRecoveryEnabled, onOpen = {
+                                        showUsageMenu = false
+                                        mediaRecovery?.open()
+                                    })
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                if (conversationKey.sessionId == null) uiState.forgetChatPosition(conversationKey)
+                                if (usingExternalAgent) {
+                                    val host = agentPlugins
+                                    val plugin = selectedPlugin
+                                    if (host != null && plugin != null) externalController.newSession(host, plugin.spec)
+                                } else agent.clear()
+                                if (conversationKey.sessionId == null) {
+                                    input = ""
+                                    uiState.discardMediaDraft()
+                                }
+                                customAnswer = ""
+                                taskCollapsed = false
+                                if (conversationKey.sessionId == null) setTaskHidden(false)
+                            },
+                            enabled = !busy && !externalBusy && !preflightBusy && (!usingExternalAgent || selectedPlugin?.available == true),
+                        ) { Icon(Icons.Outlined.MapsUgc, stringResource(R.string.ui_new_agent_session), Modifier.size(22.dp)) }
+                    },
+                )
+            }
 
             if (!usingExternalAgent) WorkspaceNotice("agent.persistence", persistenceError,
                 color = DroideColors.Error, owner = noticeOwner)

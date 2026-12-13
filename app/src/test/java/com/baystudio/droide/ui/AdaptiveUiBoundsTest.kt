@@ -120,7 +120,7 @@ class AdaptiveUiBoundsTest {
             compose.runOnIdle { scale.value = font }
             textFitsVertically("luna")
             textFitsVertically("Build")
-            textFitsVertically("?")
+            textFitsVertically(UNKNOWN_CONTEXT_LABEL)
             compose.onNodeWithText("Build").performClick()
         }
         assertEquals(3, clicks)

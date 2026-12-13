@@ -155,11 +155,15 @@ class AgentChatScrollWorkflowTest {
             compose.onNodeWithText("Close").performClick()
             compose.onNodeWithText("Files").assertIsDisplayed()
             val width = compose.onNodeWithContentDescription("Agent conversation").fetchSemanticsNode().boundsInRoot.right
-            for (label in listOf("New agent session", "Agent sessions")) {
-                val node = compose.onNodeWithContentDescription(label).assertIsDisplayed().fetchSemanticsNode()
+            // Session history now opens from the header title, so the trailing controls are new session and close.
+            val headerControls = listOf(
+                "New agent session" to hasContentDescription("New agent session"),
+                "Close" to (hasContentDescription("Close ", substring = true) and hasClickAction()),
+            )
+            for ((label, matcher) in headerControls) {
+                val node = compose.onNode(matcher).assertIsDisplayed().fetchSemanticsNode()
                 assertTrue("$label stays within pane", node.boundsInRoot.right <= width)
             }
-            compose.onNode(hasContentDescription("Close ", substring = true) and hasClickAction()).assertIsDisplayed()
             screenshot("files-header-large-font")
             if (landscape) {
                 compose.onNode(hasSetTextAction()).performClick()
