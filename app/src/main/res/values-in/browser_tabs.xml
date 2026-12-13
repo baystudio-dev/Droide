@@ -18,4 +18,7 @@
     <string name="browser_preview_fit">Pas ke layar</string>
     <string name="browser_preview_interact">Interaksi dengan halaman</string>
     <string name="browser_preview_observe">Kembali ke pratinjau</string>
+    <string name="browser_take_control">Ambil alih</string>
+    <string name="browser_release_control">Selesai</string>
+    <string name="browser_control_active">Anda mengendalikan halaman. Agent tetap bisa bertindak.</string>
 </resources>

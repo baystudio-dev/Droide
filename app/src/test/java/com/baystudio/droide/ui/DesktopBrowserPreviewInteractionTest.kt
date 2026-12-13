@@ -46,7 +46,7 @@ class DesktopBrowserPreviewInteractionTest {
     private var presented by mutableStateOf(true)
     private val preview get() = compose.onNodeWithTag("desktop-browser-preview")
 
-    private class Page(context: Context) : WebView(context) {
+    private class Page(context: Context) : PreRasterRecordingWebView(context) {
         val touches = mutableListOf<Pair<Int, Offset>>()
         override fun onTouchEvent(event: MotionEvent): Boolean {
             touches += event.actionMasked to Offset(event.x, event.y)
@@ -158,6 +158,73 @@ class DesktopBrowserPreviewInteractionTest {
         assertArrayEquals(before, capture())
         preview.performTouchInput { doubleClick() }
         assertEquals(100, percent())
+    }
+
+    @Test fun visibleTakeControlKeepsTheZoomedCameraWhileTheAgentCanStillActUntilDone() {
+        val toggle = compose.onNodeWithTag("desktop-browser-control-toggle")
+        toggle.assertContentDescriptionEquals("Take control").assertHasClickAction()
+        preview.performTouchInput { doubleClick() }
+        assertEquals(200, percent())
+        assertEquals("Zoom hides the left stripe", Color.WHITE, visiblePixel())
+        compose.onNodeWithText("Take control").performClick()
+        preview.assertDoesNotExist()
+        compose.onNodeWithTag("desktop-browser-control-frame").assertExists()
+        toggle.assertTextEquals("Done").assertContentDescriptionEquals("Return to preview")
+        assertEquals("You are controlling the page. The agent can still act.",
+            toggle.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+        assertTrue("Toggling must not touch the page", page.touches.isEmpty())
+        assertEquals("Taking control keeps the zoomed camera", Color.WHITE, visiblePixel())
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, (page.parent as View).importantForAccessibility)
+
+        // At 200% the pane shows the middle half of the page, so 10% across the pane is 30% across the page.
+        compose.onNodeWithTag("browser-viewport").performTouchInput { click(percentOffset(.1f, .5f)) }
+        val (action, point) = page.touches.first()
+        assertEquals(MotionEvent.ACTION_DOWN, action)
+        assertEquals(page.width * .3f, point.x, 2f)
+        assertEquals(page.height * .5f, point.y, 2f)
+
+        // The agent's input does not pass through the preview, so it can act while the user holds control.
+        page.touches.clear()
+        val target = AgentBrowserNativeInput.Point(.75f, .25f)
+        finish {
+            AgentBrowserNativeInput.gesture(page, target, durationMs = 16,
+                dispatch = { withContext(Dispatchers.Main.immediate) { it() } },
+                cancel = { withContext(Dispatchers.Main.immediate) { it() } })
+        }
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), page.touches.map { it.first })
+        page.touches.forEach { (_, at) ->
+            assertEquals(page.width * .75f, at.x, 1f)
+            assertEquals(page.height * .25f, at.y, 1f)
+        }
+
+        page.touches.clear()
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithTag("desktop-browser-control-frame").assertDoesNotExist()
+        toggle.assertContentDescriptionEquals("Take control")
+        assertEquals("Returning keeps the camera", 200, percent())
+        preview.performTouchInput { click() }
+        assertTrue("The preview owns touch again", page.touches.isEmpty())
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, (page.parent as View).importantForAccessibility)
+
+        // Hiding the pane while controlling returns a fitted preview; control is retaken explicitly.
+        compose.onNodeWithText("Take control").performClick()
+        compose.runOnIdle { presented = false }
+        compose.waitForIdle()
+        toggle.assertDoesNotExist()
+        compose.runOnIdle { presented = true }
+        assertEquals(100, percent())
+        toggle.assertContentDescriptionEquals("Take control")
+    }
+
+    @Test fun theShownScaledSurfaceRastersWholeAndAHiddenOneReleasesIt() {
+        // The transformed surface is larger than the window, so on-screen tile budgeting would leave parts blank.
+        compose.runOnIdle { assertTrue(page.settings.offscreenPreRaster) }
+        compose.runOnIdle { presented = false }
+        compose.waitForIdle()
+        compose.runOnIdle { assertFalse(page.settings.offscreenPreRaster) }
+        compose.runOnIdle { presented = true }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(page.settings.offscreenPreRaster) }
     }
 
     @Test fun visibleMenuCanZoomFitAndExplicitlyReturnTouchToTheSite() {

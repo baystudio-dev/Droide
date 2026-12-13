@@ -55,6 +55,7 @@ import kotlinx.coroutines.ensureActive
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalFocusManager
@@ -125,7 +126,8 @@ internal fun WorkspaceBrowserPane(
     }
     var previewSize by remember { mutableStateOf(Size.Zero) }
     LaunchedEffect(presented, preview) {
-        if (!presented && preview?.directInput == true) preview.switchInput()
+        // A hidden pane returns to a fitted preview; touch control is retaken explicitly.
+        if (!presented && preview?.directInput == true) { preview.switchInput(); preview.fit() }
     }
     val navigation by agentBrowser.navigation.collectAsState()
     val pendingDialog by agentBrowser.pendingDialog.collectAsState()
@@ -339,6 +341,7 @@ internal fun WorkspaceBrowserPane(
                     color = if (browserStatus.startsWith("Blocked:")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 // Animate measured height, not alpha/translation: every frame returns real space
                 // to the weighted native viewport. Compose honors Android's animator duration scale.
@@ -619,6 +622,13 @@ internal class BrowserViewHost(context: Context) : FrameLayout(context), AgentBr
         if (!presented) { clearFocus(); browser?.clearFocus() }
         this.visibility = visibility
         browser?.visibility = visibility
+        // A fixed agent viewport is larger than the window and drawn through a view transform. Chromium otherwise
+        // budgets and prioritizes tiles from the on-screen rectangle, which leaves parts of the scaled page
+        // unrastered so they flash. Raster the whole surface only while it is shown; a hidden one gives memory back.
+        browser?.settings?.let { settings ->
+            val preRaster = presented && viewport != null
+            if (settings.offscreenPreRaster != preRaster) settings.offscreenPreRaster = preRaster
+        }
         descendantFocusability = if (presented) ViewGroup.FOCUS_AFTER_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
         importantForAccessibility = if (presented && pageAccessibility) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }

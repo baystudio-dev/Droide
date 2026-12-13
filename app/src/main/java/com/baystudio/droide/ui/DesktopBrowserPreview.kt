@@ -1,14 +1,25 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,9 +34,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -81,8 +95,9 @@ internal class DesktopBrowserPreview(private val profile: AgentBrowserViewport) 
         onTransformChanged?.invoke()
     }
 
+    /** Hands touch to the page, or back to the preview, keeping the current camera. Page controls stay large
+     * enough to use when the user zoomed in first. Touch is mapped through the same view transform either way. */
     fun switchInput() {
-        fit()
         directInput = !directInput
     }
 
@@ -115,6 +130,46 @@ internal fun DesktopBrowserPreviewFrame(
                         if (preview.zoom > 1f) preview.fit() else preview.transform(size.toSize(), at, Offset.Zero, 2f)
                     })
                 })
+        }
+        if (preview != null && presented) {
+            // Draw-only frame: it has no pointer input, so every touch inside still reaches the page.
+            if (preview.directInput) Box(Modifier.matchParentSize().testTag("desktop-browser-control-frame")
+                .border(2.dp, DroideColors.Primary))
+            DesktopBrowserControlToggle(preview, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+        }
+    }
+}
+
+/** Always-visible take-over switch. The agent's own input never passes through the preview, so it can keep acting. */
+@Composable
+private fun DesktopBrowserControlToggle(preview: DesktopBrowserPreview, modifier: Modifier) {
+    val controlling = preview.directInput
+    val label = stringResource(if (controlling) R.string.browser_release_control else R.string.browser_take_control)
+    val description = stringResource(if (controlling) R.string.browser_preview_observe else R.string.browser_take_control)
+    val active = stringResource(R.string.browser_control_active)
+    val keyboard = LocalSoftwareKeyboardController.current
+    Surface(
+        onClick = {
+            // Handing touch back must not leave the page's keyboard over the preview. Page focus is untouched.
+            if (controlling) keyboard?.hide()
+            preview.switchInput()
+        },
+        modifier = modifier.testTag("desktop-browser-control-toggle").semantics {
+            role = Role.Button
+            contentDescription = description
+            if (controlling) stateDescription = active
+        },
+        shape = RoundedCornerShape(50),
+        color = if (controlling) MaterialTheme.colorScheme.primaryContainer else DroideColors.Surface3,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, if (controlling) DroideColors.Primary else DroideColors.BorderStrong),
+        shadowElevation = 4.dp,
+    ) {
+        Row(Modifier.heightIn(min = 40.dp).padding(start = 12.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(if (controlling) Icons.Filled.TouchApp else Icons.Outlined.TouchApp, contentDescription = null,
+                tint = DroideColors.Primary, modifier = Modifier.size(18.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }

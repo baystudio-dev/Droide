@@ -18,4 +18,7 @@
     <string name="browser_preview_fit">Fit to screen</string>
     <string name="browser_preview_interact">Interact with page</string>
     <string name="browser_preview_observe">Return to preview</string>
+    <string name="browser_take_control">Take control</string>
+    <string name="browser_release_control">Done</string>
+    <string name="browser_control_active">You are controlling the page. The agent can still act.</string>
 </resources>

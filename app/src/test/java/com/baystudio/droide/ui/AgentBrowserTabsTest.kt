@@ -68,7 +68,7 @@ class AgentBrowserTabsTest {
                 WorkspaceBrowserTabHosts(placement, if (open) WorkspaceBrowserSlot.MAIN else null,
                     tabs.user, tabs.agent, automation, chatVisible = !open, userTabShared = false) { pane, shown, ready, active ->
                     WorkspaceBrowserPane("", {}, pane, presented = shown, captureReady = ready, tabActive = active) { context ->
-                        WebView(context).also { check(views.put(pane, it) == null) }
+                        PreRasterRecordingWebView(context).also { check(views.put(pane, it) == null) }
                     }
                 }
             }
@@ -80,6 +80,8 @@ class AgentBrowserTabsTest {
         compose.onNodeWithTag("browser-url").performTextReplacement("https://example.org/draft")
         val personal = compose.runOnIdle { assertFalse(views.containsKey(tabs.agent)); views.getValue(tabs.user) }
         compose.onNodeWithTag("desktop-browser-preview").assertDoesNotExist()
+        compose.onNodeWithTag("desktop-browser-control-toggle").assertDoesNotExist()
+        compose.runOnIdle { assertFalse("The user's tab keeps WebView's default raster policy", personal.settings.offscreenPreRaster) }
         val personalSize = personal.measuredWidth to personal.measuredHeight
         assertTrue(personalSize.first > 0 && personalSize.second > 0)
         compose.runOnIdle { open = false }
@@ -102,11 +104,14 @@ class AgentBrowserTabsTest {
         }
         checkSize(1280, 800)
         compose.onNodeWithTag("desktop-browser-preview").assertExists()
+        compose.onNodeWithTag("desktop-browser-control-toggle").assertExists()
+        compose.runOnIdle { assertTrue(agentView.settings.offscreenPreRaster) }
         val resized = tool("""{"operation":"viewport","mode":"mobile"}""")
         pump { resized.isCompleted }
         assertTrue(runBlocking { resized.await() }.contains("browser_viewport"))
         checkSize(390, 844)
         compose.onNodeWithTag("desktop-browser-preview").assertDoesNotExist()
+        compose.onNodeWithTag("desktop-browser-control-toggle").assertDoesNotExist()
         val custom = tool("""{"operation":"viewport","width":1024,"height":600}""")
         pump { custom.isCompleted }
         checkSize(1024, 600)
@@ -116,6 +121,8 @@ class AgentBrowserTabsTest {
             assertSame(personal, views.getValue(tabs.user))
             assertEquals(personalSize, personal.measuredWidth to personal.measuredHeight)
             assertEquals(1f, personal.scaleX, .001f)
+            assertFalse(personal.settings.offscreenPreRaster)
+            assertFalse("A hidden agent surface gives its raster memory back", agentView.settings.offscreenPreRaster)
             assertFalse(tabs.agent.retention.value.resumed)
         }
     }

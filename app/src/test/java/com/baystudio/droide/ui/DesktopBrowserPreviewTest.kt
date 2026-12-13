@@ -37,7 +37,7 @@ class DesktopBrowserPreviewTest {
         checkOffset(2160f, -1400f, preview.translation(landscape))
     }
 
-    @Test fun menuFitAndDirectInputResetTheCameraAndInvalidSizesCannotCorruptIt() {
+    @Test fun menuFitResetsTheCameraDirectInputFreezesItAndInvalidSizesCannotCorruptIt() {
         preview.transform(pane, pane.center, Offset.Zero, 40f)
         assertEquals(8f, preview.zoom, 0f)
         preview.transform(Size.Zero, Offset.Zero, Offset.Zero, 2f)
@@ -47,12 +47,21 @@ class DesktopBrowserPreviewTest {
         assertEquals(1f, preview.zoom, 0f)
         checkOffset(0f, 0f, preview.translation(pane))
         preview.transform(pane, pane.center, Offset(40f, 20f), 4f)
+        val camera = preview.translation(pane)
+        // Taking control keeps the camera, so a zoomed-in page stays large enough to touch.
         preview.switchInput()
         assertTrue(preview.directInput)
+        assertEquals(4f, preview.zoom, 0f)
+        checkOffset(camera.x, camera.y, preview.translation(pane))
+        // Touch belongs to the page while controlling; preview gestures cannot move the camera.
         preview.transform(pane, pane.center, Offset.Zero, 3f)
-        assertEquals(1f, preview.zoom, 0f)
+        assertEquals(4f, preview.zoom, 0f)
+        checkOffset(camera.x, camera.y, preview.translation(pane))
         preview.switchInput()
+        assertFalse(preview.directInput)
+        assertEquals(4f, preview.zoom, 0f)
         preview.transform(pane, pane.center, Offset.Zero, 3f)
+        assertEquals(8f, preview.zoom, 0f)
         preview.fit()
         checkOffset(0f, 0f, preview.translation(pane))
         assertEquals(1f, preview.zoom, 0f)
