@@ -26,3 +26,19 @@ jobs:
             gh run download "$run" -n droide-host-regression-reports -D "$run/tests"
             python3 -B report_ci_artifacts.py "$run"
           done
+      - name: Emit raw host regression report ZIP of run 49075331028
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/${{ github.repository }}/actions/artifacts/16660157167/zip > verify-jvm-reports.zip
+          python3 -B emit_artifact_zip.py verify-jvm-reports.zip verify-jvm-reports sha256:8520e88c094c8893e66b991573d0e46240070b2f487fce2621b6ce35ac785e9d
+      - name: Emit raw host regression report ZIP of run 49075330909
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/${{ github.repository }}/actions/artifacts/16660067473/zip > release-jvm-reports.zip
+          python3 -B emit_artifact_zip.py release-jvm-reports.zip release-jvm-reports sha256:18887b2172b050308122f600e229ac7f94a92b7075c93cc7718eda524b3b04b4
