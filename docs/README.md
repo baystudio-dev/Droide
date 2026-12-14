@@ -83,6 +83,7 @@ Generated build output, backup archives and signing credentials are not reposito
 
 ## Release assets and evidence
 
+- [Droide 1.03.13 visual themes, file icons and CSS highlighting](releases/1.03.13.md)
 - [Droide 1.03.12 agent chat, Indonesian interface and desktop browser control](releases/1.03.12.md)
 - [Droide 1.03.11 Android documents, project changes and live sessions](releases/1.03.11.md)
 - [Droide 1.03.10 screen capture and the coding keyboard](releases/1.03.10.md)
