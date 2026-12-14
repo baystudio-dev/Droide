@@ -1,6 +1,9 @@
 package com.baystudio.droide.core
 
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.zip.ZipFile
@@ -32,12 +35,35 @@ internal data class ParsedDeclarativeVsix(
 
 
 
+/** Bounded reads also work on API 29–32 where InputStream.readNBytes is unavailable. */
+internal object ExtensionResourceReader {
+    fun read(input: InputStream, limit: Int, length: Long? = null): ByteArray {
+        if (length != null) {
+            require(length in 0..limit.toLong()) { "Extension resource exceeds size limit" }
+            val bytes = ByteArray(length.toInt())
+            DataInputStream(input).readFully(bytes)
+            require(input.read() == -1) { "Extension resource size mismatch" }
+            return bytes
+        }
+        val buffer = ByteArray(8192)
+        val bytes = ByteArrayOutputStream()
+        while (bytes.size() < limit) {
+            val count = input.read(buffer, 0, minOf(buffer.size, limit - bytes.size()))
+            if (count < 0) break
+            require(count > 0)
+            bytes.write(buffer, 0, count)
+        }
+        return bytes.toByteArray()
+    }
+}
+
 internal object DeclarativeVsixParser {
     const val MAX_VSIX_BYTES = 64L * 1024 * 1024
     const val MAX_ENTRY_BYTES = 8L * 1024 * 1024
     const val MAX_PACKAGE_JSON_BYTES = 512 * 1024
     const val MAX_ARCHIVE_ENTRIES = 4_096
     const val MAX_RESOURCES = 512
+    val supportedContributions = setOf("languages", "grammars", "snippets", "themes", "iconThemes")
     private const val PACKAGE_JSON = "extension/package.json"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = false }
@@ -58,9 +84,7 @@ internal object DeclarativeVsixParser {
             }
             val packageEntry = zip.getEntry(PACKAGE_JSON) ?: error("VSIX is missing extension/package.json")
             val packageJson = zip.getInputStream(packageEntry).use { input ->
-                input.readNBytes(MAX_PACKAGE_JSON_BYTES + 1).also {
-                    require(it.size <= MAX_PACKAGE_JSON_BYTES) { "VSIX package.json is too large" }
-                }.decodeToString()
+                ExtensionResourceReader.read(input, MAX_PACKAGE_JSON_BYTES, packageEntry.size).decodeToString()
             }
             return parseManifest(packageJson, sourceSha, zip)
         }
@@ -85,7 +109,8 @@ internal object DeclarativeVsixParser {
         val languageConfigById = languages.associate { it.id to it.configuration }
         val grammars = parseGrammars(contributes.array("grammars"), languageConfigById)
         val snippets = parseSnippets(contributes.array("snippets"))
-        val themes = parseThemes(contributes.array("themes"))
+        val themes = parseThemes(contributes.array("themes")) +
+            parseThemes(contributes.array("iconThemes")).map { it.copy(id = "icons-${it.id.take(114)}", fileIcons = true) }
         val droideCapabilities = root.obj("droide")?.obj("contributes")?.let { raw ->
             droideJson.decodeFromJsonElement<DroideExtensionContributions>(raw).also { contribution ->
                 contribution.validate()
@@ -107,7 +132,7 @@ internal object DeclarativeVsixParser {
         grammars.mapTo(resources) { it.path }
         snippets.mapTo(resources) { it.path }
         themes.mapTo(resources) { it.path }
-        collectThemeIncludes(zip, themes.map { it.path }, resources)
+        collectThemeResources(zip, themes, resources)
         require(resources.size <= MAX_RESOURCES) { "VSIX references too many declarative resources" }
         resources.forEach { relative ->
             val entry = zip.getEntry("extension/$relative") ?: error("VSIX resource is missing: $relative")
@@ -192,23 +217,42 @@ internal object DeclarativeVsixParser {
     }
 
     private fun rejectUnsupportedContributionKeys(contributes: JsonObject) {
-        val supported = setOf("languages", "grammars", "snippets", "themes")
-        val hit = contributes.keys.firstOrNull { it !in supported }
+        val hit = contributes.keys.firstOrNull { it !in supportedContributions }
         require(hit == null) { "VSIX contribution '$hit' is not supported by Droide's data-only importer" }
     }
 
-    private fun collectThemeIncludes(zip: ZipFile, initial: List<String>, resources: MutableSet<String>) {
-        val queue = ArrayDeque(initial)
+    private fun collectThemeResources(zip: ZipFile, themes: List<DroideThemeContribution>, resources: MutableSet<String>) {
+        val queue = ArrayDeque(themes.filterNot { it.fileIcons }.map { it.path })
         val visited = linkedSetOf<String>()
+        var imageBytes = 0L
+        fun image(path: String, icon: Boolean) {
+            val entry = zip.getEntry("extension/$path") ?: return
+            val limit = if (icon) ThemeAssetSource.MAX_ICON_BYTES else ThemeAssetSource.MAX_IMAGE_BYTES
+            if (entry.isDirectory || entry.size !in 1..limit.toLong()) return
+            if (resources.add(path)) imageBytes += entry.size
+            require(imageBytes <= 8L * 1024 * 1024 && resources.size <= MAX_RESOURCES) { "Theme asset budget exceeded" }
+        }
+        for (theme in themes.filter { it.fileIcons }) {
+            val entry = requireNotNull(zip.getEntry("extension/${theme.path}")) { "Missing icon theme" }
+            require(entry.size in 1..(1024L * 1024)) { "Invalid icon theme size" }
+            val body = zip.getInputStream(entry).use { ExtensionResourceReader.read(it, 1024 * 1024, entry.size).decodeToString() }
+            val paths = ThemeVisualParser.iconPaths(theme.path, ThemeVisualParser.document(body))
+            require(paths.isNotEmpty()) { "A file icon theme needs local image definitions" }
+            paths.values.forEach { image(it, true) }
+            require(paths.values.any { it in resources }) { "No supported file icon assets" }
+        }
         while (queue.isNotEmpty() && visited.size < 32) {
             val path = queue.removeFirst()
             if (!visited.add(path)) continue
             val entry = zip.getEntry("extension/$path") ?: continue
             if (entry.size !in 0..MAX_ENTRY_BYTES) continue
             val body = runCatching {
-                zip.getInputStream(entry).use { input -> input.readNBytes(MAX_ENTRY_BYTES.toInt() + 1).decodeToString() }
+                zip.getInputStream(entry).use { ExtensionResourceReader.read(it, MAX_ENTRY_BYTES.toInt(), entry.size).decodeToString() }
             }.getOrNull() ?: continue
-            val include = runCatching { json.parseToJsonElement(BoundedJsonc.stripComments(body)).jsonObject.string("include") }.getOrNull() ?: continue
+            val document = runCatching { ThemeVisualParser.document(body) }.getOrNull() ?: continue
+            ThemeVisualParser.wallpaperPath(path, document)?.let { image(it, false) }
+            ThemeVisualParser.buttonPaths(path, document).values.forEach { image(it, true) }
+            val include = document.string("include") ?: continue
             val resolved = resolveRelativeBundlePath(path, include)
             if (resources.add(resolved)) queue.add(resolved)
         }

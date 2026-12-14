@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -83,11 +84,12 @@ fun AgentPane(
     val parallelAgents by agent.subagentDashboard.collectAsState()
     val pendingInputs by agent.pendingInputs.collectAsState()
     val streamParts = streamState.parts
-    val baseDisplayedMessages = remember(messages, busy, streamState.baseMessageCount) {
-        if (busy && streamState.baseMessageCount in 0..messages.size) messages.take(streamState.baseMessageCount) else messages
+    val baseCount = streamState.chatBaseCount(busy, messages.size)
+    val baseDisplayedMessages = remember(messages, baseCount) {
+        if (baseCount != null && baseCount < messages.size) messages.take(baseCount) else messages
     }
-    val nativeLiveMedia = remember(messages, busy, streamState.baseMessageCount) {
-        projectAgentNativeLiveMedia(messages, busy, streamState.baseMessageCount)
+    val nativeLiveMedia = remember(messages, baseCount) {
+        projectAgentNativeLiveMedia(messages, baseCount != null, baseCount ?: 0)
     }
     val inputMediaByPrompt = remember(messages) { agentInputMediaByPrompt(messages) }
     val pendingQuestion by agent.questions.pending.collectAsState()
@@ -189,14 +191,15 @@ fun AgentPane(
         }
     }
     val transcriptMessages = remember(baseTranscriptMessages, visibleMessageIndices) { visibleMessageIndices.map(baseTranscriptMessages::get) }
-    val transcriptKeys = remember(transcriptMessages, visibleMessageIndices, usingExternalAgent, externalState.historyWindow) {
-        transcriptMessages.mapIndexed { index, message ->
-            val sourceIndex = visibleMessageIndices[index]
-            val savedKey = if (usingExternalAgent) externalState.historyWindow?.messageKeys?.getOrNull(sourceIndex) else null
-            val identity = if (usingExternalAgent && externalState.historyWindow != null && savedKey == null) "pending:${externalController.activeRun?.runId}:$sourceIndex" else (savedKey ?: sourceIndex).toString()
-            "message:$identity:${message.role}:${message.streamPart?.id.orEmpty()}"
-        }
+    val externalRunId = if (usingExternalAgent) externalController.activeRun?.runId else null
+    val chatRows = remember(baseTranscriptMessages, visibleMessageIndices, usingExternalAgent, historyWindow, externalRunId) {
+        AgentChatRows(baseTranscriptMessages, visibleMessageIndices, usingExternalAgent, historyWindow, externalRunId)
     }
+    // A truncated stream has a synthetic leading status instead of a known logical ordinal.
+    val completePrefix = visibleExternalStreamParts.size == externalState.streamParts.size &&
+        visibleExternalStreamParts.firstOrNull()?.kind != AgentStreamPartKind.STATUS
+    fun externalRowKey(index: Int, part: AgentStreamPart) = chatRows.externalKey(index, part, completePrefix)
+    val pendingArchiveKey = if (usingExternalAgent) null else chatRows.pendingArchiveKey(messages, baseCount, streamParts)
     var attachedContexts by uiState.attachments
     val mediaImporting by uiState.mediaImporting
     val mediaPickerPending by uiState.mediaPickerPending
@@ -247,19 +250,23 @@ fun AgentPane(
             ((task.updatedAtMs / 1_000L) % 10_000L).toInt() + task.activityStep + task.activity.hashCode() + task.state.ordinal * 17 + task.integration.ordinal * 31
         }
     }
-    val showActivityTail = (!usingExternalAgent && (busy || streamParts.isNotEmpty())) ||
-            (usingExternalAgent && (externalController.activeRun?.agentId == agentBackendId ||
-                externalController.lifecycleBusyAgentId == agentBackendId))
+    // Capture one snapshot for the key list, item provider and status contents.
+    // A deferred lazy item must not see an empty status a frame before its removal.
+    val nativeTail = !usingExternalAgent && (busy || streamParts.isNotEmpty())
+    val externalTail = usingExternalAgent && externalController.activeRun?.agentId == agentBackendId
+    val lifecycleTail = usingExternalAgent && !externalTail && externalController.lifecycleBusyAgentId == agentBackendId
+    val showActivityTail = nativeTail || externalTail || lifecycleTail
     val activityTailKey = if (usingExternalAgent) "external-status-tail:$agentBackendId" else "native-status-tail:${streamState.runId}"
     fun restoreChatKeys(): List<String> = buildList {
         if (transcriptMessages.isEmpty() && archiveBlocks == 0) add("welcome")
-        addAll(transcriptKeys)
+        addAll(chatRows.keys)
         if (!usingExternalAgent && parallelAgents.tasks.isNotEmpty()) add("parallel-agents:${parallelAgents.parentSessionId}")
-        if (!usingExternalAgent) visibleStreamParts.forEach { add(agentActivityItemKey(streamState.runId, it.id)) }
+        if (!usingExternalAgent) visibleStreamParts.forEach { add(chatRows.nativeKey(streamState.runId, it)) }
+        pendingArchiveKey?.let { add(it) }
         if (!usingExternalAgent && nativeLiveMedia.hidden > 0) add("older-live-media:${streamState.runId}")
         if (!usingExternalAgent) nativeLiveMedia.entries.forEach { add(it.key(streamState.runId)) }
-        if (usingExternalAgent && externalController.activeRun?.agentId == agentBackendId) {
-            visibleExternalStreamParts.forEach { add(it.id) }
+        if (externalTail) {
+            visibleExternalStreamParts.forEachIndexed { index, part -> add(externalRowKey(index, part)) }
             if (externalState.liveMedia.isNotEmpty()) add("external-agent-media")
         }
         if (showActivityTail) add(activityTailKey)
@@ -278,7 +285,8 @@ fun AgentPane(
         runId = if (usingExternalAgent) externalController.activeRun?.runId?.toString() else streamState.runId.toString(),
         busy = effectiveBusy,
     )
-    val chatViewport = rememberAgentChatViewport(uiState, conversationKey, savedChatPosition, ::restoreChatKeys, chatActivity, showStreamDetails, archiveBlocks)
+    val chatViewport = rememberAgentChatViewport(uiState, conversationKey, savedChatPosition, ::restoreChatKeys,
+        chatActivity, showStreamDetails, archiveBlocks, chatRows.archiveParts)
     val listState = chatViewport.listState
     val newActivityCount = chatViewport.unread
     val activityEntrances = remember(uiState, conversationKey) {
@@ -671,11 +679,13 @@ fun AgentPane(
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(DroideColors.Background)) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(DroideColors.Background).themeBackdrop("chat")) {
                 // Keep the latest output clear of the composer without adding another keyboard
                 // inset. Scrollable padding uses the transcript's actual remaining height.
                 val conversationBottomClearance = bottomTouchClearance(maxHeight)
-                val disclosureClearance = with(LocalDensity.current) { chatViewport.disclosureSpacePx.toDp() }.coerceAtMost(maxHeight)
+                val disclosureClearance = with(LocalDensity.current) {
+                    chatViewport.bottomSpacePx(showActivityTail, activityTailKey).toDp()
+                }.coerceAtMost(maxHeight)
                 val density = LocalDensity.current
                 SideEffect {
                     val base = with(density) { conversationBottomClearance.roundToPx() }
@@ -689,7 +699,8 @@ fun AgentPane(
                 ) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize().semantics { contentDescription = "Agent conversation" },
+                        modifier = Modifier.fillMaxSize().nestedScroll(chatViewport.readerInput)
+                            .semantics { contentDescription = "Agent conversation" },
                         contentPadding = PaddingValues(
                             start = if (compactTranscript) 11.dp else 14.dp,
                             end = if (compactTranscript) 11.dp else 14.dp,
@@ -716,16 +727,17 @@ fun AgentPane(
                                 }
                             }
                         }
-                        itemsIndexed(transcriptMessages, key = { index, _ -> transcriptKeys[index] }) { _, message ->
+                        itemsIndexed(transcriptMessages, key = { index, _ -> chatRows.keys[index] }) { index, message ->
                             AgentTranscriptItem(message, showStreamDetails, agent.workDir, if (usingExternalAgent) null else agent.currentSessionId,
-                                legacyAssistantPresentation = if (usingExternalAgent) AgentTextPresentation.RESPONSE else AgentTextPresentation.LEGACY)
+                                legacyAssistantPresentation = if (usingExternalAgent) AgentTextPresentation.RESPONSE else AgentTextPresentation.LEGACY,
+                                loadingHeightPx = if (message.publicContent != null) chatViewport.previousRowHeight(chatRows.keys[index]) else 0)
                         }
                         if (!usingExternalAgent && parallelAgents.tasks.isNotEmpty()) {
                             item(key = "parallel-agents:${parallelAgents.parentSessionId}") {
                                 AgentParallelAgentsPanel(parallelAgents, agent::controlSubagentFromUi)
                             }
                         }
-                        if (!usingExternalAgent) itemsIndexed(visibleStreamParts, key = { _, part -> agentActivityItemKey(streamState.runId, part.id) },
+                        if (!usingExternalAgent) itemsIndexed(visibleStreamParts, key = { _, part -> chatRows.nativeKey(streamState.runId, part) },
                             contentType = { _, part -> part.kind }) { _, part ->
                             val activityModifier = if (part.kind == AgentStreamPartKind.TOOL) {
                                 Modifier.agentActivityEntrance(agentActivityItemKey(streamState.runId, part.id), activityEntrances,
@@ -735,6 +747,9 @@ fun AgentPane(
                                 if (part.kind == AgentStreamPartKind.INPUT) inputMediaByPrompt[part.text].orEmpty() else emptyList(),
                                 agent.workDir, activityModifier)
                         }
+                        if (pendingArchiveKey != null) item(key = pendingArchiveKey) {
+                            AgentArchiveLoading(chatViewport.previousRowHeight(pendingArchiveKey))
+                        }
                         if (!usingExternalAgent && nativeLiveMedia.hidden > 0) item(key = "older-live-media:${streamState.runId}") {
                             Text(uiString(R.string.ui_showing_the_latest_16_attachments_x_earlier, nativeLiveMedia.hidden),
                                 style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
@@ -742,8 +757,8 @@ fun AgentPane(
                         if (!usingExternalAgent) itemsIndexed(nativeLiveMedia.entries, key = { _, entry -> entry.key(streamState.runId) }) { _, entry ->
                             AgentMediaCard(entry.ref, agent.workDir)
                         }
-                        if (usingExternalAgent && externalController.activeRun?.agentId == agentBackendId) {
-                            itemsIndexed(visibleExternalStreamParts, key = { _, part -> part.id },
+                        if (externalTail) {
+                            itemsIndexed(visibleExternalStreamParts, key = ::externalRowKey,
                                 contentType = { _, part -> part.kind }) { _, part ->
                                 AgentStreamPartWithMedia(part, showStreamDetails, emptyList(), agent.workDir,
                                     if (part.kind == AgentStreamPartKind.TOOL) Modifier.agentActivityEntrance(part.id, activityEntrances, entranceEnabled) else Modifier)
@@ -757,7 +772,7 @@ fun AgentPane(
                         // It never pins to the composer or requests a scroll on status updates.
                         if (showActivityTail) item(key = activityTailKey) {
                             CompositionLocalProvider(LocalAgentStatusDetailMaxHeight provides statusDetailMaxHeight) {
-                    if (!usingExternalAgent && (busy || streamParts.isNotEmpty())) {
+                    if (nativeTail) {
                         AgentStreamRunHeader(
                             state = streamState,
                             tokenTotal = tokens.total,
@@ -767,14 +782,13 @@ fun AgentPane(
                             waitingForInput = pendingQuestion?.provenance?.let { !it.isSubagent && it.sessionId.isNotBlank() && it.sessionId == streamState.sessionId } == true,
                         )
                     }
-                    if (usingExternalAgent && externalController.activeRun?.agentId == agentBackendId) {
-                        ExternalAgentLiveStream(selectedPlugin?.spec?.displayName ?: "Agent", externalState, "external:${externalController.activeRun?.runId}",
+                    if (externalTail) {
+                        ExternalAgentLiveStream(selectedPlugin?.spec?.displayName ?: "Agent", externalState, "external:$externalRunId",
                             showDetails = showStreamDetails, onToggleDetails = { showStreamDetails = !showStreamDetails },
                             waitingForApproval = pendingApproval?.provenance?.let { !it.isSubagent && it.sessionId.isNotBlank() && it.sessionId == externalState.sessionId } == true,
                             renderTranscript = false)
                     }
-                    if (usingExternalAgent && externalController.lifecycleBusyAgentId == agentBackendId &&
-                        externalController.activeRun?.agentId != agentBackendId) {
+                    if (lifecycleTail) {
                         AgentActivityStatus(AgentActivityPresentation(AgentActivityKind.WORKING,
                             externalState.activity.lastOrNull() ?: "Loading ${selectedPlugin?.spec?.displayName} models…"),
                             Modifier.padding(vertical = 8.dp))
@@ -1289,9 +1303,9 @@ fun AgentPane(
 
 @Composable
 internal fun AgentTranscriptItem(message: AgentMessage, showStreamDetails: Boolean, workDir: java.io.File, sessionId: String? = null,
-    legacyAssistantPresentation: AgentTextPresentation = AgentTextPresentation.LEGACY) {
+    legacyAssistantPresentation: AgentTextPresentation = AgentTextPresentation.LEGACY, loadingHeightPx: Int = 0) {
     if (message.publicContent != null) {
-        AgentArchivedPublicAnswer(message, workDir, sessionId)
+        AgentArchivedPublicAnswer(message, workDir, sessionId, loadingHeightPx)
         AgentMessageMedia(message.media, workDir)
         return
     }

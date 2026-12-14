@@ -52,9 +52,35 @@ class DeclarativeVsixParserTest {
     }
 
     @Test
-    fun rejectsUnsupportedDeclarativeContributionInsteadOfPartialInstall() {
+    fun rejectsFileIconThemeWithMissingManifest() {
         val file = makeVsix("""{"name":"icons","publisher":"test","version":"1.0.0","contributes":{"iconThemes":[{"id":"x","path":"icons.json"}]}}""")
         try { assertThrows(IllegalArgumentException::class.java) { DeclarativeVsixParser.parse(file) } } finally { file.delete() }
+    }
+
+    @Test fun collectsOnlyLocalArtworkAndKeepsIconContributionsSeparate() {
+        val file = makeVsix(
+            """{"publisher":"test","name":"visual","version":"1.0.0","contributes":{
+                "themes":[{"id":"dawn","path":"./themes/dawn.json"}],
+                "iconThemes":[{"id":"dawn","path":"./icons/pack.json"}]}}""",
+            mapOf(
+                "extension/themes/dawn.json" to """{"include":"./base.json","droide":{"buttons":{"icons":{
+                    "run":"../icons/run.svg","save":"https://example.invalid/a.png","menu":"../../escaped.png",
+                    "delete":"../unused.png"}}}}""",
+                "extension/themes/base.json" to """{"droide":{"background":{"image":"../sky.webp",},},}""",
+                "extension/icons/pack.json" to """{"iconDefinitions":{"css":{"iconPath":"./css.svg"},
+                    "unused":{"iconPath":"../unused.png"}},"fileExtensions":{"css":"css"}}""",
+                "extension/sky.webp" to "test",
+                "extension/icons/run.svg" to "test",
+                "extension/icons/css.svg" to "test",
+                "extension/unused.png" to "test",
+            )
+        )
+        try {
+            val parsed = DeclarativeVsixParser.parse(file)
+            assertEquals(setOf("themes/dawn.json", "themes/base.json", "icons/pack.json", "sky.webp",
+                "icons/run.svg", "icons/css.svg"), parsed.resourcePaths)
+            assertEquals(listOf(false, true), parsed.manifest.contributes.themes.map { it.fileIcons })
+        } finally { file.delete() }
     }
 
     @Test

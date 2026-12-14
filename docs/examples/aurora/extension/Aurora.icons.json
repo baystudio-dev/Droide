@@ -1,0 +1,10 @@
+{
+  "iconDefinitions": {
+    "style": { "iconPath": "./art/style.svg" },
+    "folder": { "iconPath": "./art/folder.svg" },
+    "open": { "iconPath": "./art/open.svg" }
+  },
+  "folder": "folder",
+  "folderExpanded": "open",
+  "fileExtensions": { "css": "style", "scss": "style", "less": "style" }
+}

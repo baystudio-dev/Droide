@@ -309,15 +309,20 @@ fun DroideTopBar(
                 }
             }
             if (!compact) {
+                val style = LocalWorkbenchArt.current?.visuals?.buttons
+                val fill = style?.background?.let { Color(it) } ?: DroideColors.Surface2
                 OutlinedButton(
                     onClick = onRun,
                     enabled = !running,
                     modifier = Modifier.headerPart(HeaderPart.RUN).heightIn(min = 36.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp),
-                    border = BorderStroke(1.dp, DroideColors.Border),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = DroideColors.Surface2),
+                    shape = style?.radius?.let { androidx.compose.foundation.shape.RoundedCornerShape(it.dp) } ?: ButtonDefaults.outlinedShape,
+                    border = BorderStroke(1.dp, style?.border?.let { Color(it) } ?: DroideColors.Border),
+                    colors = if (style == null) ButtonDefaults.outlinedButtonColors(containerColor = DroideColors.Surface2)
+                        else ButtonDefaults.outlinedButtonColors(containerColor = fill,
+                            contentColor = style.readableTint(fill, DroideColors.Primary)),
                 ) {
-                    Icon(if (running) Icons.Default.HourglassTop else Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                    ActionGlyph(if (running) Icons.Default.HourglassTop else Icons.Default.PlayArrow, null, 18.dp)
                     Spacer(Modifier.width(5.dp))
                     Text(if (running) stringResource(R.string.ui_running) else runLabel, style = MaterialTheme.typography.labelMedium)
                 }
@@ -350,7 +355,7 @@ fun DroideTopBar(
                     containerColor = if (agentOpen) DroideColors.Primary.copy(alpha = .16f) else Color.Transparent,
                     contentColor = if (agentOpen) DroideColors.Primary else DroideColors.Muted,
                 ),
-            ) { Icon(if (agentOpen) Icons.Default.Close else Icons.Default.SmartToy, if (agentOpen) stringResource(R.string.ui_close_ai) else stringResource(R.string.ui_open_ai)) }
+            ) { ActionGlyph(if (agentOpen) Icons.Default.Close else Icons.Default.SmartToy, if (agentOpen) stringResource(R.string.ui_close_ai) else stringResource(R.string.ui_open_ai), 24.dp) }
             Box(Modifier.headerPart(HeaderPart.MORE)) { DroideIconButton(Icons.Default.MoreVert, "More", onMore) }
         }
     }
@@ -463,7 +468,7 @@ private fun RailAction(icon: ImageVector, label: String, selected: Boolean, onCl
             modifier = Modifier.size(48.dp).semantics { this.selected = selected }
                 .clip(MaterialTheme.shapes.large).drawBehind { drawRect(background.value) },
             colors = IconButtonDefaults.iconButtonColors(contentColor = tint),
-        ) { Icon(icon, label, Modifier.size(20.dp)) }
+        ) { ActionGlyph(icon, label, 20.dp) }
     }
 }
 
@@ -597,7 +602,7 @@ fun DroideCompactNavigation(selected: Int, enabled: Boolean, onSelect: (Int) -> 
                         Modifier.clip(MaterialTheme.shapes.large)
                             .drawBehind { drawRect(background.value) }
                             .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) { Icon(icon, null, Modifier.size(19.dp), tint = tint) }
+                    ) { ActionGlyph(icon, null, 19.dp, tint) }
                     Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
@@ -686,6 +691,15 @@ fun DroidePanelHeader(
 
 @Composable
 fun DroideIconButton(icon: ImageVector, description: String, onClick: () -> Unit, enabled: Boolean = true, size: Dp = DroideDimensions.PrimaryTouch) {
+    val visuals = LocalWorkbenchArt.current?.visuals
+    val buttons = visuals?.buttons
+    if (buttons != null) {
+        val slot = remember(icon) { actionSlot(icon) }
+        if (slot != null) {
+            StyledActionButton(icon, description, onClick, enabled, size, buttons, visuals.assets, buttons.icons[slot])
+            return
+        }
+    }
     IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(size)) {
         Icon(icon, description, Modifier.size(20.dp), tint = if (enabled) LocalContentColor.current else DroideColors.Muted.copy(alpha = .5f))
     }

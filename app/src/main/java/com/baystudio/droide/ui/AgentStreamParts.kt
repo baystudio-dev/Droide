@@ -472,7 +472,12 @@ private fun AgentLiveToolPart(part: AgentStreamPart, showDetails: Boolean, modif
                     if (showDetails && part.input.isNotBlank()) {
                         Text("INPUT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DroideColors.Muted)
                         Surface(color = DroideColors.Background, border = BorderStroke(1.dp, DroideColors.Border), shape = MaterialTheme.shapes.extraSmall) {
-                            Text(rememberHighlightedCode(part.input.take(6_000), "json"), Modifier.fillMaxWidth().padding(7.dp), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
+                            val inputStyle = remember(fileEdit, activityPath) {
+                                if (fileEdit && activityPath != null) stylePreviewLanguage(activityPath) else null
+                            }
+                            Text(rememberHighlightedCode(part.input.take(6_000), "json", embeddedStyle = inputStyle),
+                                Modifier.fillMaxWidth().padding(7.dp), style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     if (visibleOutput.isNotBlank() || changes.isNotEmpty()) {

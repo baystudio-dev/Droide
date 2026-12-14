@@ -81,9 +81,11 @@ object DeclarativeExtensionRuntime {
         // Verification is read-only. Cancellation must leave the current projections intact.
         val verified = targetStore.listVerified(checkCancelled).sortedBy { it.extensionId }
         checkCancelled()
-        activeIds.toList().forEach(::unregisterProjection)
-        activeIds.clear()
-        verified.forEach { record -> registerVerifiedProjection(record, targetStore.installRoot(record)) }
+        DeclarativeThemeRegistry.updateTogether {
+            activeIds.toList().forEach(::unregisterProjection)
+            activeIds.clear()
+            verified.forEach { record -> registerVerifiedProjection(record, targetStore.installRoot(record)) }
+        }
         verifiedRecords = verified
     }
 
@@ -91,9 +93,11 @@ object DeclarativeExtensionRuntime {
     fun suspendInstalledProjections() {
         installedProjectionsSuspended = true
         verifiedRecords = emptyList()
-        activeIds.toList().forEach { extensionId ->
-            unregisterProjection(extensionId)
-            activeIds.remove(extensionId)
+        DeclarativeThemeRegistry.updateTogether {
+            activeIds.toList().forEach { extensionId ->
+                unregisterProjection(extensionId)
+                activeIds.remove(extensionId)
+            }
         }
     }
 
@@ -120,7 +124,7 @@ object DeclarativeExtensionRuntime {
         afterLanguageRegistered()
         DeclarativeSnippetRegistry.register(record.extensionId, root, manifest.contributes.snippets)
         DeclarativeTextMateRegistry.register(record.extensionId, root, manifest.contributes.languages, manifest.contributes.grammars)
-        DeclarativeThemeRegistry.register(record.extensionId, root, manifest.contributes.themes)
+        DeclarativeThemeRegistry.register(record.extensionId, root, manifest.contributes.themes, record.resourceSha256)
     }
 
     private fun requireInstalledProjectionsEnabled() {

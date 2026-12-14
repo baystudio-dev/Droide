@@ -12,6 +12,8 @@ import java.util.Locale
 internal val LocalNewAgentReply = compositionLocalOf { false }
 
 private const val STEP_MS = 32L
+private const val BURST_STEP_MS = 16L
+private const val BURST_MIN_CHARS = 96
 private const val BURST_WINDOW_MS = 128L
 private const val LARGE_BURST_CHARS = 4096
 
@@ -31,6 +33,7 @@ internal class AgentReplyReveal(initial: String, newReply: Boolean) {
     val pending: Boolean get() = visible.length < limit
     private var frames: Job? = null
     private var nextStep = 0L
+    private var stepMs = STEP_MS
     private var deadline: Long? = null
 
     fun accept(source: String, extendsTarget: Boolean) {
@@ -50,12 +53,19 @@ internal class AgentReplyReveal(initial: String, newReply: Boolean) {
 
     fun advance(frameMs: Long) {
         if (!pending || frameMs < nextStep) return
-        val endTime = deadline ?: (frameMs + BURST_WINDOW_MS - STEP_MS).also { deadline = it }
-        val steps = 1 + ((endTime - frameMs).coerceAtLeast(0) / STEP_MS).toInt()
         val remaining = limit - visible.length
+        // Split a short burst across more frames without extending the catch-up
+        // window. Small token deltas and expensive long previews stay coalesced.
+        if (deadline == null) {
+            stepMs = if (remaining >= BURST_MIN_CHARS && limit < LARGE_BURST_CHARS) BURST_STEP_MS else STEP_MS
+        }
+        val endTime = deadline ?: (frameMs + BURST_WINDOW_MS - stepMs).also { deadline = it }
+        // A frame arriving a millisecond late should not skip a whole reveal step.
+        val steps = 1 + (((endTime - frameMs).coerceAtLeast(0) + stepMs - 1) / stepMs).toInt()
         val count = maxOf(8, (remaining + steps - 1) / steps)
         publish(boundary(minOf(limit, visible.length + count)))
-        nextStep = frameMs + STEP_MS
+        // Keep cadence on displays whose refresh period does not divide the step.
+        nextStep = if (frameMs - nextStep < stepMs) nextStep + stepMs else frameMs + stepMs
     }
 
     private fun publish(end: Int) {

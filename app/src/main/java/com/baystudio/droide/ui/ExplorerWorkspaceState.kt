@@ -84,9 +84,9 @@ class ExplorerWorkspaceState {
         }
     var expandedPaths by mutableStateOf<List<String>>(emptyList())
     private val expandedDirectories by derivedStateOf { expandedPaths.toHashSet() }
+    internal fun isExpanded(path: String) = path in expandedDirectories
     internal fun observeVisibleTreeRows() = derivedStateOf {
-        flattenExplorerRows(children, expandedPaths, moreAfter)
-            .filterNot { row -> ExplorerFilePolicy.isDroideInternalPath(row.entry?.path ?: row.parent) }
+        flattenExplorerRows(children, expandedDirectories, moreAfter)
     }
     var activeDirectory by mutableStateOf("")
     var sortOrder by mutableStateOf(ExplorerSortOrder.NAME_ASC)
@@ -277,27 +277,26 @@ internal fun flattenExplorerRows(
     expandedPaths: Collection<String>,
     moreAfter: Map<String, DirectoryPageCursor>,
 ): List<ExplorerTreeRow> {
-    data class Pending(val parent: String, val depth: Int, val entry: FileEntry? = null, val more: Boolean = false)
-    val pending = java.util.ArrayDeque<Pending>()
-    val visitedDirectories = hashSetOf<String>()
+    // Keep one cursor per open level, not an additional pending object for every file.
+    class Level(val path: String, val entries: List<FileEntry>, var index: Int = 0)
+    val levels = java.util.ArrayDeque<Level>()
     val visitedEntries = hashSetOf<String>()
-    val expanded = expandedPaths.toHashSet()
+    val expanded = if (expandedPaths is Set) expandedPaths else expandedPaths.toHashSet()
     val rows = mutableListOf<ExplorerTreeRow>()
-    pending.addLast(Pending("", 0))
-    while (pending.isNotEmpty()) {
-        val item = pending.removeLast()
-        val entry = item.entry
-        when {
-            item.more -> rows += ExplorerTreeRow(null, item.depth, item.parent)
-            entry != null -> if (visitedEntries.add(entry.path)) {
-                rows += ExplorerTreeRow(entry, item.depth)
-                if (entry.isDir && entry.path in expanded) pending.addLast(Pending(entry.path, item.depth + 1))
-            }
-            visitedDirectories.add(item.parent) -> {
-                if (item.parent in moreAfter) pending.addLast(Pending(item.parent, item.depth, more = true))
-                val entries = children[item.parent].orEmpty()
-                for (index in entries.indices.reversed()) pending.addLast(Pending(item.parent, item.depth, entries[index]))
-            }
+    levels.addLast(Level("", children[""].orEmpty()))
+    while (levels.isNotEmpty()) {
+        val level = levels.last
+        val depth = levels.size - 1
+        if (level.index == level.entries.size) {
+            if (level.path in moreAfter) rows += ExplorerTreeRow(null, depth, level.path)
+            levels.removeLast()
+            continue
+        }
+        val entry = level.entries[level.index++]
+        if (ExplorerFilePolicy.isDroideInternalPath(entry.path) || !visitedEntries.add(entry.path)) continue
+        rows += ExplorerTreeRow(entry, depth)
+        if (entry.isDir && entry.path.isNotEmpty() && entry.path in expanded) {
+            levels.addLast(Level(entry.path, children[entry.path].orEmpty()))
         }
     }
     return rows

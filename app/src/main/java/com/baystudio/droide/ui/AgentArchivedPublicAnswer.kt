@@ -10,8 +10,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.baystudio.droide.core.*
@@ -23,14 +27,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+@Composable
+internal fun AgentArchiveLoading(heightPx: Int) {
+    val minHeight = with(LocalDensity.current) { heightPx.toDp() }
+    Box(Modifier.fillMaxWidth().heightIn(min = minHeight), contentAlignment = Alignment.BottomStart) {
+        Text(stringResource(R.string.ui_loading_response), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
 /** Descriptor-aware display: never label/copy a bounded preview as the complete response. */
 @Composable
-internal fun AgentArchivedPublicAnswer(message: AgentMessage, workDir: File, sessionId: String?) {
+internal fun AgentArchivedPublicAnswer(message: AgentMessage, workDir: File, sessionId: String?, loadingHeightPx: Int = 0) {
     val ref = requireNotNull(message.publicContent)
     val workspaceIdentity = workDir.absoluteFile.path
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var answer by remember(ref, sessionId, workspaceIdentity) { mutableStateOf<ArchivedPublicAnswer?>(null) }
+    // Retain only geometry across lazy disposal. Reopening still verifies the actual archive.
+    var rowHeight by rememberSaveable(ref, sessionId, workspaceIdentity) { mutableIntStateOf(loadingHeightPx) }
     var error by remember(ref, sessionId, workspaceIdentity) { mutableStateOf<String?>(null) }
     var viewing by remember(ref, sessionId, workspaceIdentity) { mutableStateOf(false) }
     var exporting by remember(ref, sessionId, workspaceIdentity) { mutableStateOf(false) }
@@ -67,9 +81,10 @@ internal fun AgentArchivedPublicAnswer(message: AgentMessage, workDir: File, ses
             finally { exporting = false }
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(Modifier.fillMaxWidth().onSizeChanged { if (answer != null) rowHeight = it.height },
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
         val ready = answer
-        if (ready == null && error == null) Text(stringResource(R.string.ui_loading_response), style = MaterialTheme.typography.labelSmall)
+        if (ready == null && error == null) AgentArchiveLoading(rowHeight)
         if (ready != null) {
             if (ready.textPreviewAvailable) AgentPublicTextContent(
                 markdown = ready.preview, presentation = message.textPresentation,

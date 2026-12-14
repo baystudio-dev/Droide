@@ -62,7 +62,7 @@ class SettingsMotionWorkflowTest {
         val themes = ThemeManager(root)
         val formatter = FormatterManager(root, terminals)
         val github = GitHubAccountManager(app)
-        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides (launchContext ?: app)) { DroideTheme { Box(Modifier.size(size.value.first, size.value.second)) {
+        compose.setContent { val resultOwner = requireNotNull(androidx.activity.compose.LocalActivityResultRegistryOwner.current); androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides (launchContext ?: app), androidx.activity.compose.LocalActivityResultRegistryOwner provides resultOwner) { DroideTheme { Box(Modifier.size(size.value.first, size.value.second)) {
             if (mounted.value) SettingsScreen(themes, formatter, wrap.value, false, true, CodingKeyboardMode.COMPACT,
                 CodeStyleDefaults(), development, bridge, github, "Motion project", initialPermissionPolicy = PermissionPolicyDocument.EMPTY,
                 showEditorStatusBar = false, onShowEditorStatusBar = {},

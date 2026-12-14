@@ -82,6 +82,7 @@ internal fun EditorPane(
         DocumentPreviewPane(files, path) { files.resolveChecked(path) }
         return
     }
+    val editorBackdrop = hasThemeBackdrop("editor")
     // Reading this flow in composition makes background readiness visible without typing.
     val lspStatusRevision by lsp.statusRevision.collectAsState()
     val scope = rememberWorkspaceCoroutineScope()
@@ -1104,13 +1105,13 @@ internal fun EditorPane(
                 }) { Text(stringResource(R.string.ui_hexdump)) }
             }
             else -> EditorAndroidSurface(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().themeBackdrop("editor", androidx.compose.ui.graphics.Color(theme.editor.background)),
                 createEditor = { ctx -> DroideCodeEditor(ctx, languageId, accessoryModifiers, codeStyle) },
                 initializeEditor = { editor ->
                     editor.apply {
                         applyKeyboardMode(codingKeyboardMode)
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                        applyDroideTheme(theme)
+                        applyDroideTheme(theme, editorBackdrop)
                         document.viewport?.let { setTextSize(it.textSizeSp) }
                         
                         setLineNumberEnabled(true)
@@ -1241,7 +1242,7 @@ internal fun EditorPane(
                 },
                 updateEditor = update@ { view ->
                     if (!view.acceptsFeatureUpdates) return@update
-                    view.applyDroideTheme(theme)
+                    view.applyDroideTheme(theme, editorBackdrop)
                     view.applyKeyboardMode(codingKeyboardMode)
                     view.applyCodeStyle(codeStyle); view.configureDroideProfessionalEditorFeatures(document.largeFileOptimized)
                     highlightControllerRef[0]?.updateCodeStyle(codeStyle, document.content)

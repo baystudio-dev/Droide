@@ -163,6 +163,28 @@ class AgentReplyStreamingTest {
         assertFalse(clock.hasAwaiters)
     }
 
+    @Test fun shortBurstsUseMoreStepsWithinTheSameWindowWhileLongPreviewsStayBounded() {
+        fun sample(prefix: String, frame: Long): List<Int> {
+            val reveal = AgentReplyReveal(prefix, newReply = false)
+            val text = prefix + "abcdefgh".repeat(36)
+            reveal.accept(text, extendsTarget = true)
+            val sizes = (0L..128L step frame).map { ms ->
+                reveal.advance(ms)
+                assertTrue(text.startsWith(reveal.visible))
+                reveal.visible.length
+            }
+            assertEquals(text, reveal.visible)
+            assertFalse(reveal.pending)
+            return sizes.distinct()
+        }
+        for (frame in listOf(8L, 11L, 16L)) {
+            val short = sample(lead, frame)
+            assertTrue("Unexpected steps $short at ${frame}ms", short.size in 6..8)
+            assertTrue(short.zipWithNext().all { (a, b) -> b > a })
+            assertTrue(sample("x".repeat(5000), frame).size <= 4)
+        }
+    }
+
     @Test fun restoredLiveRowImmediatelyDisplaysEverythingReceivedWhileItWasAway() {
         var source by mutableStateOf(lead + burst)
         var mounted by mutableStateOf(true)

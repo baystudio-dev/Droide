@@ -83,7 +83,9 @@ class SettingsOfficialLinksWorkflowR74Test {
         val content: @Composable () -> Unit = {
             view = LocalView.current
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalContext provides launchContext, LocalDensity provides Density(density.density, fontScale)) {
+            val resultOwner = requireNotNull(androidx.activity.compose.LocalActivityResultRegistryOwner.current)
+            CompositionLocalProvider(LocalContext provides launchContext, LocalDensity provides Density(density.density, fontScale),
+                androidx.activity.compose.LocalActivityResultRegistryOwner provides resultOwner) {
                 DroideTheme { Box(Modifier.size(size.value.first, size.value.second)) {
                     if (mounted.value) SettingsScreen(themes, formatters, false, false, true, CodingKeyboardMode.COMPACT,
                         CodeStyleDefaults(), development, bridge, github, "Official links project", initialPermissionPolicy = PermissionPolicyDocument.EMPTY,

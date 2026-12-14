@@ -18,7 +18,7 @@ import com.baystudio.droide.core.ProposedFileContent
 import kotlinx.coroutines.*
 
 @Composable
-internal fun AgentProposedContentReview(content: ProposedFileContent) {
+internal fun AgentProposedContentReview(content: ProposedFileContent, language: String?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var viewing by remember(content) { mutableStateOf(false) }
@@ -65,7 +65,15 @@ internal fun AgentProposedContentReview(content: ProposedFileContent) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 600.dp).padding(16.dp)) {
                     Text(uiString(R.string.ui_proposed_file_page_x, page + 1), style = MaterialTheme.typography.titleMedium)
                     Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(page) { rememberScrollState() })) {
-                        SelectionContainer { Text(if (failed) stringResource(R.string.ui_proposal_unavailable_no_change_has_been_appl) else loaded?.text ?: "Loading…") }
+                        SelectionContainer {
+                            val pageText = loaded?.text
+                            when {
+                                failed -> Text(stringResource(R.string.ui_proposal_unavailable_no_change_has_been_appl))
+                                pageText == null -> Text("Loading…")
+                                language == null -> Text(pageText)
+                                else -> Text(rememberHighlightedCode(pageText, language, MaterialTheme.colorScheme.surface))
+                            }
+                        }
                     }
                     Row {
                         TextButton({ page-- }, enabled = page > 0 && loaded != null) { Text(stringResource(R.string.ui_previous)) }

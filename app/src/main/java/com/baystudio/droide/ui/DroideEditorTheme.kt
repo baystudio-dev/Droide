@@ -6,11 +6,11 @@ import com.baystudio.droide.core.ThemeContrastPolicy
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 
  
-internal class DroideEditorColorScheme(snapshot: DroideThemeSnapshot) : EditorColorScheme(snapshot.editor.isDark) {
+internal class DroideEditorColorScheme(snapshot: DroideThemeSnapshot, backdrop: Boolean = false) : EditorColorScheme(snapshot.editor.isDark) {
     init {
         val editor = snapshot.editor
         val ui = snapshot.ui
-        setColor(WHOLE_BACKGROUND, editor.background)
+        setColor(WHOLE_BACKGROUND, if (backdrop) android.graphics.Color.TRANSPARENT else editor.background)
         setColor(LINE_NUMBER_BACKGROUND, editor.background)
         setColor(TEXT_NORMAL, editor.foreground)
         setColor(LINE_NUMBER, editor.lineNumber)
@@ -67,11 +67,10 @@ internal class DroideEditorColorScheme(snapshot: DroideThemeSnapshot) : EditorCo
     }
 }
 
-internal fun DroideCodeEditor.applyDroideTheme(snapshot: DroideThemeSnapshot) {
-    
-
-    setBackgroundColor(snapshot.editor.background)
-    if (themeFingerprint == snapshot.fingerprint) return
-    setColorScheme(DroideEditorColorScheme(snapshot))
-    themeFingerprint = snapshot.fingerprint
+internal fun DroideCodeEditor.applyDroideTheme(snapshot: DroideThemeSnapshot, backdrop: Boolean = false) {
+    val fingerprint = if (backdrop) snapshot.fingerprint + ":image" else snapshot.fingerprint
+    setBackgroundColor(if (backdrop) android.graphics.Color.TRANSPARENT else snapshot.editor.background)
+    if (themeFingerprint == fingerprint) return
+    setColorScheme(DroideEditorColorScheme(snapshot, backdrop))
+    themeFingerprint = fingerprint
 }

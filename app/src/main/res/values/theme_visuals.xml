@@ -1,0 +1,15 @@
+<resources>
+    <string name="theme_file_icons">File icons</string>
+    <string name="theme_default_icons">Droide defaults</string>
+    <string name="theme_icons_unavailable">The selected pack is unavailable. Droide is using its default icons. Select the defaults to keep them.</string>
+    <string name="theme_import">Import theme</string>
+    <string name="theme_import_in_progress">Importing theme…</string>
+    <string name="theme_import_formats">Choose a Droide theme JSON or a ZIP with its artwork.</string>
+    <string name="theme_import_failed">Could not import the theme</string>
+    <string name="theme_import_open_failed">The selected file could not be read.</string>
+    <string name="theme_import_picker_failed">Could not open the file picker.</string>
+    <plurals name="theme_import_success">
+        <item quantity="one">%d theme or icon pack imported. Select it in Appearance.</item>
+        <item quantity="other">%d themes or icon packs imported. Select one in Appearance.</item>
+    </plurals>
+</resources>

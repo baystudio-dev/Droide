@@ -1,0 +1,14 @@
+<resources>
+    <string name="theme_file_icons">Ikon berkas</string>
+    <string name="theme_default_icons">Bawaan Droide</string>
+    <string name="theme_icons_unavailable">Paket pilihan tidak tersedia. Ikon bawaan dipakai sementara. Pilih Bawaan Droide untuk tetap memakainya.</string>
+    <string name="theme_import">Impor tema</string>
+    <string name="theme_import_in_progress">Mengimpor tema…</string>
+    <string name="theme_import_formats">Pilih JSON tema Droide atau ZIP berisi tema dan gambarnya.</string>
+    <string name="theme_import_failed">Tema gagal diimpor</string>
+    <string name="theme_import_open_failed">Berkas pilihan tidak dapat dibaca.</string>
+    <string name="theme_import_picker_failed">Pemilih berkas tidak dapat dibuka.</string>
+    <plurals name="theme_import_success">
+        <item quantity="other">%d tema atau paket ikon berhasil diimpor. Pilih di Tampilan.</item>
+    </plurals>
+</resources>

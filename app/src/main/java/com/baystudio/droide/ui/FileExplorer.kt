@@ -88,12 +88,6 @@ private fun WorkspaceFileExplorer(
     val ctx = LocalContext.current
     val configuration = LocalConfiguration.current
     val portrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-    val entryStyle = explorerEntryStyle(portrait)
-    val treeIconSize = entryStyle.iconSize
-    val treeActionSize = entryStyle.actionSize
-    val treeActionIconSize = entryStyle.actionIconSize
-    val treeLabelStyle = entryStyle.label
-    val searchResultMinHeight = if (portrait) 40.dp else 32.dp
     val workspaceKey = files.root.absolutePath
     val visibleTreeRows by remember(state) { state.observeVisibleTreeRows() }
     val treeListState = rememberLazyListState(
@@ -289,15 +283,10 @@ private fun WorkspaceFileExplorer(
 
     fun toggleDirectory(entry: FileEntry) {
         state.selectEntry(entry)
-        val open = entry.path in state.expandedPaths
-        if (open) {
+        if (state.isExpanded(entry.path)) {
             state.collapseDirectory(entry.path)
-            if (state.activeDirectory == entry.path || state.activeDirectory.startsWith("${entry.path}/")) {
-                state.activeDirectory = entry.path.substringBeforeLast('/', "")
-            }
-        }
-        else {
-            state.expandedPaths = (state.expandedPaths + entry.path).distinct()
+        } else {
+            state.expandedPaths = state.expandedPaths + entry.path
             refreshController.requestExpansion(refreshLease, entry.path)
         }
     }
@@ -473,8 +462,7 @@ private fun WorkspaceFileExplorer(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compactToolbar = maxWidth < 320.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val treeWidth = maxWidth
-        val treeReservedWidth = entryStyle.reservedWidth
+        val entryStyle = explorerEntryStyle(portrait, maxWidth)
         val canImport = !importState.busy && !importState.closed && state.pendingImportTicket == null
         val importFile: () -> Unit = {
             runUiCatching(onError = { state.pendingImportTicket = null; err = "Cannot open file picker: ${it.message ?: "unavailable"}" }) {
@@ -484,7 +472,7 @@ private fun WorkspaceFileExplorer(
         }
         val newFile: () -> Unit = { dialogError = null; newName = ""; newDirectory = selectedDirectory(); showNewFile = true }
         val newFolder: () -> Unit = { dialogError = null; newName = ""; newDirectory = selectedDirectory(); showNewFolder = true }
-        Column(Modifier.fillMaxSize().background(DroideColors.Surface)) {
+        Column(Modifier.fillMaxSize().background(DroideColors.Surface).themeBackdrop("explorer")) {
             OutlinedTextField(
                 value = state.query,
                 onValueChange = {
@@ -649,13 +637,13 @@ private fun WorkspaceFileExplorer(
                         color = if (notice.startsWith("File search failed")) DroideColors.Error else DroideColors.Muted) } }
                     items(state.searchResults.filterNot(ExplorerFilePolicy::isDroideInternalPath), key = { it }) { path ->
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = searchResultMinHeight).clickable { openPath(path) }.padding(horizontal = 9.dp, vertical = 5.dp),
+                            Modifier.fillMaxWidth().heightIn(min = entryStyle.minimumHeight).clickable { openPath(path) }.padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            FileTypeBrandIcon(path = path, size = treeIconSize)
+                            FileIconWithPack(path, entryStyle.icons, entryStyle.iconSize)
                             Spacer(Modifier.width(7.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(path.substringAfterLast('/'), style = treeLabelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(path.substringAfterLast('/'), style = entryStyle.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(path, style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace)
                             }
                         }
@@ -671,10 +659,10 @@ private fun WorkspaceFileExplorer(
                             TextButton(
                                 onClick = { loadMore(row.parent) },
                                 enabled = paging[row.parent] != state.pageGeneration,
-                                modifier = Modifier.padding(start = 8.dp + explorerIndent(row.depth, treeWidth, treeReservedWidth)),
+                                modifier = Modifier.padding(start = 8.dp + entryStyle.indent(row.depth)),
                             ) { Text(if (paging[row.parent] == state.pageGeneration) stringResource(R.string.ui_loading) else "Load more files in ${row.parent.ifBlank { "/" }}") }
                         } else {
-                            ExplorerEntryRow(entry, row.depth, expanded = entry.path in state.expandedPaths,
+                            ExplorerEntryRow(entry, row.depth, expanded = entry.isDir && state.isExpanded(entry.path),
                                 selected = state.selectedPath == entry.path, style = entryStyle,
                                 onOpen = { if (entry.isDir) toggleDirectory(entry) else openPath(entry.path) },
                                 onActions = { actionTarget = entry })

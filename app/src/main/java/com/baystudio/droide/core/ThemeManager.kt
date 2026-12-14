@@ -5,9 +5,15 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import java.io.File
+import java.io.InputStream
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
 
 // Keep serialized names stable for backward compatibility.
 
@@ -19,6 +25,7 @@ data class DroideTheme(
     @SerialName("light") val foreground: String = "#E6EDF3",
      
     val colors: Map<String, String> = emptyMap(),
+    @Transient val visuals: ThemeVisuals? = null,
 )
 
  
@@ -55,12 +62,22 @@ data class DroideThemeSnapshot(
     val ui: DroideUiPalette,
     val terminal: DroideTerminalPalette,
     val editor: DroideEditorPalette,
+    val visuals: ThemeVisuals? = null,
+    val fileIcons: ThemeFileIcons? = null,
+    val selectedIconTheme: String? = fileIcons?.name,
 )
 
-class ThemeManager(private val workDir: File) {
-    private val json = Json { ignoreUnknownKeys = true }
-    private val selectionPersistence = ThemeSelectionPersistence(workDir)
-    private val customDir = PathSecurity.resolveWithin(workDir, ".droide/themes")
+class ThemeManager(workDir: File) {
+    private val workspace = workDir.canonicalFile
+    private val selectionPersistence = ThemeSelectionPersistence(workspace)
+    private val customDir = File(workspace, WORKSPACE_THEMES)
+    private val customAssets = ThemeAssetSource(customDir)
+    private val importedAssets = object : LinkedHashMap<File, ThemeAssetSource>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<File, ThemeAssetSource>?) =
+            size > MAX_LOCAL_COLORS + MAX_LOCAL_ICONS
+    }
+    private val importRevision = MutableStateFlow(0)
+    internal val importsChanged = importRevision.asStateFlow()
     private val builtins = listOf(
         DroideTheme(
             name = "droide-dark",
@@ -103,42 +120,59 @@ class ThemeManager(private val workDir: File) {
         DroideTheme("matrix", "#001100", "#00FF00", mapOf("focusBorder" to "#00FF00")),
         DroideTheme("tokyonight", "#1A1B26", "#C0CAF5", mapOf("focusBorder" to "#7AA2F7", "descriptionForeground" to "#9AA5CE")),
     )
-    private var current = builtins.first()
+    @Volatile private var current = builtins.first()
 
-    fun list(): List<DroideTheme> = (builtins + DeclarativeThemeRegistry.list() + loadCustom())
-        .filter { theme ->
-            theme.name.isNotBlank() && theme.name.length <= 80 &&
-                validColor(theme.background) && validColor(theme.foreground) &&
-                theme.colors.size <= 96 && theme.colors.all { (key, value) -> key.length <= 96 && validColor(value) }
-        }
-        .distinctBy { it.name }
+    fun list(): List<DroideTheme> = (builtins + DeclarativeThemeRegistry.list() + loadCustom()).distinctBy { it.name }
 
-    fun current(): DroideTheme {
-        loadPersisted()
-        return current
-    }
+    private fun findTheme(name: String, includeLocal: Boolean): DroideTheme? =
+        builtins.firstOrNull { it.name == name }
+            ?: DeclarativeThemeRegistry.list().firstOrNull { it.name == name }
+            ?: if (includeLocal) loadCustom().firstOrNull { it.name == name } else null
+
+    fun current(): DroideTheme = loadPersisted().first
 
     fun select(name: String) {
-        val selected = list().firstOrNull { it.name == name }
+        val selected = findTheme(name, includeLocal = true)
             ?: throw IllegalArgumentException("The selected theme is no longer available")
-        selectionPersistence.write(selected.name)
+        selectionPersistence.changeColor(selected.name)
         current = selected
     }
 
-     
-    fun snapshot(): DroideThemeSnapshot = buildSnapshot(current())
+    fun selectFileIcons(name: String?) {
+        val icons = name?.let { id ->
+            requireNotNull(findFileIcons(id)) { "Icon theme unavailable" }
+        }
+        selectionPersistence.changeIcons(icons?.name, builtins.first().name)
+    }
+
+    fun snapshot(): DroideThemeSnapshot {
+        val (theme, icons) = loadPersisted()
+        return buildSnapshot(theme, icons?.let { findFileIcons(it) }, icons)
+    }
+
+    // Avoid enumerating or parsing the workspace theme directory during composition.
+    internal fun initialSnapshot(): Pair<DroideThemeSnapshot, Boolean> {
+        val choice = runCatching { selectionPersistence.choice() }.getOrNull()
+        val theme = choice?.let { findTheme(it.current, includeLocal = false) }
+        val id = choice?.icons
+        val icons = id?.let { findFileIcons(it, includeLocal = false) }
+        val needsLocal = (choice != null && theme == null) || (id != null && icons == null)
+        return buildSnapshot(theme ?: current, icons, id) to needsLocal
+    }
 
     @Suppress("UNUSED_PARAMETER")
     fun toColorScheme(isDark: Boolean): ColorScheme = snapshot().colorScheme
 
-    private fun loadPersisted() {
+    private fun loadPersisted(): Pair<DroideTheme, String?> =
         runCatching {
-            val name = selectionPersistence.read() ?: return@runCatching
-            list().firstOrNull { it.name == name }?.let { current = it }
-        }
-    }
+            val choice = selectionPersistence.choice()
+            val theme = choice?.let { findTheme(it.current, includeLocal = true) } ?: builtins.first()
+            current = theme
+            theme to choice?.icons
+        }.getOrElse { current to null }
 
-    internal fun buildSnapshot(theme: DroideTheme): DroideThemeSnapshot {
+    internal fun buildSnapshot(theme: DroideTheme, fileIcons: ThemeFileIcons? = null,
+                               selectedIconTheme: String? = fileIcons?.name): DroideThemeSnapshot {
         val math = ThemeContrastPolicy
         
 
@@ -252,25 +286,76 @@ class ThemeManager(private val workDir: File) {
             theme.colors.toSortedMap().forEach { (k, v) -> append('|').append(k).append('=').append(v) }
         }.hashCode().toUInt().toString(16)
 
-        return DroideThemeSnapshot(theme.name, fingerprint, dark, colorScheme, ui, terminal, editor)
+        return DroideThemeSnapshot(theme.name, fingerprint, dark, colorScheme, ui, terminal, editor,
+            theme.visuals, fileIcons?.forSurface(dark), selectedIconTheme)
     }
 
-    private fun loadCustom(): List<DroideTheme> {
-        if (!customDir.isDirectory) return emptyList()
-        return customDir.listFiles()?.asSequence()
-            ?.filter { it.isFile && PathSecurity.contains(workDir, it) && it.extension.equals("json", true) && it.length() <= 32_000 }
-            ?.take(100)
-            ?.mapNotNull { f -> runCatching { json.decodeFromString<DroideTheme>(f.readText()) }.getOrNull() }
-            ?.toList() ?: emptyList()
+    internal fun fileIconNames(): List<String> {
+        val local = localIconFiles().mapNotNull { readWorkspaceIconPack(it, assetsFor(it)) }.map(ThemeFileIcons::name)
+        return (DeclarativeThemeRegistry.fileIcons().map { it.name } + local).distinct()
     }
+
+    internal suspend fun importTheme(input: InputStream, cache: File): Int =
+        importWorkspaceTheme(input, cache, workspace, ::checkImport).also { importRevision.update { it + 1 } }
+
+    private fun checkImport(colorNames: List<String>, iconNames: List<String>) {
+        val colors = list()
+        val icons = fileIconNames()
+        val duplicate = colorNames.firstOrNull { name -> colors.any { it.name.equals(name, ignoreCase = true) } }
+            ?: iconNames.firstOrNull { name -> icons.any { it.equals(name, ignoreCase = true) } }
+        require(duplicate == null) { "A theme named $duplicate already exists. The existing theme is unchanged." }
+        // Count candidates as well as valid themes, so a full discovery budget
+        // cannot hide an imported color when older JSON files are malformed.
+        val colorCandidates = themeFiles().count { it.length() in 1..MAX_WORKSPACE_THEME_JSON.toLong() }
+        require(colorCandidates + colorNames.size + iconNames.size <= MAX_LOCAL_COLORS + MAX_LOCAL_ICONS &&
+            loadCustom().count() + colorNames.size <= MAX_LOCAL_COLORS &&
+            localIconFiles().count() + iconNames.size <= MAX_LOCAL_ICONS) { "There are too many workspace themes or icon packs." }
+    }
+
+    private fun themeFiles(): Sequence<File> = sequence {
+        yieldAll(workspaceThemeDocuments(customDir))
+        val imported = File(workspace, WORKSPACE_THEME_IMPORTS)
+        val packs = runCatching {
+            if (imported.canonicalFile != imported) emptyList()
+            else imported.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith("pack-") }.sortedBy { it.name }
+        }.getOrDefault(emptyList())
+        for (pack in packs) yieldAll(workspaceThemeDocuments(pack))
+    }
+
+    // Keep artwork identities stable while changing only the chosen file icons.
+    private fun assetsFor(file: File): ThemeAssetSource {
+        val parent = requireNotNull(file.parentFile)
+        if (parent == customDir) return customAssets
+        return synchronized(importedAssets) { importedAssets.getOrPut(parent) { ThemeAssetSource(parent) } }
+    }
+
+    private fun localIconFiles(): Sequence<File> {
+        return themeFiles()
+            .filter { isWorkspaceIconFileName(it.name) }
+            .filter { it.length() in 1..MAX_WORKSPACE_ICON_JSON.toLong() }
+            .take(MAX_LOCAL_ICONS)
+    }
+
+    private fun findFileIcons(name: String, includeLocal: Boolean = true): ThemeFileIcons? {
+        DeclarativeThemeRegistry.fileIcons().firstOrNull { it.name == name }?.let { return it }
+        if (!includeLocal || ':' in name) return null
+        // A legacy color JSON with this suffix can share the name of a valid imported pack.
+        return localIconFiles().filter { it.name.dropLast(ICON_SUFFIX.length) == name }
+            .firstNotNullOfOrNull { readWorkspaceIconPack(it, assetsFor(it)) }
+    }
+
+    private fun loadCustom(): Sequence<DroideTheme> =
+        themeFiles().filter { it.length() in 1..MAX_WORKSPACE_THEME_JSON.toLong() }.take(MAX_LOCAL_COLORS + MAX_LOCAL_ICONS)
+            .mapNotNull { readWorkspaceColorTheme(it, assetsFor(it)) }
+            .take(MAX_LOCAL_COLORS)
 
     private fun DroideTheme.color(key: String): String? = colors[key]?.takeIf(::validColor)
-
-    private fun validColor(value: String): Boolean = Regex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$").matches(value)
 
     private fun parseColor(value: String): Int = android.graphics.Color.parseColor(value)
 
     private companion object {
+        const val MAX_LOCAL_ICONS = 16
+        const val MAX_LOCAL_COLORS = 100
         val DARK_ANSI = listOf(
             0xFF484F58.toInt(), 0xFFFF7B72.toInt(), 0xFF3FB950.toInt(), 0xFFD29922.toInt(),
             0xFF58A6FF.toInt(), 0xFFBC8CFF.toInt(), 0xFF39C5CF.toInt(), 0xFFB1BAC4.toInt(),
@@ -285,3 +370,43 @@ class ThemeManager(private val workDir: File) {
         )
     }
 }
+
+internal const val WORKSPACE_THEMES = ".droide/themes"
+internal const val ICON_SUFFIX = ".icons.json"
+internal const val MAX_WORKSPACE_THEME_JSON = 32_000
+internal const val MAX_WORKSPACE_ICON_JSON = 1024 * 1024
+
+internal fun isWorkspaceIconFileName(name: String) =
+    name.endsWith(ICON_SUFFIX, ignoreCase = true) && name.length <= 180 &&
+        ':' !in name && name.dropLast(ICON_SUFFIX.length).isNotBlank()
+
+private val workspaceThemeJson = Json { ignoreUnknownKeys = true }
+private val workspaceThemeColor = Regex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
+private fun validColor(value: String) = workspaceThemeColor.matches(value)
+
+internal fun workspaceThemeDocuments(dir: File): Sequence<File> = runCatching {
+    if (!dir.isDirectory || dir.canonicalFile != dir) emptySequence()
+    else dir.listFiles().orEmpty().asSequence().filter { file ->
+        file.extension.equals("json", true) && !PathSecurity.isSymbolicLink(file) && file.isFile
+    }
+}.getOrElse { emptySequence() }
+
+internal fun readWorkspaceColorTheme(file: File, assets: ThemeAssetSource): DroideTheme? = runCatching {
+    val document = assets.document(file.name, MAX_WORKSPACE_THEME_JSON)
+    // Older color themes may use *.icons.json without an icon definition map.
+    if ("name" !in document || ("iconDefinitions" in document && file.name.endsWith(ICON_SUFFIX, true))) {
+        return@runCatching null
+    }
+    val theme = workspaceThemeJson.decodeFromJsonElement<DroideTheme>(document)
+    require(theme.name.isNotBlank() && theme.name.length <= 80 &&
+        validColor(theme.background) && validColor(theme.foreground) &&
+        theme.colors.size <= 96 && theme.colors.all { (key, value) -> key.length <= 96 && validColor(value) })
+    theme.copy(visuals = ThemeVisualParser.parse(assets, file.name, document))
+}.getOrNull()
+
+internal fun readWorkspaceIconPack(file: File, assets: ThemeAssetSource): ThemeFileIcons? = runCatching {
+    val document = assets.document(file.name, MAX_WORKSPACE_ICON_JSON)
+    val paths = ThemeVisualParser.iconPaths(file.name, document)
+    require(paths.values.any(assets::hasIcon))
+    ThemeVisualParser.icons(file.name.dropLast(ICON_SUFFIX.length), assets, file.name, document, paths)
+}.getOrNull()

@@ -14,6 +14,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import com.baystudio.droide.core.DeclarativeTextMateRegistry
 import com.baystudio.droide.core.DroideEditorPalette
 import com.baystudio.droide.core.DroideHighlightKind
 import com.baystudio.droide.core.DroideSyntaxSemanticEngine
@@ -38,6 +39,11 @@ private val codeHighlightDispatcher = Dispatchers.Default.limitedParallelism(2)
 internal fun codeLanguage(path: String): String = LanguageRegistry.forFile(path)?.id
     ?: if (path.endsWith(".gradle", ignoreCase = true)) "groovy" else "plaintext"
 
+internal fun stylePreviewLanguage(path: String): String? = when (val id = codeLanguage(path)) {
+    "css", "scss", "less", "html", "vue", "svelte" -> id
+    else -> null
+}
+
 internal fun codeFenceLanguage(hint: String): String {
     val alias = hint.trim().lowercase(Locale.ROOT).removePrefix(".")
     return when (alias) {
@@ -49,6 +55,8 @@ internal fun codeFenceLanguage(hint: String): String {
         "shellscript", "console", "sh", "bash", "zsh" -> "shell"
         "javascriptreact", "typescriptreact" -> "react"
         "gradle", "groovy" -> "groovy"
+        "text/css" -> "css"
+        "diff", "patch" -> alias
         "sass" -> "scss"
         else -> LanguageRegistry.all.firstOrNull {
             it.id.equals(alias, ignoreCase = true) || it.name.equals(alias, ignoreCase = true)
@@ -56,7 +64,7 @@ internal fun codeFenceLanguage(hint: String): String {
     }
 }
 
-internal data class CodePreviewDocument(val text: String, val language: String)
+internal data class CodePreviewDocument(val text: String, val language: String, val embeddedStyle: String? = null)
 
 internal data class CodePreviewSpan(val start: Int, val end: Int, val kind: DroideHighlightKind,
                                     val bold: Boolean, val italic: Boolean, val strike: Boolean)
@@ -64,20 +72,25 @@ internal data class CodePreviewSpan(val start: Int, val end: Int, val kind: Droi
 private data class TokenizedPreview(val document: CodePreviewDocument, val budget: Int, val spans: List<CodePreviewSpan>)
 
 /** Uses the editor's registered grammars and lexical fallback, without opening an editor or LSP. */
-internal fun tokenizeCodePreview(code: String, language: String, budget: Int = MAX_CODE_PREVIEW_HIGHLIGHT_CHARS): List<CodePreviewSpan> {
+internal fun tokenizeCodePreview(code: String, language: String, budget: Int = MAX_CODE_PREVIEW_HIGHLIGHT_CHARS,
+                                 embeddedStyle: String? = null): List<CodePreviewSpan> {
     if (code.isEmpty() || language == "plaintext" || budget <= 0) return emptyList()
     var end = minOf(code.length, budget, MAX_CODE_PREVIEW_HIGHLIGHT_CHARS)
     if (end < code.length && end > 0 && code[end - 1].isHighSurrogate() && code[end].isLowSurrogate()) end--
     val prefix = code.substring(0, end)
     return try {
-        val result = DroideSyntaxSemanticEngine.highlight(prefix, language)
+        if ((language == "diff" || language == "patch") && !DeclarativeTextMateRegistry.hasGrammar(language)) {
+            return stylePatchSpans(prefix)
+        }
+        val result = DroideSyntaxSemanticEngine.highlight(prefix, language, preview = true)
         val starts = buildList { add(0); prefix.forEachIndexed { i, ch -> if (ch == '\n') add(i + 1) } }
-        result.spans.mapNotNull { span ->
+        val spans = result.spans.mapNotNull { span ->
             val start = starts.getOrNull(span.line) ?: return@mapNotNull null
             val lineEnd = starts.getOrNull(span.line + 1)?.minus(1) ?: prefix.length
             if (span.start < 0 || span.end <= span.start || span.end > lineEnd - start) return@mapNotNull null
             CodePreviewSpan(start + span.start, start + span.end, span.kind, span.bold, span.italic, span.strike)
         }
+        if (language == "json" && embeddedStyle != null) styleArgumentSpans(prefix, spans, embeddedStyle) else spans
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
@@ -103,7 +116,7 @@ internal fun rememberCodePreviewSpans(documents: List<CodePreviewDocument>): Lis
                 remaining -= budget
                 val old = previous.getOrNull(index)
                 val spans = if (old?.document == document && old.budget == budget) old.spans
-                    else tokenizeCodePreview(document.text, document.language, budget)
+                    else tokenizeCodePreview(document.text, document.language, budget, document.embeddedStyle)
                 ensureActive()
                 TokenizedPreview(document, budget, spans)
             }
@@ -114,7 +127,8 @@ internal fun rememberCodePreviewSpans(documents: List<CodePreviewDocument>): Lis
             val old = completed.getOrNull(index)
             // While append-only streaming catches up, retain colors for the verified prefix.
             // A replacement or language change must never borrow offsets from different text.
-            if (old != null && old.document.language == document.language && document.text.startsWith(old.document.text))
+            if (old != null && old.document.language == document.language && old.document.embeddedStyle == document.embeddedStyle &&
+                document.text.startsWith(old.document.text))
                 old.spans else emptyList()
         }
     }
@@ -140,7 +154,7 @@ internal fun colorizeCodePreview(code: String, spans: List<CodePreviewSpan>, pal
                 DroideHighlightKind.COMMENT -> palette.comment
                 DroideHighlightKind.STRING, DroideHighlightKind.NUMBER, DroideHighlightKind.REGEXP -> palette.literal
                 DroideHighlightKind.OPERATOR -> palette.operator
-                DroideHighlightKind.FUNCTION, DroideHighlightKind.ANNOTATION -> palette.function
+                DroideHighlightKind.FUNCTION, DroideHighlightKind.ANNOTATION, DroideHighlightKind.CSS_PROPERTY -> palette.function
                 DroideHighlightKind.TYPE -> palette.type
                 DroideHighlightKind.ATTRIBUTE, DroideHighlightKind.PROPERTY -> palette.literal
             }
@@ -154,8 +168,11 @@ internal fun colorizeCodePreview(code: String, spans: List<CodePreviewSpan>, pal
     }
 
 @Composable
-internal fun rememberHighlightedCode(code: String, language: String, background: Color = DroideColors.Background): AnnotatedString {
-    val documents = remember(code, language) { listOf(CodePreviewDocument(code, codeFenceLanguage(language))) }
+internal fun rememberHighlightedCode(code: String, language: String, background: Color = DroideColors.Background,
+                                     embeddedStyle: String? = null): AnnotatedString {
+    val documents = remember(code, language, embeddedStyle) {
+        listOf(CodePreviewDocument(code, codeFenceLanguage(language), embeddedStyle))
+    }
     val spans = rememberCodePreviewSpans(documents).single()
     val palette = rememberCodePreviewPalette(background)
     return remember(code, spans, palette) { colorizeCodePreview(code, spans, palette) }

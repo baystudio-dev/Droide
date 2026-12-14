@@ -1,10 +1,16 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
-import com.baystudio.droide.core.AgentStreamPartKind
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -12,6 +18,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlin.math.roundToInt
 
 internal data class AgentChatConversationKey(val backendId: String, val sessionId: String?)
 
@@ -43,6 +50,7 @@ internal data class AgentChatPosition(
     val activity: AgentChatActivity,
     val showDetails: Boolean,
     val disclosureSpacePx: Int = 0,
+    val archivePart: Long? = null,
 )
 
 /** This object belongs to the composition. Only [position] is saved outside it. */
@@ -79,13 +87,27 @@ internal class AgentChatViewport(
     var showDetails = saved?.showDetails ?: false
     var lastHeight = 0
     var lastBottomPadding = 0
-    var lastItemCount = 0
+    var archiveParts: Map<String, Long> = emptyMap()
+
+    // A wheel or touchpad need not emit a DragInteraction. Yield as soon as the list
+    // really moved toward history. Never consume the gesture or intercept code scrolling.
+    val readerInput = object : NestedScrollConnection {
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (ready && source == NestedScrollSource.UserInput && consumed.y > 0f) {
+                cancelReturnToLatest()
+                following = false
+            }
+            return Offset.Zero
+        }
+    }
 
     fun position(): AgentChatPosition? {
         if (!ready || listState.layoutInfo.visibleItemsInfo.isEmpty()) return null
         val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listState.firstVisibleItemIndex }
-        return AgentChatPosition(anchor?.key as? String, listState.firstVisibleItemIndex,
-            listState.firstVisibleItemScrollOffset, following, unread, lastActivity, showDetails, disclosureSpacePx)
+        val key = anchor?.key as? String
+        return AgentChatPosition(key, listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset, following, unread, lastActivity, showDetails, disclosureSpacePx,
+            key?.let(archiveParts::get))
     }
 
     fun beginDisclosure() {
@@ -99,6 +121,45 @@ internal class AgentChatViewport(
     }
 
     fun releaseDisclosure() { disclosureSpacePx = 0 }
+
+    // Take one measurement from the outgoing live row. Observing layoutInfo on
+    // every scroll here would recompose the Markdown tree on every frame.
+    @Composable
+    fun previousRowHeight(key: String): Int = remember(this, key) {
+        Snapshot.withoutReadObservation {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.size ?: 0
+        }
+    }
+
+    /** Removing the status instantly clamps even a slightly detached reader toward
+     * history. Reserve only its visible footprint, including the list's item spacing.
+     * A reader keeps that space until they scroll. Followers get a short, one-way exit. */
+    @Composable
+    fun bottomSpacePx(statusVisible: Boolean, statusKey: String): Int {
+        val closing = remember(this, statusVisible, statusKey) {
+            val gap = if (statusVisible) 0 else Snapshot.withoutReadObservation {
+                val info = listState.layoutInfo
+                val status = info.visibleItemsInfo.lastOrNull()
+                if (!ready || status?.key != statusKey || disclosureSpacePx > 0) 0
+                else (info.viewportEndOffset - info.afterContentPadding - status.offset + info.mainAxisItemSpacing)
+                    .coerceIn(0, status.size + info.mainAxisItemSpacing)
+            }
+            mutableIntStateOf(gap)
+        }
+        if (closing.intValue > 0) {
+            LaunchedEffect(closing, following) {
+                if (following) {
+                    animate(closing.intValue.toFloat(), 0f, animationSpec = tween(
+                        AgentActivityMotion.StatusMillis, easing = LinearOutSlowInEasing
+                    )) { value, _ -> closing.intValue = value.roundToInt() }
+                } else if (returnToLatestJob == null) {
+                    disclosureSpacePx = maxOf(disclosureSpacePx, closing.intValue)
+                }
+                closing.intValue = 0
+            }
+        }
+        return maxOf(disclosureSpacePx, closing.intValue)
+    }
 
     /** User input releases the reading hold, not the space supporting the current anchor. Removing that space in
      * one step makes LazyColumn clamp the reader by an entire viewport after a collapsed tool card. */
@@ -163,28 +224,32 @@ internal class AgentChatViewport(
 
     /** Automatic resize/output following does not jump a visible final row back to its start. */
     suspend fun followLatest(smoothReply: Boolean = false) {
-        if (!ready || !following || dragging) return
+        if (!ready || !following || dragging || listState.isScrollInProgress || !listState.canScrollForward) return
         appScrolls++
         try {
             // Layout observations can arrive before the current measurement finishes.
             val measuredAt = withFrameMillis { it }
-            if (!following || dragging) return
+            if (!following || dragging || listState.isScrollInProgress || !listState.canScrollForward) return
+            // The last tokens may arrive in the same frame the status disappears.
+            // Chasing its temporary clearance would scroll down and then back up.
+            // The measured padding change wakes the observer again at the real end.
+            if ((disclosurePadding?.second ?: 0) > 0) return
             val info = listState.layoutInfo
             val tail = info.visibleItemsInfo.lastOrNull()
             val adjustment = agentChatTailAdjustment(following, dragging, info.totalItemsCount,
                 tail?.index, tail?.offset ?: 0, tail?.size ?: 0, info.afterContentPadding, info.viewportEndOffset)
-            if (adjustment.jumpToLast) {
-                listState.scrollToItem(info.totalItemsCount - 1)
-                // A user drag can supersede this mutation while it suspends.
-                if (!following || dragging) return
-                val updated = listState.layoutInfo
-                updated.visibleItemsInfo.lastOrNull()?.takeIf { it.index == updated.totalItemsCount - 1 }?.let {
-                    val overflow = it.offset.toLong() + it.size + updated.afterContentPadding - updated.viewportEndOffset
-                    if (overflow > 0) listState.scrollBy(overflow.toFloat())
+            // MutatorMutex can cancel the job that owns a scroll. Give each correction
+            // its own lifetime so an interrupt cannot retire the layout observer.
+            coroutineScope {
+                if (adjustment.jumpToLast) {
+                    listState.scrollToChatTail()
+                } else if (adjustment.scrollByPixels > 0) {
+                    if (smoothReply) {
+                        listState.followChatReplyGrowth(measuredAt) {
+                            following && !dragging && (disclosurePadding?.second ?: 0) == 0
+                        }
+                    } else listState.scrollBy(adjustment.scrollByPixels.toFloat())
                 }
-            } else if (adjustment.scrollByPixels > 0) {
-                if (smoothReply) listState.followChatReplyGrowth(measuredAt) { following && !dragging }
-                else listState.scrollBy(adjustment.scrollByPixels.toFloat())
             }
             if (following && !dragging) unread = 0
         } catch (cancelled: CancellationException) {
@@ -198,10 +263,11 @@ internal class AgentChatViewport(
 private data class ChatViewportObservation(
     val index: Int, val offset: Int, val forward: Boolean, val height: Int, val bottomPadding: Int, val count: Int,
     val scrolling: Boolean, val appScrolls: Int, val ready: Boolean, val unread: Int, val following: Boolean,
+    val anchor: Any?, val anchorHeight: Int, val activity: AgentChatActivity,
 )
 
 private data class ChatViewportUpdate(val activity: AgentChatActivity, val height: Int, val bottomPadding: Int,
-    val count: Int, val ready: Boolean, val replyKey: Any?, val replyHeight: Int)
+    val count: Int, val ready: Boolean, val behind: Boolean, val lastKey: Any?, val lastBottom: Long)
 
 private fun restoredChatIndex(saved: AgentChatPosition, keys: List<String>, archiveBlocks: Int): Int {
     val key = saved.anchorKey
@@ -210,8 +276,9 @@ private fun restoredChatIndex(saved: AgentChatPosition, keys: List<String>, arch
     }
     val index = key?.let(keys::indexOf) ?: -1
     if (index >= 0) return archiveBlocks + index
-    if (archiveBlocks > 0 && key != null && key.startsWith("message:")) {
-        val part = key.substringAfter(':').substringBefore(':').toLongOrNull()
+    if (archiveBlocks > 0 && key != null) {
+        val part = saved.archivePart ?: key.takeIf { it.startsWith("message:") }
+            ?.substringAfter(':')?.substringBefore(':')?.toLongOrNull()
         if (part != null && part >= 0) {
             val block = part / com.baystudio.droide.core.PluginTranscriptReader.PARTS_PER_BLOCK
             if (block < archiveBlocks) return block.toInt()
@@ -229,6 +296,7 @@ internal fun rememberAgentChatViewport(
     activity: AgentChatActivity,
     showDetails: Boolean,
     archiveBlocks: Int = 0,
+    archiveParts: Map<String, Long> = emptyMap(),
 ): AgentChatViewport {
     val viewport = remember(owner, conversation) {
         val index = if (saved == null) archiveBlocks else restoredChatIndex(saved, restoreKeys(), archiveBlocks)
@@ -236,6 +304,7 @@ internal fun rememberAgentChatViewport(
     }
     val currentDetails by rememberUpdatedState(showDetails)
     val currentActivity by rememberUpdatedState(activity)
+    SideEffect { viewport.archiveParts = archiveParts }
     DisposableEffect(owner, conversation, viewport) {
         onDispose {
             viewport.cancelReturnToLatest()
@@ -263,7 +332,6 @@ internal fun rememberAgentChatViewport(
             viewport.lastActivity = activity
             viewport.lastHeight = viewport.listState.layoutInfo.viewportEndOffset - viewport.listState.layoutInfo.viewportStartOffset
             viewport.lastBottomPadding = viewport.listState.layoutInfo.afterContentPadding
-            viewport.lastItemCount = viewport.listState.layoutInfo.totalItemsCount
             viewport.ready = true
         } finally { viewport.appScrolls-- }
     }
@@ -297,18 +365,24 @@ internal fun rememberAgentChatViewport(
         var previous: ChatViewportObservation? = null
         snapshotFlow {
             val list = viewport.listState
+            val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
             ChatViewportObservation(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset,
                 list.canScrollForward, list.layoutInfo.viewportEndOffset - list.layoutInfo.viewportStartOffset,
                 list.layoutInfo.afterContentPadding, list.layoutInfo.totalItemsCount, list.isScrollInProgress, viewport.appScrolls,
-                viewport.ready, viewport.unread, viewport.following)
+                viewport.ready, viewport.unread, viewport.following, anchor?.key, anchor?.size ?: 0, currentActivity)
         }.collect { now ->
             val old = previous
             if (now.ready && now.appScrolls == 0) viewport.trimDisclosureSpace()
-            val moved = old != null && (old.index != now.index || old.offset != now.offset)
+            // Accessibility jumps and very short scrolls can start and finish between
+            // snapshots. A remeasured answer or replaced status is not such a gesture.
+            val moved = old != null && old.appScrolls == 0 && old.ready &&
+                (old.index != now.index || old.offset != now.offset) &&
+                old.height == now.height && old.bottomPadding == now.bottomPadding && old.count == now.count &&
+                old.activity == now.activity && (old.index != now.index ||
+                    (old.anchor == now.anchor && old.anchorHeight == now.anchorHeight))
             val userScrollEnded = old?.scrolling == true && !now.scrolling && old.appScrolls == 0
             if (now.ready && now.appScrolls == 0 && !viewport.dragging && viewport.disclosureSpacePx == 0 &&
-                (userScrollEnded || (moved && (now.scrolling ||
-                    (old!!.height == now.height && old.bottomPadding == now.bottomPadding && old.count == now.count))))) {
+                (userScrollEnded || moved || now.scrolling)) {
                 // canScrollForward can still describe the old layout during scrollToItem.
                 // Hold following during movement, then use the settled geometry when it ends.
                 viewport.following = if (now.scrolling) false else !now.forward
@@ -324,34 +398,31 @@ internal fun rememberAgentChatViewport(
     LaunchedEffect(viewport) {
         var previous: ChatViewportUpdate? = null
         snapshotFlow {
-            val info = viewport.listState.layoutInfo
-            val reply = if (currentActivity.busy && viewport.following && !viewport.dragging)
-                info.visibleItemsInfo.lastOrNull { it.contentType == AgentStreamPartKind.TEXT } else null
+            val list = viewport.listState
+            val info = list.layoutInfo
+            // A saved reply no longer has a streaming content type. Its final measurement
+            // can also arrive after the busy flag and the last activity event.
+            val behind = viewport.following && !viewport.dragging && !list.isScrollInProgress && list.canScrollForward
+            val last = if (behind) info.visibleItemsInfo.lastOrNull() else null
             ChatViewportUpdate(currentActivity, info.viewportEndOffset - info.viewportStartOffset,
-                info.afterContentPadding, info.totalItemsCount, viewport.ready, reply?.key, reply?.size ?: 0)
+                info.afterContentPadding, info.totalItemsCount, viewport.ready, behind, last?.key,
+                if (last == null) 0L else last.offset.toLong() + last.size)
         }.collect { update ->
             val old = previous
             previous = update
             if (!update.ready) return@collect
             val changed = update.activity != viewport.lastActivity
-            // A wrapped line grows the same row without adding an event or crossing a text bucket.
-            val replyGrew = update.replyKey != null && old != null &&
-                old.replyKey == update.replyKey && old.replyHeight < update.replyHeight
-            // Activity can be published before the newly appended row is measured. Observe the
-            // measured count as well, so that first observation cannot consume its only trigger.
-            val resized = update.height != viewport.lastHeight || update.bottomPadding != viewport.lastBottomPadding ||
-                update.count != viewport.lastItemCount
+            val resized = update.height != viewport.lastHeight || update.bottomPadding > viewport.lastBottomPadding
             val added = update.activity.addedSince(viewport.lastActivity)
             viewport.lastActivity = update.activity
             viewport.lastHeight = update.height
             viewport.lastBottomPadding = update.bottomPadding
-            viewport.lastItemCount = update.count
-            if (changed || resized || replyGrew) {
-                if (viewport.following && !viewport.dragging) viewport.followLatest(smoothReply = !resized && update.replyKey != null)
-                // A drag may have interrupted following while the scroll mutation suspended.
-                if (changed && (!viewport.following || viewport.dragging)) {
-                    viewport.unread = (viewport.unread + added).coerceAtMost(10_000)
-                }
+            if (update.behind && update.lastKey != null) {
+                viewport.followLatest(smoothReply = !resized && old?.ready == true)
+            }
+            // A drag may have interrupted following while the scroll mutation suspended.
+            if (changed && (!viewport.following || viewport.dragging)) {
+                viewport.unread = (viewport.unread + added).coerceAtMost(10_000)
             }
         }
     }

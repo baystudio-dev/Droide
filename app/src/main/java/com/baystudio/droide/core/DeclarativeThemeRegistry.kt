@@ -1,7 +1,9 @@
 package com.baystudio.droide.core
 
 import java.io.File
-import kotlinx.serialization.json.Json
+import java.util.Collections
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -26,28 +28,71 @@ object DeclarativeThemeRegistry {
         "terminal.ansiBrightBlack", "terminal.ansiBrightRed", "terminal.ansiBrightGreen", "terminal.ansiBrightYellow",
         "terminal.ansiBrightBlue", "terminal.ansiBrightMagenta", "terminal.ansiBrightCyan", "terminal.ansiBrightWhite",
     )
-    private val json = Json { ignoreUnknownKeys = true }
     private val byExtension = linkedMapOf<String, List<DroideTheme>>()
+    private val iconsByExtension = linkedMapOf<String, List<ThemeFileIcons>>()
+    private val revision = MutableStateFlow(0L)
+    internal val changes = revision.asStateFlow()
+    private data class Catalog(val themes: List<DroideTheme>, val icons: List<ThemeFileIcons>)
+    @Volatile private var published = Catalog(emptyList(), emptyList())
+    private var batchDepth = 0
 
-    @Synchronized
-    fun register(extensionId: String, root: File, contributions: List<DroideThemeContribution>) {
-        val themes = contributions.mapNotNull { contribution ->
-            val file = resolve(root, contribution.path)
-            parse(extensionId, contribution, root, file)
+    // The runtime removes old entries and re-registers verified extensions. Keep readers on the
+    // last complete catalog until all projections have been updated. Readers never wait for disk I/O.
+    internal fun updateTogether(update: () -> Unit) {
+        synchronized(this) { batchDepth++ }
+        try { update() } finally {
+            synchronized(this) {
+                batchDepth--
+                publish()
+            }
         }
-        if (themes.isEmpty()) byExtension.remove(extensionId) else byExtension[extensionId] = themes
+    }
+
+    private fun publish() {
+        if (batchDepth != 0) return
+        val next = Catalog(
+            Collections.unmodifiableList(byExtension.values.flatten().distinctBy(DroideTheme::name)),
+            Collections.unmodifiableList(iconsByExtension.values.flatten()),
+        )
+        if (next != published) {
+            published = next
+            revision.value++
+        }
     }
 
     @Synchronized
-    fun unregister(extensionId: String) { byExtension.remove(extensionId) }
+    fun register(extensionId: String, root: File, contributions: List<DroideThemeContribution>,
+                 resourceHashes: Map<String, String>? = null) {
+        if (contributions.isEmpty()) return unregister(extensionId)
+        val assets = ThemeAssetSource(root.canonicalFile, resourceHashes)
+        val icons = mutableListOf<ThemeFileIcons>()
+        val themes = contributions.mapNotNull { contribution ->
+            if (contribution.fileIcons) {
+                runCatching {
+                    val document = assets.document(contribution.path, 1024 * 1024)
+                    ThemeVisualParser.icons("$extensionId:${contribution.id}", assets, contribution.path, document)
+                }.getOrNull()?.let(icons::add)
+                null
+            } else parse(extensionId, contribution, assets)
+        }
+        if (themes.isEmpty()) byExtension.remove(extensionId) else byExtension[extensionId] = themes
+        if (icons.isEmpty()) iconsByExtension.remove(extensionId) else iconsByExtension[extensionId] = icons
+        publish()
+    }
 
     @Synchronized
-    fun list(): List<DroideTheme> = byExtension.values.flatten().distinctBy(DroideTheme::name)
+    fun unregister(extensionId: String) {
+        val colors = byExtension.remove(extensionId)
+        if (iconsByExtension.remove(extensionId) != null || colors != null) publish()
+    }
 
-    private fun parse(extensionId: String, contribution: DroideThemeContribution, packageRoot: File, file: File): DroideTheme? {
-        if (!file.isFile || file.length() !in 1..MAX_THEME_BYTES.toLong()) return null
-        val root = runCatching { loadThemeObject(packageRoot, file, linkedSetOf(), 0) }.getOrNull() ?: return null
-        val colors = root["colors"] as? JsonObject ?: JsonObject(emptyMap())
+    fun fileIcons(): List<ThemeFileIcons> = published.icons
+
+    fun list(): List<DroideTheme> = published.themes
+
+    private fun parse(extensionId: String, contribution: DroideThemeContribution,
+                      assets: ThemeAssetSource): DroideTheme? {
+        val (colors, visuals) = runCatching { loadThemeObject(contribution.path, linkedSetOf(), assets) }.getOrNull() ?: return null
         val lightTheme = contribution.uiTheme in setOf("vs", "hc-light")
         val background = colors.color("editor.background")
             ?: if (lightTheme) "#FFFFFF" else "#0D1117"
@@ -60,38 +105,35 @@ object DeclarativeThemeRegistry {
             background = background,
             foreground = foreground,
             colors = propagated,
+            visuals = visuals,
         )
     }
 
-    private fun loadThemeObject(packageRoot: File, file: File, seen: MutableSet<String>, depth: Int): JsonObject {
-        require(depth <= 32 && file.isFile && file.length() in 1..MAX_THEME_BYTES.toLong()) { "Invalid theme include graph" }
-        val canonicalRoot = packageRoot.canonicalFile
-        val canonical = file.canonicalFile
-        require(canonical.path.startsWith(canonicalRoot.path + File.separator)) { "Theme include escaped extension root" }
-        require(seen.add(canonical.path)) { "Theme include cycle" }
-        val current = json.parseToJsonElement(BoundedJsonc.stripComments(canonical.readText())) as? JsonObject
-            ?: error("Theme must be an object")
+    private fun loadThemeObject(path: String, seen: MutableSet<String>,
+                                assets: ThemeAssetSource): Pair<JsonObject, ThemeVisuals?> {
+        require(seen.size < 32 && seen.add(path)) { "Invalid theme include graph" }
+        val current = assets.document(path, MAX_THEME_BYTES)
         val include = (current["include"] as? JsonPrimitive)?.contentOrNull
-        val baseColors = if (include != null) {
-            val relativeCurrent = canonical.relativeTo(canonicalRoot).invariantSeparatorsPath
-            val resolved = DeclarativeVsixParser.resolveRelativeBundlePath(relativeCurrent, include)
-            val parent = loadThemeObject(canonicalRoot, File(canonicalRoot, resolved), seen, depth + 1)
-            parent["colors"] as? JsonObject ?: JsonObject(emptyMap())
-        } else JsonObject(emptyMap())
+        val parent = if (include != null) {
+            val resolved = DeclarativeVsixParser.resolveRelativeBundlePath(path, include)
+            loadThemeObject(resolved, seen, assets)
+        } else null
+        val baseColors = parent?.first.orEmpty()
         val ownColors = current["colors"] as? JsonObject ?: JsonObject(emptyMap())
         val merged = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(baseColors.size + ownColors.size)
         merged.putAll(baseColors)
         merged.putAll(ownColors)
-        return JsonObject(current.toMutableMap().apply { put("colors", JsonObject(merged)) })
+        return JsonObject(merged) to ThemeVisualParser.parse(assets, path, current, parent?.second)
     }
 
-    private fun JsonObject.color(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf(::validColor)
+    private fun JsonObject.color(key: String): String? {
+        val css = (this[key] as? JsonPrimitive)?.contentOrNull ?: return null
+        if (css.length == 7) return css.takeIf(::validColor)
+        // VS Code uses #RGBA / #RRGGBBAA. The native palette expects Android #AARRGGBB.
+        val argb = ThemeVisualParser.color(css)?.toUInt()?.toString(16)?.padStart(8, '0') ?: return null
+        return "#" + if (css.length == 4) argb.takeLast(6) else argb
+    }
+
     private fun validColor(value: String): Boolean = Regex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$").matches(value)
 
-    private fun resolve(root: File, relative: String): File {
-        val base = root.canonicalFile
-        val target = File(base, DeclarativeVsixParser.normalizeBundlePath(relative)).canonicalFile
-        require(target.path.startsWith(base.path + File.separator)) { "Theme path escaped extension root" }
-        return target
-    }
 }

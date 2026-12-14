@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.R
 import com.baystudio.droide.core.FileIconRegistry
+import com.baystudio.droide.core.ThemeFileIcons
 
 
 
@@ -154,7 +156,29 @@ fun FileTypeBrandIcon(
     modifier: Modifier = Modifier,
     fallbackTint: Color = DroideColors.Muted,
 ) {
-    val resource = fileTypeResource(path)
+    FileIconWithPack(path, LocalWorkbenchArt.current?.icons, size, contentDescription, modifier, fallbackTint)
+}
+
+@Composable
+internal fun FileIconWithPack(
+    path: String, pack: ThemeFileIcons?, size: Dp, contentDescription: String? = null,
+    modifier: Modifier = Modifier, fallbackTint: Color = DroideColors.Muted,
+) {
+    val iconName = remember(path) { FileIconRegistry.iconNameFor(path) }
+    val image = if (pack == null) null else remember(pack, path) { pack.fileIcon(path) }
+    if (pack != null && image != null) {
+        val description = contentDescription ?: uiString(R.string.ui_x_file, iconName)
+        ThemeImageIcon(pack.assets, image, description, modifier.size(size), fallbackTint) {
+            DefaultFileTypeBrandIcon(iconName, contentDescription, size, modifier, fallbackTint)
+        }
+    } else DefaultFileTypeBrandIcon(iconName, contentDescription, size, modifier, fallbackTint)
+}
+
+@Composable
+private fun DefaultFileTypeBrandIcon(
+    iconName: String, contentDescription: String?, size: Dp, modifier: Modifier, fallbackTint: Color,
+) {
+    val resource = fileTypeResourceForIcon(iconName)
     if (resource == R.drawable.filetype_goose) {
         GooseFileIcon(contentDescription, modifier.size(size))
         return
@@ -162,7 +186,7 @@ fun FileTypeBrandIcon(
     if (resource != null) {
         Image(
             painter = painterResource(resource),
-            contentDescription = contentDescription ?: uiString(R.string.ui_x_file, FileIconRegistry.iconNameFor(path)),
+            contentDescription = contentDescription ?: uiString(R.string.ui_x_file, iconName),
             modifier = modifier.size(size),
         )
         return

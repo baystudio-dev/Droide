@@ -356,12 +356,11 @@ internal fun IdeScreen(
     val recoveryReady by remember(recoveryStore) { derivedStateOf { recoveryAvailability == EditorRecoveryAvailability.READY } }
     var recoveryAttempt by remember(recoveryStore) { mutableIntStateOf(0) }
     var recoveryAdmission by remember(recoveryStore, workspaceKey) { mutableStateOf<EditorWorkspaceState.RecoveryAdmission?>(null) }
-    val themeSnapshot = remember(workspaceKey, themeTick) { themes.snapshot() }
+    val themeSnapshot = rememberWorkbenchTheme(themes, themeTick)
     SideEffect {
         DroideColors.install(themeSnapshot.ui)
         TerminalThemeAuthority.installDefaults(themeSnapshot.terminal)
     }
-    val scheme = themeSnapshot.colorScheme
     val toolHealthRead = rememberPreferenceReadRecovery(Pair(workspaceKey, uiStarted), Unit) {
         kotlinx.coroutines.flow.flow {
             if (uiStarted) while (true) {
@@ -849,7 +848,7 @@ internal fun IdeScreen(
         linuxSetupJob?.start()
     }
     DisposableEffect(terminalManager) { onDispose { linuxSetupJob?.cancel() } }
-    MaterialTheme(colorScheme = scheme) {
+    WorkbenchTheme(themeSnapshot) {
         val physicalLandscape = droidePhysicalLandscape()
         BoxWithConstraints(
             Modifier.fillMaxSize().landscapeWorkbenchImePadding(physicalLandscape).onGloballyPositioned {
@@ -1866,6 +1865,7 @@ internal fun IdeScreen(
             onIndentSize = { value -> WorkbenchPreferences.setIndentSize(ctx, value) },
             onContinuationIndent = { value -> WorkbenchPreferences.setContinuationIndent(ctx, value) },
             onTheme = { theme -> withContext(Dispatchers.IO) { themes.select(theme) }; themeTick++ }, onPermissionRuleChange = onPermissionRuleChange,
+            onFileIcons = { name -> withContext(Dispatchers.IO) { themes.selectFileIcons(name) }; themeTick++ },
             onOpenProviders = { showSettings = false; showConnect = true }, onOpenModels = { showSettings = false; showModels = true },
             onOpenExtensions = { showSettings = false; openExtensions(fromSettings = true) },
             onOpenFiles = { showSettings = false; showSearch = false; if (expandedWorkbench || isChatVisible) { openSidebarTool(DroideRailTool.Files) } else workspaceTab = 0 },

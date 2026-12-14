@@ -1,0 +1,12 @@
+{
+  "name": "aurora",
+  "publisher": "droide-samples",
+  "version": "1.0.0",
+  "displayName": "Aurora",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Themes"],
+  "contributes": {
+    "themes": [{"id": "aurora-night", "label": "Aurora", "uiTheme": "vs-dark", "path": "./Aurora.json"}],
+    "iconThemes": [{"id": "aurora-files", "label": "Aurora Files", "path": "./Aurora.icons.json"}]
+  }
+}

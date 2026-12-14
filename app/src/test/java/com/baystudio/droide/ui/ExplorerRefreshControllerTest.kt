@@ -170,6 +170,76 @@ class ExplorerRefreshControllerTest {
         h.close()
     }
 
+    @Test fun openingFolderDoesNotWaitForOrAccelerateQueuedWorkspaceRefresh() = runTest {
+        val h = Harness(this)
+        h.disk[""] = page(dir("src"))
+        h.disk["src"] = page(file("src/main.css"))
+        h.show(); h.current()
+        h.owner.requestWorkspaceChange(); h.current()
+        h.tick(20)
+        h.state.expandedPaths = listOf("src")
+        h.owner.requestExpansion(h.lease, "src"); h.current()
+        assertEquals("src/main.css", h.state.children["src"]?.single()?.path)
+        h.tick(1_979)
+        assertEquals(listOf("", "src"), h.calls.map { it.path })
+        h.tick(1)
+        assertEquals(listOf("", "src", ""), h.calls.map { it.path })
+        h.close()
+    }
+
+    @Test fun folderTapDuringLastReadRunsOnSameLaneAsSoonAsThatReadFinishes() = runTest {
+        val h = Harness(this, limits = ExplorerRefreshLimits(candidates = 1))
+        h.disk[""] = page(dir("src"))
+        h.show(); h.current()
+        val release = CompletableDeferred<DirectoryPage>()
+        h.loader = { path, _, _, _ -> if (path.isEmpty()) release.await() else page(file("src/app.js")) }
+        h.watches.event(""); h.tick(2_000)
+        h.state.expandedPaths = listOf("src")
+        h.owner.requestExpansion(h.lease, "src"); h.current()
+        assertEquals(listOf("", ""), h.calls.map { it.path })
+        release.complete(h.disk.getValue("")); h.current()
+        assertEquals("src/app.js", h.state.children["src"]?.single()?.path)
+        assertEquals(listOf("", "", "src"), h.calls.map { it.path })
+        h.close()
+    }
+
+    @Test fun immediateReopenKeepsNewDemandAndRejectsLateResultsFromBeforeCollapse() = runTest {
+        val h = Harness(this)
+        h.disk[""] = page(dir("src"))
+        h.show(); h.current()
+        val old = CompletableDeferred<DirectoryPage>()
+        h.loader = { _, _, _, _ -> withContext(NonCancellable) { old.await() } }
+        h.state.expandedPaths = listOf("src")
+        h.owner.requestExpansion(h.lease, "src"); h.current()
+        h.state.collapseDirectory("src")
+        h.state.expandedPaths = listOf("src")
+        h.loader = { _, _, _, _ -> page(file("src/current.css")) }
+        h.owner.requestExpansion(h.lease, "src")
+        h.owner.updateTreeScope(h.lease); h.current()
+        assertNull(h.state.children["src"])
+        old.complete(page(file("src/obsolete.css"))); h.current()
+        assertEquals("src/current.css", h.state.children["src"]?.single()?.path)
+        assertEquals(listOf("", "src", "src"), h.calls.map { it.path })
+        h.close()
+    }
+
+    @Test fun loadMoreDuringBackgroundCooldownChecksTheCursorAndDoesNotWakeTheRoot() = runTest {
+        val h = Harness(this)
+        val cursor = DirectoryPageCursor("src/first", false, h.state.options)
+        h.disk[""] = page(dir("src"))
+        h.disk["src"] = DirectoryPage(listOf(file("src/first")), cursor)
+        h.show(); h.current()
+        h.state.expandedPaths = listOf("src")
+        h.owner.requestExpansion(h.lease, "src"); h.current()
+        h.watches.event(""); h.tick(10)
+        h.disk["src"] = page(file("src/next"))
+        h.owner.requestMore(h.lease, "src"); h.current()
+        assertEquals(cursor, h.calls.last().after)
+        assertEquals(listOf("src/first", "src/next"), h.state.children["src"]?.map { it.path })
+        assertEquals(listOf("", "src", "src"), h.calls.map { it.path })
+        h.close()
+    }
+
     @Test fun samePaneDependencyInstallCoalescesAtFirstEventWithoutRestartingSearchToken() = runTest {
         val h = Harness(this)
         h.show(); h.current(); h.tick(2_000)

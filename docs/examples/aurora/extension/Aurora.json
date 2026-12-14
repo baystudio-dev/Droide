@@ -1,0 +1,34 @@
+{
+  "name": "Aurora",
+  "dark": "#0A131F",
+  "light": "#E1FAF6",
+  "colors": {
+    "editor.background": "#0A131F",
+    "editor.foreground": "#E1FAF6",
+    "sideBar.background": "#101B2E",
+    "panel.background": "#111D2E",
+    "button.background": "#173548",
+    "button.foreground": "#ACFFED",
+    "button.hoverBackground": "#235865",
+    "button.border": "#316372",
+    "focusBorder": "#71F5DC"
+  },
+  "droide": {
+    "background": {
+      "image": "./art/sky.webp",
+      "panels": ["editor", "explorer", "chat", "header", "terminalTabs"],
+      "opacity": 0.17,
+      "fit": "cover",
+      "animation": "zoom",
+      "durationMs": 420
+    },
+    "buttons": {
+      "radius": 9,
+      "pressScale": 0.92,
+      "icons": {
+        "run": "./art/run.svg",
+        "save": "./art/save.svg"
+      }
+    }
+  }
+}

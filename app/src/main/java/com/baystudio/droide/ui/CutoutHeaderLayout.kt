@@ -77,7 +77,7 @@ internal object HeaderCutoutGeometry {
 @Composable
 internal fun CutoutHeaderRow(endAlignActions: Boolean = false, content: @Composable () -> Unit) {
     val cutouts = LocalHeaderCutouts.current
-    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+    SubcomposeLayout(Modifier.fillMaxWidth().themeBackdrop("header")) { constraints ->
         val width = constraints.maxWidth
         val children = subcompose(Unit, content)
         val titleIndex = children.indexOfFirst { it.layoutId == HeaderPart.TITLE }

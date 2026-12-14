@@ -27,6 +27,7 @@ Generated build output, backup archives and signing credentials are not reposito
 
 - [Run, build, debug and action contracts](guides/workbench-actions.md)
 - [Layout, input, motion and notifications](guides/workbench-ui.md)
+- [Visual themes, button styles and file icons](guides/visual-themes.md)
 - [Startup, recovery and the Exit deadline](guides/application-lifecycle.md)
 - [Editor zoom reset](guides/editor-zoom.md)
 - [Report submission and retained drafts](guides/bug-reporting.md)

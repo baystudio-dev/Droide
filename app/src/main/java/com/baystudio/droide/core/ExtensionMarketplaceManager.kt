@@ -494,7 +494,7 @@ class ExtensionMarketplaceManager(context: Context) {
         const val DEFAULT_PAGE_SIZE = 24
         const val MAX_DEPENDENCY_DEPTH = 8
         const val MAX_RESOLVED_EXTENSIONS = 32
-        private val SUPPORTED_DECLARATIVE_CONTRIBUTIONS = setOf("languages", "grammars", "snippets", "themes")
+        private val SUPPORTED_DECLARATIVE_CONTRIBUTIONS = DeclarativeVsixParser.supportedContributions
         private val EXTENSION_ID_RE = Regex("[a-z0-9][a-z0-9._-]{1,119}")
     }
 }

@@ -348,7 +348,7 @@ class OpenVsxRegistryClient(context: Context) {
                 val body = response.body ?: return@withCancellableResponse MarketplaceHttpPayload(ByteArray(0), target.url, response.header("ETag"), response.header("Retry-After"))
                 val declared = body.contentLength().takeIf { it >= 0 }
                 declared?.let { require(it <= maxBytes) { "Marketplace response exceeds $maxBytes bytes" } }
-                val bytes = body.byteStream().use { input -> input.readNBytes(maxBytes + 1) }
+                val bytes = body.byteStream().use { input -> ExtensionResourceReader.read(input, maxBytes + 1) }
                 require(bytes.size <= maxBytes) { "Marketplace response exceeds $maxBytes bytes" }
                 MarketplaceHttpPayload(bytes, target.url, response.header("ETag"), response.header("Retry-After"))
             }

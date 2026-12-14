@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -83,7 +85,10 @@ internal fun AgentApprovalContent(request: ApprovalRequest, maxHeight: Dp,
                             fontFamily = FontFamily.Monospace)
                     }
                 }
-                request.proposedContent?.let { AgentProposedContentReview(it) }
+                val proposalLanguage = remember(request.proposedContent, request.resource) {
+                    if (request.proposedContent == null) null else stylePreviewLanguage(request.resource)
+                }
+                request.proposedContent?.let { AgentProposedContentReview(it, proposalLanguage) }
                 request.inputReview?.let { AgentInputReview(it) }
                 Surface(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, DroideColors.Border),
                     color = DroideColors.Background, shape = MaterialTheme.shapes.small) {
@@ -103,17 +108,34 @@ internal fun AgentApprovalContent(request: ApprovalRequest, maxHeight: Dp,
                         androidx.compose.foundation.text.selection.SelectionContainer {
                             Text(request.detail, Modifier.fillMaxWidth().padding(8.dp), style = MaterialTheme.typography.bodySmall)
                         }
+                    } else if (proposalLanguage != null && request.action == "edit") {
+                        // Streamed writes contain a warning and a raw page, not unified diff rows.
+                        val detail = request.detail.take(16_000)
+                        val start = detail.indexOf("\n\n").let { if (it < 0) detail.length else it + 2 }
+                        val page = rememberHighlightedCode(detail.substring(start), proposalLanguage)
+                        Column {
+                            proposalSummary?.invoke()
+                            Text(buildAnnotatedString { append(detail.substring(0, start)); append(page) },
+                                Modifier.fillMaxWidth().padding(8.dp), style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace)
+                        }
                     } else if (request.kind in setOf("write_file", "edit_file", "apply_patch", "lsp_edit") || request.summary.startsWith("Terapkan patch")) {
                         DiffText(request.detail.take(16_000), path = request.resource,
                             wrapFileNames = true, leadingSummary = proposalSummary)
                     } else {
                         Column {
                             proposalSummary?.invoke()
+                            val inputStyle = remember(request.kind, request.action, request.resource) {
+                                if (request.kind == "agent_plugin_tool" && request.action == "write_file")
+                                    stylePreviewLanguage(request.resource) else null
+                            }
                             val language = when (request.kind) {
                                 "shell", "run_command", "bash", "exec_command" -> "shell"
-                                else -> "plaintext"
+                                "agent_workspace_reconcile" -> "diff"
+                                else -> if (inputStyle != null) "json" else "plaintext"
                             }
-                            Text(rememberHighlightedCode(request.detail.take(8_000), language), Modifier.fillMaxWidth().padding(8.dp),
+                            Text(rememberHighlightedCode(request.detail.take(8_000), language, embeddedStyle = inputStyle),
+                                Modifier.fillMaxWidth().padding(8.dp),
                                 style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                         }
                     }

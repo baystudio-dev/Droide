@@ -214,7 +214,7 @@ internal class DroideEditorHighlightController(
             DroideHighlightKind.VARIABLE -> EditorColorScheme.IDENTIFIER_VAR
             DroideHighlightKind.ANNOTATION -> EditorColorScheme.ANNOTATION
             DroideHighlightKind.TAG -> EditorColorScheme.HTML_TAG
-            DroideHighlightKind.ATTRIBUTE -> EditorColorScheme.ATTRIBUTE_NAME
+            DroideHighlightKind.ATTRIBUTE, DroideHighlightKind.CSS_PROPERTY -> EditorColorScheme.ATTRIBUTE_NAME
             DroideHighlightKind.PROPERTY -> EditorColorScheme.ATTRIBUTE_VALUE
         }
         val style = TextStyle.makeStyle(

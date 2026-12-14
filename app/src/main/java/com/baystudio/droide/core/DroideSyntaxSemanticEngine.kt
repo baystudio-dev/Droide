@@ -2,7 +2,7 @@ package com.baystudio.droide.core
 
 enum class DroideHighlightKind {
     NORMAL, KEYWORD, COMMENT, STRING, NUMBER, OPERATOR, FUNCTION, TYPE, VARIABLE,
-    ANNOTATION, TAG, ATTRIBUTE, PROPERTY, REGEXP,
+    ANNOTATION, TAG, ATTRIBUTE, PROPERTY, REGEXP, CSS_PROPERTY,
 }
 
 data class DroideHighlightSpan(
@@ -30,8 +30,11 @@ object DroideSyntaxSemanticEngine {
     const val MAX_HIGHLIGHT_SPANS = 20_000
 
     private enum class Family { C, PYTHON, HASH, SQL, LUA, HTML, CSS, JSON, YAML, MARKDOWN, LISP, PLAIN }
-    private data class State(var blockComment: String? = null, var tripleQuote: String? = null,
-                             var multilineQuote: Char? = null, var htmlComment: Boolean = false)
+    private class State {
+        var blockComment: String? = null
+        var tripleQuote: String? = null
+        var multilineQuote: Char? = null
+    }
 
     private val commonKeywords = setOf(
         "if", "else", "for", "while", "do", "switch", "case", "break", "continue", "return", "throw", "try", "catch", "finally",
@@ -57,7 +60,12 @@ object DroideSyntaxSemanticEngine {
         "elixir" to setOf("defmodule", "defp", "defmacro", "cond", "unless", "end"),
     )
 
-    fun highlight(text: String, languageId: String, semanticTokens: List<LspSemanticToken> = emptyList()): DroideHighlightResult {
+    fun highlight(
+        text: String,
+        languageId: String,
+        semanticTokens: List<LspSemanticToken> = emptyList(),
+        preview: Boolean = false,
+    ): DroideHighlightResult {
         val lineCount = text.count { it == '\n' } + 1
         if (text.length > MAX_HIGHLIGHT_CHARS) return DroideHighlightResult(lineCount, emptyList(), skippedForSize = true)
         if (languageId == "plaintext") return DroideHighlightResult(lineCount, emptyList())
@@ -70,10 +78,22 @@ object DroideSyntaxSemanticEngine {
         } else {
             val family = family(languageId)
             val state = State()
+            val css = if (family == Family.CSS) CssHighlighting(languageId) else null
+            val html = if (family == Family.HTML) HtmlHighlighting(
+                allowStyles = languageId != "xml",
+                startsInsideStyle = preview && languageId != "xml" && HtmlHighlighting.startsInsideStyle(lines),
+            ) else null
             ArrayList<DroideHighlightSpan>(minOf(text.length / 6, MAX_HIGHLIGHT_SPANS)).also { lexical ->
                 for ((lineIndex, line) in lines.withIndex()) {
                     if (lexical.size >= MAX_HIGHLIGHT_SPANS) break
-                    scanLine(line, lineIndex, languageId, family, state, lexical)
+                    when {
+                        css != null -> css.scan(line, lineIndex, lexical)
+                        html != null -> html.scan(line, lineIndex, lexical)
+                        family == Family.MARKDOWN -> scanMarkdown(line, lineIndex, lexical)
+                        family == Family.JSON -> scanJson(line, lineIndex, languageId == "jsonc", state, lexical)
+                        family == Family.YAML -> scanYaml(line, lineIndex, lexical)
+                        else -> scanCode(line, lineIndex, languageId, family, state, lexical)
+                    }
                 }
             }
         }
@@ -96,23 +116,6 @@ object DroideSyntaxSemanticEngine {
             semanticSpan(token, start, end)?.let(overlay::add)
         }
         return if (overlay.isEmpty()) lexical else lexical.copy(spans = lexical.spans + overlay)
-    }
-
-    private fun scanLine(
-        line: String,
-        lineIndex: Int,
-        languageId: String,
-        family: Family,
-        state: State,
-        out: MutableList<DroideHighlightSpan>,
-    ) {
-        when (family) {
-            Family.HTML -> scanHtml(line, lineIndex, state, out)
-            Family.MARKDOWN -> scanMarkdown(line, lineIndex, out)
-            Family.JSON -> scanJson(line, lineIndex, languageId == "jsonc", state, out)
-            Family.YAML -> scanYaml(line, lineIndex, out)
-            else -> scanCode(line, lineIndex, languageId, family, state, out)
-        }
     }
 
     private fun scanCode(line: String, lineIndex: Int, languageId: String, family: Family, state: State, out: MutableList<DroideHighlightSpan>) {
@@ -188,49 +191,6 @@ object DroideSyntaxSemanticEngine {
                 i = j; continue
             }
             if (!ch.isWhitespace() && ch in "+-*/%=!<>:&|^~?.;,()[]{}") add(i, i + 1, DroideHighlightKind.OPERATOR)
-            i++
-        }
-    }
-
-    private fun scanHtml(line: String, lineIndex: Int, state: State, out: MutableList<DroideHighlightSpan>) {
-        var i = 0
-        fun add(a: Int, b: Int, k: DroideHighlightKind) { if (b > a && out.size < MAX_HIGHLIGHT_SPANS) out += DroideHighlightSpan(lineIndex, a, b, k) }
-        if (state.htmlComment) {
-            val e = line.indexOf("-->")
-            if (e < 0) { add(0, line.length, DroideHighlightKind.COMMENT); return }
-            add(0, e + 3, DroideHighlightKind.COMMENT); state.htmlComment = false; i = e + 3
-        }
-        while (i < line.length && out.size < MAX_HIGHLIGHT_SPANS) {
-            if (line.startsWith("<!--", i)) {
-                val e = line.indexOf("-->", i + 4)
-                if (e < 0) { add(i, line.length, DroideHighlightKind.COMMENT); state.htmlComment = true; break }
-                add(i, e + 3, DroideHighlightKind.COMMENT); i = e + 3; continue
-            }
-            if (line[i] == '<') {
-                val end = line.indexOf('>', i + 1).let { if (it < 0) line.length else it + 1 }
-                var j = i + 1
-                if (j < end && line[j] == '/') j++
-                while (j < end && line[j].isWhitespace()) j++
-                while (j < end && (line[j].isLetterOrDigit() || line[j] in "-:_")) j++
-                add(i, minOf(j, end), DroideHighlightKind.TAG)
-                while (j < end) {
-                    while (j < end && (line[j].isWhitespace() || line[j] == '/')) j++
-                    val a = j
-                    while (j < end && (line[j].isLetterOrDigit() || line[j] in "-:_@.")) j++
-                    if (j > a) add(a, j, DroideHighlightKind.ATTRIBUTE)
-                    while (j < end && line[j].isWhitespace()) j++
-                    if (j < end && line[j] == '=') {
-                        add(j, j + 1, DroideHighlightKind.OPERATOR); j++
-                        while (j < end && line[j].isWhitespace()) j++
-                        if (j < end && (line[j] == '"' || line[j] == '\'')) {
-                            val q = line[j]; val e = scanQuoted(line.substring(0, end), j, q)
-                            add(j, e, DroideHighlightKind.STRING); j = e
-                        }
-                    }
-                    if (j == a) j++
-                }
-                i = end; continue
-            }
             i++
         }
     }
@@ -360,7 +320,7 @@ object DroideSyntaxSemanticEngine {
     }
 
     private fun blockCommentAt(line: String, i: Int, family: Family): Pair<String, String>? = when {
-        family in setOf(Family.C, Family.SQL, Family.CSS) && line.startsWith("/*", i) -> "/*" to "*/"
+        (family == Family.C || family == Family.SQL) && line.startsWith("/*", i) -> "/*" to "*/"
         else -> null
     }
 

@@ -30,7 +30,7 @@ internal object SettingsDiscovery {
         ),
         "APPEARANCE" to Entry(
             "Appearance", "Choose a workspace theme",
-            listOf("Theme selection", "Color scheme", "Switch to Workspace settings", ".droide/theme.json"),
+            listOf("Theme selection", "Import theme", "Impor tema", "Color scheme", "Switch to Workspace settings", ".droide/theme.json"),
         ),
         "EDITOR" to Entry(
             "Editor", "Word wrap, indentation and formatter fallback",

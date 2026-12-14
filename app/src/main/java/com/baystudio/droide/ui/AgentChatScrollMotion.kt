@@ -9,9 +9,18 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.MotionDurationScale
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlin.math.expm1
 
 private const val RETURN_TO_LATEST_MILLIS = 220
-private const val FOLLOW_LINE_RESPONSE_MS = 48f
+private const val FOLLOW_LINE_RESPONSE_MS = 42f
+
+// Exponential damping gives the same remaining distance over equal elapsed time
+// on 60/90/120 Hz screens. A single late frame need not snap an entire line.
+internal fun chatFollowStep(gap: Float, elapsedMs: Long): Float {
+    if (gap <= 1f) return gap.coerceAtLeast(0f)
+    val fraction = -expm1(-elapsedMs.coerceAtLeast(1) / FOLLOW_LINE_RESPONSE_MS)
+    return (gap * fraction).coerceIn(1f, gap)
+}
 
 /** Only a reader following a live reply owns this scroll. Measure the moving tail on each frame. */
 internal suspend fun LazyListState.followChatReplyGrowth(startFrameMs: Long, following: () -> Boolean) {
@@ -30,8 +39,7 @@ internal suspend fun LazyListState.followChatReplyGrowth(startFrameMs: Long, fol
             if (!following()) break
             val gap = chatTailOverflow() ?: break
             if (gap <= 0f) break
-            val fraction = ((frame - previous) / FOLLOW_LINE_RESPONSE_MS).coerceIn(0f, 1f)
-            val step = if (gap > maxTravel || (motion?.scaleFactor ?: 1f) <= 0f) gap else (gap * fraction).coerceIn(1f, gap)
+            val step = if (gap > maxTravel || (motion?.scaleFactor ?: 1f) <= 0f) gap else chatFollowStep(gap, frame - previous)
             if (scrollBy(step) <= 0f) break
             previous = frame
         }
@@ -47,11 +55,24 @@ internal suspend fun LazyListState.scrollToChatTail(animate: Boolean = false) {
         val travelLimit = (info.viewportEndOffset.toLong() - info.viewportStartOffset)
             .coerceAtLeast(0).toFloat() * .6f
         val distance = chatTailOverflow()
-        val travel = if (distance != null && distance <= travelLimit) distance else {
+        val travel = if (distance != null) {
+            // A very tall visible answer already has a known end. Never visit the
+            // bottom and then scroll backwards just to start the animation.
+            if (distance > travelLimit) scrollBy(distance - travelLimit)
+            minOf(distance, travelLimit)
+        } else {
             // Long histories skip to the final screen instead of animating through every row.
+            val previous = info.visibleItemsInfo.lastOrNull()
+            val previousOffset = previous?.offset ?: 0
             alignChatTail()
             currentCoroutineContext().ensureActive()
-            -scrollBy(-travelLimit)
+            // The status alone may have been just below the visible area. In that
+            // case the final screen overlaps this one. Never start above the reader.
+            val overlap = previous?.let { old ->
+                layoutInfo.visibleItemsInfo.firstOrNull { it.key == old.key }?.let { previousOffset - it.offset }
+            }
+            val remaining = overlap?.toFloat()?.coerceIn(0f, travelLimit) ?: travelLimit
+            -scrollBy(-remaining)
         }
         if (travel > 0f) animateScrollBy(travel, tween(RETURN_TO_LATEST_MILLIS, easing = FastOutSlowInEasing))
     }

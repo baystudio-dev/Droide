@@ -3,6 +3,8 @@ package com.baystudio.droide.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -72,6 +74,7 @@ internal enum class SettingsCategory(val icon: ImageVector, val group: SettingsG
 }
 
 private enum class LegalRoute { OPEN_SOURCE, THIRD_PARTY, BRAND_ASSETS, DROIDE_LICENSE, PRIVACY, TERMS, UPDATES, DONATIONS }
+private const val THEME_IMPORT_ACTION = "theme-import"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,6 +125,7 @@ fun SettingsScreen(
     initialCategoryName: String? = null,
     workspaceTheme: DroideThemeSnapshot? = null,
     onExitSession: (() -> Unit)? = null,
+    onFileIcons: (suspend (String?) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -184,12 +188,40 @@ fun SettingsScreen(
     fun openMcpConfig() { settingsActions.launch("mcp:config", "Could not open MCP configuration") { onOpenMcpConfig(); null } }
     var themeSaving by remember(themes) { mutableStateOf(false) }
     var themeRevision by remember(themes) { mutableIntStateOf(0) }
-    fun changeTheme(name: String) {
+    var themePickerPending by rememberSaveable(themes) { mutableStateOf(false) }
+    val themeImportFailure = stringResource(R.string.theme_import_failed)
+    val themeImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (themePickerPending) {
+            themePickerPending = false
+            if (uri != null) settingsActions.launch(THEME_IMPORT_ACTION, themeImportFailure) {
+                val count = withContext(Dispatchers.IO) {
+                    val input = requireNotNull(context.contentResolver.openInputStream(uri)) {
+                        context.getString(R.string.theme_import_open_failed)
+                    }
+                    input.use { themes.importTheme(it, context.cacheDir) }
+                }
+                if (selected == SettingsCategory.APPEARANCE) settingsScope = SettingsScope.WORKSPACE
+                context.resources.getQuantityString(R.plurals.theme_import_success, count, count)
+            }
+        }
+    }
+    fun openThemePicker() {
+        if (themePickerPending || themeSaving || THEME_IMPORT_ACTION in actionPending) return
+        themePickerPending = true
+        runUiCatching(onError = {
+            themePickerPending = false
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.theme_import_picker_failed)) }
+        }) {
+            // Some storage providers assign both theme formats application/octet-stream.
+            themeImportPicker.launch(arrayOf("*/*"))
+        }
+    }
+    fun changeTheme(save: suspend () -> Unit) {
         if (themeSaving) return
         themeSaving = true
         scope.launchUiCatching(onError = { snackbar.showSnackbar("Could not save theme: ${it.message ?: "unknown error"}") }) {
             try {
-                onTheme(name)
+                save()
                 themeRevision++
             } finally { themeSaving = false }
         }
@@ -376,8 +408,11 @@ fun SettingsScreen(
                             onTabWidth = { value -> savePreference("tab-width", "Could not save tab width") { onTabWidth(value) } },
                             onIndentSize = { value -> savePreference("indent-size", "Could not save indent size") { onIndentSize(value) } },
                             onContinuationIndent = { value -> savePreference("continuation-indent", "Could not save continuation indent") { onContinuationIndent(value) } },
-                            onTheme = ::changeTheme,
+                            onTheme = { name -> changeTheme { onTheme(name) } },
+                            onFileIcons = onFileIcons?.let { save -> { name: String? -> changeTheme { save(name) } } },
                             themeSaving = themeSaving,
+                            onImportTheme = ::openThemePicker,
+                            themeImportPending = themePickerPending,
                             onOpenNotificationSettings = ::openNotificationSettings,
                             onExitSession = onExitSession,
                             onPermission = ::changePermission,
@@ -462,7 +497,10 @@ private fun SettingsDetail(
     onIndentSize: (Int) -> Unit,
     onContinuationIndent: (Int) -> Unit,
     onTheme: (String) -> Unit,
+    onFileIcons: ((String?) -> Unit)?,
     themeSaving: Boolean,
+    onImportTheme: () -> Unit,
+    themeImportPending: Boolean,
     onOpenNotificationSettings: () -> Unit,
     onExitSession: (() -> Unit)?,
     onPermission: (String, PermEffect) -> Unit,
@@ -527,12 +565,22 @@ private fun SettingsDetail(
             }
             SettingsCategory.APPEARANCE -> {
                 val snapshot = workspaceTheme ?: remember(themes, themeRevision) { themes.snapshot() }
+                val importing = THEME_IMPORT_ACTION in actionPending
+                val themeActionsEnabled = !themeSaving && !themeImportPending && !importing
                 Text(stringResource(R.string.settings_workspace_theme), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onImportTheme, enabled = themeActionsEnabled,
+                    modifier = Modifier.padding(top = 6.dp)) {
+                    Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (importing) R.string.theme_import_in_progress else R.string.theme_import))
+                }
+                Text(stringResource(R.string.theme_import_formats), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp))
                 SettingsCodePreview(snapshot.editor, codeStyleDefaults, wordwrap)
                 if (settingsScope == SettingsScope.WORKSPACE) {
-                    SettingsThemeChoices(themes, snapshot.name, !themeSaving, onTheme)
+                    SettingsThemeChoices(themes, snapshot.name, themeActionsEnabled, onTheme)
+                    if (onFileIcons != null) SettingsFileIconChoices(themes, snapshot.selectedIconTheme, themeActionsEnabled, onFileIcons)
                     InfoRow("Storage", ".droide/theme.json")
                 } else ActionRow("Switch to Workspace settings", "Store theme for this workspace", { onSettingsScopeChange(SettingsScope.WORKSPACE) })
             }

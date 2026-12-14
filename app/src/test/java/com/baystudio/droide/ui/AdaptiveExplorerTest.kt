@@ -2,6 +2,7 @@ package com.baystudio.droide.ui
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.core.FileRepository
 import com.baystudio.droide.core.FileEntry
+import com.baystudio.droide.core.ThemeAssetSource
+import com.baystudio.droide.core.ThemeFileIcons
+import com.baystudio.droide.core.ThemeManager
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.*
@@ -43,6 +49,42 @@ class AdaptiveExplorerTest {
                     compose.TestFileExplorer(files, state, onOpen = {}, onSaveAll = onSaveAll)
                 } }
             }
+        }
+    }
+
+    @Test fun canExpandAndOpenAFileWhileThemeIconsAreStillLoading() {
+        root.resolve("src").mkdir()
+        root.resolve("src/main.css").writeText("body {}")
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val manifest = object : Map<String, String> by emptyMap() {
+            override fun containsKey(key: String): Boolean {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                return false
+            }
+        }
+        val icons = ThemeFileIcons("slow", ThemeAssetSource(root, manifest), emptyMap(), emptyMap(),
+            emptyMap(), "icon.svg", "icon.svg", null, emptyMap(), emptyMap())
+        val theme = ThemeManager(root).snapshot().copy(fileIcons = icons)
+        val files = FileRepository(root)
+        val state = ExplorerWorkspaceState()
+        var opened: String? = null
+        try {
+            compose.setContent {
+                WorkbenchTheme(theme) {
+                    Box(Modifier.size(320.dp, 600.dp)) {
+                        compose.TestFileExplorer(files, state, onOpen = { opened = it })
+                    }
+                }
+            }
+            compose.waitUntil(5_000) { started.count == 0L }
+            compose.onNodeWithText("src").assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("main.css").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("main.css").assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals("src/main.css", opened) }
+        } finally {
+            release.countDown()
         }
     }
 
@@ -98,9 +140,9 @@ class AdaptiveExplorerTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, scale.value),
                 LocalLayoutDirection provides direction.value) {
-                DroideTheme { Box(Modifier.size(width.value, 160.dp)) {
+                DroideTheme { BoxWithConstraints(Modifier.size(width.value, 160.dp)) {
                     ExplorerEntryRow(entry, 18, expanded = false, selected = false,
-                        style = explorerEntryStyle(portrait.value), onOpen = {}, onActions = { actions++ })
+                        style = explorerEntryStyle(portrait.value, maxWidth), onOpen = {}, onActions = { actions++ })
                 } }
             }
         }

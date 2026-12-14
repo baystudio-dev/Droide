@@ -1,6 +1,11 @@
 package com.baystudio.droide.ui
 
+import android.app.Activity
 import android.app.Application
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.collectAsState
@@ -21,11 +26,13 @@ import java.nio.file.Files
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowProcess
@@ -89,6 +96,48 @@ class SettingsControlsWorkflowTest {
                 onOpenAgentSessions = { opened.add("sessions") }, onOpenCapabilityHealth = { opened.add("health") }, mcpHealth = health,
                 onRetryMcp = retryAction, onOpenMcpConfig = configAction, initialCategoryName = category, onDismiss = { closes++; mounted.value = false })
         } } } }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-port-mdpi")
+    fun importsAStorageThemeFromAppearanceAndKeepsTheCurrentSelection() {
+        size.value = 390.dp to 844.dp
+        mount(category = "APPEARANCE")
+        val activity = generateSequence(renderingView.context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<ComponentActivity>().first()
+        val source = Uri.parse("content://com.android.providers.downloads.documents/document/128")
+        shadowOf(app.contentResolver).registerInputStreamSupplier(source) {
+            """{"name":"Mint test theme","colors":{"editor.background":"#122733"}}""".byteInputStream()
+        }
+
+        compose.onNodeWithText("Import theme").assertIsDisplayed().performClick()
+        val cancelled = shadowOf(activity).nextStartedActivityForResult
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, cancelled.intent.action)
+        compose.runOnIdle {
+            assertTrue(activity.activityResultRegistry.dispatchResult(cancelled.requestCode, Activity.RESULT_CANCELED, null))
+        }
+        compose.onNodeWithText("Mint test theme").assertDoesNotExist()
+        assertTrue(ThemeManager(root).list().none { it.name == "Mint test theme" })
+        compose.onNodeWithText("Import theme").performClick()
+        val request = shadowOf(activity).nextStartedActivityForResult
+        compose.runOnIdle {
+            assertTrue(activity.activityResultRegistry.dispatchResult(
+                request.requestCode, Activity.RESULT_OK, Intent().setData(source)
+            ))
+        }
+        // Discovery may publish the new row one frame before the import action unlocks it.
+        val imported = hasText("Mint test theme") and isEnabled()
+        compose.waitUntil(5_000) {
+            compose.waitForIdle()
+            compose.onAllNodes(imported).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("droide-dark", ThemeManager(root).current().name)
+        compose.onNodeWithText("Droide Dark").assertIsSelected()
+        compose.onNode(imported).performScrollTo().assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(imported and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("Mint test theme", ThemeManager(root).current().name)
     }
 
     @Test

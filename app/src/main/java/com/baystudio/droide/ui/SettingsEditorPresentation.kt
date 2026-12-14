@@ -87,7 +87,9 @@ internal fun settingsThemeLabel(name: String) = when (name) {
 
 @Composable
 internal fun SettingsThemeChoices(themes: ThemeManager, currentName: String, enabled: Boolean, onTheme: (String) -> Unit) {
-    val options by produceState<List<Pair<String, List<Color>>>?>(null, themes) {
+    val revision by com.baystudio.droide.core.DeclarativeThemeRegistry.changes.collectAsState()
+    val imported by themes.importsChanged.collectAsState()
+    val options by produceState<List<Pair<String, List<Color>>>?>(null, themes, revision, imported) {
         value = withContext(Dispatchers.IO) {
             themes.list().map { theme ->
                 val snapshot = themes.buildSnapshot(theme)
@@ -115,6 +117,35 @@ internal fun SettingsThemeChoices(themes: ThemeManager, currentName: String, ena
                 RadioButton(active, onClick = null, enabled = enabled, modifier = Modifier.padding(start = 12.dp, end = 4.dp))
             }
             HorizontalDivider(color = colors.outlineVariant)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsFileIconChoices(themes: ThemeManager, current: String?, enabled: Boolean, onChange: (String?) -> Unit) {
+    val registry = com.baystudio.droide.core.DeclarativeThemeRegistry
+    val revision by registry.changes.collectAsState()
+    val imported by themes.importsChanged.collectAsState()
+    val options by produceState<List<String>?>(null, themes, revision, imported) {
+        value = withContext(Dispatchers.IO) { themes.fileIconNames() }
+    }
+    val icons = options ?: return
+    if (icons.isEmpty() && current == null) return
+    Column(Modifier.fillMaxWidth().selectableGroup()) {
+        Text(stringResource(R.string.theme_file_icons), style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 12.dp))
+        if (current != null && current !in icons) {
+            Text(stringResource(R.string.theme_icons_unavailable), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        for (name in listOf<String?>(null) + icons) {
+            val selected = name == current
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .selectable(selected, enabled = enabled, role = Role.RadioButton) { if (!selected) onChange(name) },
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(name ?: stringResource(R.string.theme_default_icons), Modifier.weight(1f))
+                RadioButton(selected, onClick = null, enabled = enabled, modifier = Modifier.padding(start = 12.dp, end = 4.dp))
+            }
         }
     }
 }

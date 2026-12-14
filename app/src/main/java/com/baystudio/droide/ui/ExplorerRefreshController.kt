@@ -67,7 +67,9 @@ class ExplorerRefreshController internal constructor(
     private data class PassRequest(val targets: List<String>, val token: Int?, val at: Long, val manual: Boolean, val notBefore: Long = at)
     private class Pass(val request: PassRequest, var index: Int = -1, var failed: Boolean = false)
     private enum class Source { PASS, DEMAND, DIRTY, MISSING, SAFETY }
-    private data class Candidate(val path: String, val after: DirectoryPageCursor?, val at: Long, val source: Source, val explicit: Boolean = false, val notBefore: Long = at)
+    private data class Candidate(val path: String, val after: DirectoryPageCursor?, val at: Long, val source: Source, val explicit: Boolean = false, val notBefore: Long = at) {
+        val interactive get() = source == Source.DEMAND && explicit
+    }
 
     private val gate = Any()
     private val watches = linkedMapOf<String, Watch>()
@@ -206,12 +208,15 @@ class ExplorerRefreshController internal constructor(
 
     internal fun requestExpansion(attachment: UiLease, path: String) {
         if (!current(attachment) || !state.isDirectoryPageVisible(path)) return
+        // A rapid collapse/reopen can arrive before Compose commits its tree-scope effect.
+        if (observedGeneration != state.pageGeneration) updateTreeScope(attachment)
         watchScopeChanged = true
         enqueueDemand(path, null, explicit = true)
     }
 
     internal fun requestMore(attachment: UiLease, path: String) {
         if (!current(attachment) || !state.isDirectoryPageVisible(path)) return
+        if (observedGeneration != state.pageGeneration) updateTreeScope(attachment)
         val cursor = state.moreAfter[path] ?: return
         absorbInbox()
         val record = state.pageFreshness[path]
@@ -234,7 +239,6 @@ class ExplorerRefreshController internal constructor(
             val old = demands.getValue(path)
             demands[path] = old.copy(after = if (after == null) null else old.after, explicit = explicit || old.explicit)
         } else if (demands.size < limits.demands) {
-            if (explicit && admitted == null && demands.isEmpty() && pass == null) bypassAvailable = true
             demands[path] = Demand(after, now(), explicit)
         }
         // Overflow expansions are derived from retained expansion intent, not a second command queue.
@@ -335,8 +339,8 @@ class ExplorerRefreshController internal constructor(
                     continue
                 }
                 val eventReady = if (candidate.source == Source.DIRTY) candidate.at + limits.coalesceMillis else candidate.notBefore
-                val due = maxOf(eventReady,
-                    if (bypassAvailable && candidate.source != Source.SAFETY) now() else cooldownUntil)
+                val backgroundReadyAt = if (bypassAvailable && candidate.source != Source.SAFETY) now() else cooldownUntil
+                val due = if (candidate.interactive) eventReady else maxOf(eventReady, backgroundReadyAt)
                 if (due > now()) {
                     val timer = nextSafetyAt.takeIf { it > now() } ?: due
                     waitForWake(minOf(due, timer) - now())
@@ -344,9 +348,14 @@ class ExplorerRefreshController internal constructor(
                 }
                 bypassAvailable = false
                 val started = now()
-                try { runDrain() }
+                // During cooldown only service direct requests. Do not borrow time from the
+                // next automatic scan or push its deadline back on every folder tap.
+                val interactiveOnly = started < backgroundReadyAt
+                try { runDrain(interactiveOnly) }
                 catch (cancelled: CancellationException) { currentCoroutineContext().ensureActive() }
-                finally { cooldownUntil = now() + maxOf(limits.minimumCooldownMillis, (now() - started).coerceAtLeast(0) * 9) }
+                finally {
+                    if (!interactiveOnly) cooldownUntil = now() + maxOf(limits.minimumCooldownMillis, (now() - started).coerceAtLeast(0) * 9)
+                }
             }
         }
     }
@@ -433,10 +442,21 @@ class ExplorerRefreshController internal constructor(
     }
 
     private fun candidate(): Candidate? {
+        val passCandidate = passCandidate()
+        // On first appearance establish the root before reading restored child paths.
+        if (passCandidate?.path == "" && "" !in state.pageFreshness && passCandidate.notBefore == passCandidate.at) {
+            return passCandidate
+        }
+        // A tap must not sit behind coalesced watcher events or offscreen refresh work.
+        for ((path, demand) in demands) {
+            if (demand.explicit && eligible(path)) {
+                deferred?.let { if (it.interactive && it.path == path) return it }
+                return Candidate(path, demand.after, demand.at, Source.DEMAND, explicit = true)
+            }
+        }
         deferred?.let { if (admissible(it)) return it else deferred = null }
         safety?.let { if (admissible(it)) return it else safety = null }
-        val passCandidate = passCandidate()
-        val demand = demands.entries.firstOrNull { eligible(it.key) && (it.value.explicit || inViewport(it.key)) }?.let { Candidate(it.key, it.value.after, it.value.at, Source.DEMAND, it.value.explicit) }
+        val demand = demands.entries.firstOrNull { inViewport(it.key) && eligible(it.key) }?.let { Candidate(it.key, it.value.after, it.value.at, Source.DEMAND) }
         val dirty = state.pageFreshness.entries.asSequence()
             .filter { eligible(it.key) && inViewport(it.key) && it.value.failure == null && it.value.dirtySince != null }
             .minByOrNull { it.value.dirtySince!! }
@@ -457,7 +477,7 @@ class ExplorerRefreshController internal constructor(
         passCandidate() // Publish a terminal outcome now, not after an unrelated wake.
     }
 
-    private suspend fun runDrain() = coroutineScope {
+    private suspend fun runDrain(interactiveOnly: Boolean) = coroutineScope {
         val fence = bindingVersion
         val task = async {
             lane.withLock {
@@ -469,8 +489,9 @@ class ExplorerRefreshController internal constructor(
                     if (!visible || fence != bindingVersion) break
                     absorbInbox()
                     val chosen = candidate() ?: break
+                    if (interactiveOnly && !chosen.interactive) break
                     val readyAt = if (chosen.source == Source.DIRTY) chosen.at + limits.coalesceMillis else chosen.notBefore
-                    if (index > 0 && readyAt > now()) break
+                    if (readyAt > now()) break
                     if (chosen.source == Source.SAFETY) nextSafetyAt = now() + limits.safetyIntervalMillis
                     val generation = state.pageGeneration
                     val options = state.options
