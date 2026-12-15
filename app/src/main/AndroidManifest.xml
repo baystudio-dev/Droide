@@ -48,6 +48,12 @@
             android:grantUriPermissions="true" />
 
         <provider
+            android:name=".core.BrowserUploadContentProvider"
+            android:authorities="${applicationId}.browser-upload"
+            android:exported="false"
+            android:grantUriPermissions="false" />
+
+        <provider
             android:name=".core.storage.DroideDocumentsProvider"
             android:authorities="${applicationId}.documents"
             android:exported="true"

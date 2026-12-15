@@ -61,7 +61,8 @@ internal object AgentBrowserInteraction {
                 if(state()===a.checked) return result({already:true,checked:state()});
               }
               if(['click','double_click','hold','check','hover','swipe','drag','verify_point'].includes(a.operation)) return result({prepared:true,html_draggable:el.draggable===true,native_range:tag==='INPUT'&&type==='range',...(a.operation==='swipe'?{position:swipePosition()}:{}),...geometry});
-              if(type==='password'||type==='file') return fail('human_input_required',type+' fields require direct human interaction.');
+              if(type==='file') return fail('use_upload','Use operation=upload with this target and files to choose project files.');
+              if(type==='password') return fail('human_input_required',type+' fields require direct human interaction.');
               if(el.readOnly||D.attr(el,'aria-readonly')==='true') return fail('readonly','Target is read-only.');
               if(a.operation==='key') {
                 el.focus({preventScroll:true});

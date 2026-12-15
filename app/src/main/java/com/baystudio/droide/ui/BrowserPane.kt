@@ -334,6 +334,7 @@ internal fun WorkspaceBrowserPane(
                 }
             }
             BrowserDownloadPrompt(agentBrowser, webView, presented) { status = it }
+            BrowserFileChooserPrompt(agentBrowser, webView, presented) { status = it }
             if (!expanded) {
                 Text(
                     viewport?.let { stringResource(R.string.browser_agent_viewport, it.width, it.height) + " · " + browserStatus } ?: browserStatus,

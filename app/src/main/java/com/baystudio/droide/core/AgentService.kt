@@ -80,11 +80,13 @@ class AgentService(
             actions.execute(args, AgentMode.BUILD, perms, approvals, "external-cli-ide", provenance, current)
         } },
         acpBrowser = browserController?.let { browser ->
-            AcpBrowserTool(
+            AcpBrowserTool.withResults(
                 enabled = { exitFence.isOpen && perms.toolAllowed("browser") && perms.actionVisible("webfetch", EXTERNAL_ACP_PERMISSION_SCOPE) },
                 release = { owner -> browserTabs?.revoke(owner); approvals.clearSessionApprovals(owner, EXTERNAL_ACP_PERMISSION_SCOPE) },
             ) { args, turn, current ->
                 val route = browserTabs?.route(args["tab"]?.jsonPrimitive?.contentOrNull, turn.owner)
+                // A published screenshot arrives here after its output review; the MCP client receives it as an image.
+                var screenshot: ChatMediaRef? = null
                 val ctx = AgentTools.Ctx(files, terminal, git, approvals, questions, editHistory, perms,
                     if (turn.mode == WorkspaceAgentMode.EDIT) AgentMode.BUILD else AgentMode.PLAN,
                     llm, AgentConfig(), workDir, todos, turn.owner, lsp,
@@ -93,10 +95,20 @@ class AgentService(
                     browserRequestCurrent = { current() && exitFence.isOpen && perms.toolAllowed("browser") &&
                         (route == null || browserTabs.isCurrent(route)) },
                     webResearch = webResearch,
+                    onMediaReady = { screenshot = it },
                 ).apply { acpBrowserOwner = turn.owner }
                 val result = AgentTools.browserRequestPreflight("browser", args, ctx)
                     ?: AgentTools.execute("browser", args, ctx)
-                ctx.browserPublication.denial() ?: result
+                val denial = ctx.browserPublication.denial()
+                val media = screenshot
+                when {
+                    denial != null -> {
+                        media?.let { withContext(NonCancellable + Dispatchers.IO) { runCatching { ChatMediaStore(workDir).release(turn.owner, it) } } }
+                        ExternalIdeToolResult(denial)
+                    }
+                    media != null -> AcpBrowserScreenshot.result(workDir, turn.owner, result, media)
+                    else -> ExternalIdeToolResult(result)
+                }
             }
         },
     )

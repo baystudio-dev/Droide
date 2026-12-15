@@ -62,8 +62,11 @@ internal object ExternalIdeProtocol {
                 val arguments = params["arguments"] ?: JsonObject(emptyMap())
                 if (arguments !is JsonObject) return error(id, -32602, "Tool arguments must be an object")
                 val result = try {
-                    val value = ExternalIdeToolRegistry.call(workspaceId, token, name, arguments)
-                    toolResult(value, AgentToolResultSemantics.parseAnnotation(value)?.isFailure == true)
+                    val value = ExternalIdeToolRegistry.callResult(workspaceId, token, name, arguments)
+                    val failed = AgentToolResultSemantics.parseAnnotation(value.text)?.isFailure == true
+                    val full = toolResult(value.text, failed, value.image)
+                    if (value.image == null || fits(id, full)) full
+                    else toolResult(value.text + "\n[The image exceeded the MCP response limit and was omitted. Retry the screenshot.]", failed)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { toolResult(failure.message?.take(400) ?: "IDE tool failed", true) }
                 return response(id, result, browser = name == AcpBrowserTool.NAME)
@@ -102,9 +105,15 @@ internal object ExternalIdeProtocol {
         return Json.parseToJsonElement(ProviderPayloadLimits.checkedJson(text, 4096)) as? JsonObject
             ?: throw IllegalArgumentException("Expected a JSON object")
     }
-    private fun toolResult(text: String, failed: Boolean) = buildJsonObject {
-        put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) }); put("isError", failed)
+    private fun toolResult(text: String, failed: Boolean, image: ExternalIdeImage? = null) = buildJsonObject {
+        put("content", buildJsonArray {
+            add(buildJsonObject { put("type", "text"); put("text", text) })
+            image?.let { add(buildJsonObject { put("type", "image"); put("data", it.base64); put("mimeType", it.mimeType) }) }
+        }); put("isError", failed)
     }
+
+    private fun fits(id: JsonElement, result: JsonObject) =
+        buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("result", result) }.toString().toByteArray(Charsets.UTF_8).size <= 64_000
     private fun error(id: JsonElement, code: Int, message: String): String = buildJsonObject {
         put("jsonrpc", "2.0"); put("id", id)
         put("error", buildJsonObject { put("code", code); put("message", message) })

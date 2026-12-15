@@ -21,4 +21,5 @@
     <string name="browser_take_control">Take control</string>
     <string name="browser_release_control">Done</string>
     <string name="browser_control_active">You are controlling the page. The agent can still act.</string>
+    <string name="browser_file_picker_unavailable">No app on this device can choose files.</string>
 </resources>

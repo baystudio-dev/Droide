@@ -6,6 +6,11 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
+/** An MCP image content block. Only tools that capture pixels return one. */
+internal class ExternalIdeImage(val mimeType: String, val base64: String)
+
+internal data class ExternalIdeToolResult(val text: String, val image: ExternalIdeImage? = null)
+
 /** The endpoint's workspace selects the provider. A client cannot select another project. */
 internal object ExternalIdeToolRegistry {
     interface Provider {
@@ -13,6 +18,8 @@ internal object ExternalIdeToolRegistry {
         val acpBrowser: AcpBrowserTool? get() = null
         fun forAcp(session: AcpBrowserSession): Provider? = acpBrowser?.provider(this, session)
         suspend fun call(name: String, arguments: JsonObject): String
+        /** MCP clients receive images as content blocks; text-only callers keep using call. */
+        suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult = ExternalIdeToolResult(call(name, arguments))
         fun close() = Unit
     }
 
@@ -79,7 +86,12 @@ internal object ExternalIdeToolRegistry {
 
     /** Transfers and interactive consent may outlive an observation timeout. Disconnect and owner cancellation still apply. */
     suspend fun call(workspaceId: String?, token: String, name: String, args: JsonObject): String =
-        useBound(workspaceId, token, name != "droide_toolchain" && name != AcpBrowserTool.NAME && name != "droide_storage") { it.call(name, args) }
+        useBound(workspaceId, token, bounded(name)) { it.call(name, args) }
+
+    suspend fun callResult(workspaceId: String?, token: String, name: String, args: JsonObject): ExternalIdeToolResult =
+        useBound(workspaceId, token, bounded(name)) { it.callResult(name, args) }
+
+    private fun bounded(name: String) = name != "droide_toolchain" && name != AcpBrowserTool.NAME && name != "droide_storage"
 
     private suspend fun <T> useBound(workspaceId: String?, token: String?, bounded: Boolean,
         action: suspend (Provider) -> T): T = coroutineScope {

@@ -1100,7 +1100,7 @@ object AgentTools {
             }.toString()
         }
         require(op in setOf("open", "navigate", "read", "find", "links", "scroll", "status", "console", "dialog",
-            "back", "reload", "wait", "screenshot", "click", "type", "check", "key", "hover", "swipe", "drag", "double_click", "hold", "wait_for", "dialog_respond")) { "Unsupported browser operation" }
+            "back", "reload", "wait", "screenshot", "click", "type", "check", "key", "hover", "swipe", "drag", "double_click", "hold", "wait_for", "dialog_respond", "upload")) { "Unsupported browser operation" }
         val url = args["url"]?.jsonPrimitive?.contentOrNull?.trim()
         val target = args["target"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val input = args["text"]?.jsonPrimitive?.contentOrNull
@@ -1122,6 +1122,8 @@ object AgentTools {
             deltaY = args["delta_y"]?.let { requireNotNull(it.jsonPrimitive.floatOrNull) { "delta_y must be a number" } })
         if (op == "drag") actionOptions.validateDrag()
         require(op != "check" || actionOptions.checked != null) { "check requires a boolean checked value" }
+        val uploadPaths = if (op == "upload") BrowserUploadFiles.paths(args) else null
+        require(op != "upload" || target.isNotBlank()) { "upload requires target: the control that opens the file picker" }
         if (AgentRepairCompletionPolicy.browserInteracts(op) && c.mode != AgentMode.BUILD) {
             return "DENIED (${c.mode} mode): interactive browser mutation requires BUILD mode."
         }
@@ -1204,7 +1206,8 @@ object AgentTools {
             return browserPermissionDenial(requiredPermissions, c) ?: result
         }
         browserPermissionDenial(requiredPermissions, c)?.let { return it }
-        if (interactionResource != null) {
+        // Upload has its own review below: it always names the files and is never reused for a session.
+        if (interactionResource != null && op != "upload") {
             reviewPermission("browser_interact", interactionResource,
                 BrowserInteractionAuthority.sessionResource(reviewIdentity.authorityKey, effectiveUrl, op, target, input, submit, dialogText))?.let { return it }
         }
@@ -1239,6 +1242,32 @@ object AgentTools {
             if (AgentRepairCompletionPolicy.classifyBrowserTarget(source) == AgentRepairCompletionPolicy.BrowserTargetClass.LOOPBACK_HTTP)
                 gate("browser_local", source, c, browserContext = browserReview("browser_local", source),
                     approvalValid = reviewStillCurrent)?.let { return it }
+        }
+        val uploadRequest = if (uploadPaths == null) null else {
+            val files = try {
+                withContext(kotlinx.coroutines.Dispatchers.IO) { uploadPaths.map { BrowserUploadFiles.resolve(c.workDir, it, c.sessionId) } }
+            } catch (invalid: IllegalArgumentException) { return "ERROR: ${invalid.message}" }
+            fun readDenied() = files.firstOrNull { c.perms.decide("read", it.path, c.permissionScope) == PermEffect.DENY }
+            readDenied()?.let { return "DENIED (policy): read ${it.path}" }
+            val site = BrowserApprovalContext("upload", effectiveUrl, reason = "").site
+            c.onProgress(AgentToolProgress(detail = "Waiting for approval"))
+            val decision = c.approvals.requestApproval(
+                kind = "browser_upload",
+                summary = "Upload ${files.size} file${if (files.size == 1) "" else "s"} to $site?",
+                detail = BrowserUploadFiles.describe(files) + "\n\nThe website receives the full contents of these files.",
+                action = "browser_interact", resource = requireNotNull(interactionResource),
+                permissionScope = c.permissionScope, provenance = c.provenance, approvalSessionId = "",
+                browserContext = BrowserApprovalContext("upload", effectiveUrl, target,
+                    reason = "Send these project files to this website. Every upload asks again."),
+                isStillCurrent = { reviewStillCurrent() && files.all { it.isUnchanged() } })
+            if (decision is ApprovalDecision.Denied) {
+                c.onProgress(AgentToolProgress(detail = "Approval denied"))
+                return "DENIED oleh user — batalkan upload"
+            }
+            readDenied()?.let { return "DENIED (policy changed after approval): read ${it.path}" }
+            if (!files.all { it.isUnchanged() }) return "DENIED: a file changed during review. Nothing was uploaded; request a fresh upload."
+            c.onProgress(AgentToolProgress(detail = "Approved · continuing"))
+            BrowserUploadRequest(files)
         }
         if (!reviewStillCurrent()) return refreshBeforeInput() ?: "DENIED: browser policy, request, document or dialog changed during review; inspect again."
         if (requiredPermissions.any { (action, resource) -> !ApprovalPolicyGuard.remainsPermitted(c.perms, action, resource, c.permissionScope) }) {
@@ -1284,7 +1313,8 @@ object AgentTools {
                     "DENIED (policy or request changed): Browser output was withheld; do not replay the action automatically."
                 else null
             }
-            val observation = try { frozenStatus?.observation ?: kotlinx.coroutines.withContext(actionOptions) { controller.executeObserved(
+            val observation = try { frozenStatus?.observation ?: kotlinx.coroutines.withContext(
+                if (uploadRequest != null) actionOptions + uploadRequest else actionOptions) { controller.executeObserved(
                 operation = op,
                 url = url,
                 expectedCurrentUrl = effectiveUrl.takeIf { op !in setOf("open", "navigate") },

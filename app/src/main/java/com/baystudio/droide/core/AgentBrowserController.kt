@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
 import android.os.SystemClock
+import android.net.Uri
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
@@ -14,6 +15,7 @@ import android.webkit.JsResult
 import android.webkit.JsPromptResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceError
@@ -276,6 +278,8 @@ class AgentBrowserController internal constructor(
     @Volatile private var loopbackRequestOrigin: String? = null
     private val executeMutex = Mutex()
     private val dialogs = AgentBrowserDialogs()
+    /** Page file pickers: the person's system picker or one reviewed Agent upload. */
+    internal val fileChooser = BrowserFileChooser()
     val pendingDialog: StateFlow<AgentBrowserDialogs.Dialog?> = dialogs.pending
     private val workspacePreview = WorkspaceHtmlPreview(projectRoot)
 
@@ -713,6 +717,13 @@ class AgentBrowserController internal constructor(
             override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult): Boolean =
                 showDialog(configuredView, view, "prompt", message, defaultValue, result, url)
 
+            override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<Uri>>,
+                                           fileChooserParams: WebChromeClient.FileChooserParams): Boolean {
+                val userAllowed = synchronized(lock) {
+                    webView === configuredView && applicationVisible && !nativePaused && surfacePresented && isCurrentViewLocked(webView)
+                }
+                return fileChooser.show(webView, filePathCallback, fileChooserParams.mode, fileChooserParams.acceptTypes, userAllowed)
+            }
             override fun onPermissionRequest(request: PermissionRequest) {
                 // Agent browsing never gains camera/mic/device capabilities implicitly.
                 request.deny()
@@ -1280,7 +1291,7 @@ class AgentBrowserController internal constructor(
                         outputConsent.complete(frozenConsole.observation)
                     }
                 }
-                val capture = operation == "screenshot" || operation in setOf("click", "check", "key", "hover", "swipe", "drag", "double_click", "hold") || submit
+                val capture = operation == "screenshot" || operation in setOf("click", "check", "key", "hover", "swipe", "drag", "double_click", "hold", "upload") || submit
                 val requestedLease = requestSurface(admissionEpoch, requirePresented = capture)
                 val lease = awaitView(admissionEpoch, expectedLease = requestedLease.takeIf { capture })
                 requireAdmission(admissionEpoch)
@@ -1372,6 +1383,7 @@ class AgentBrowserController internal constructor(
                                 expectedPage = approvedPageIdentity)
                             in AgentBrowserInteraction.operations -> performInteraction(lease, requireNotNull(approvedPageIdentity),
                                 operation, target.orEmpty(), text, submit, waitMs)
+                            "upload" -> performUpload(lease, requireNotNull(approvedPageIdentity), target.orEmpty(), waitMs)
                             "back" -> {
                                 onMain(lease) {
                                     requirePageIdentity(lease, requireNotNull(approvedPageIdentity))
@@ -1511,12 +1523,9 @@ class AgentBrowserController internal constructor(
         error("Browser capture requires a visible, laid-out browser surface; open Web and retry")
     }
 
-    private suspend fun performInteraction(lease: ViewLease, page: PageIdentity, operation: String,
-        target: String, text: String?, submit: Boolean, waitMs: Long): Observation {
-        val options = currentCoroutineContext()[BrowserActionOptions] ?: BrowserActionOptions()
+    private suspend fun interactionActions(lease: ViewLease, page: PageIdentity): AgentBrowserActions {
         val authority = currentCoroutineContext()[DispatchAuthority]?.check
-        val source = interactionSource(lease, page)
-        val actions = AgentBrowserActions(lease.view,
+        return AgentBrowserActions(lease.view,
             evaluate = { script -> eval(lease, script, page) },
             dispatch = { block -> onMain(lease) {
                 requirePageIdentity(lease, page); authority?.invoke()
@@ -1525,9 +1534,30 @@ class AgentBrowserController internal constructor(
             } },
             cancel = { block -> withContext(DispatchAuthority {}) { onMain { block() } } },
             cancelPageDrag = { script -> withContext(DispatchAuthority {}) { eval(lease, script, page) } })
-        val result = actions.execute(operation, target, text, submit, options)
-        if (result["ok"]?.jsonPrimitive?.booleanOrNull == true && operation != "wait_for") delay(waitMs.coerceIn(50, 2_000))
-        val followUp = try {
+    }
+
+    private suspend fun performInteraction(lease: ViewLease, page: PageIdentity, operation: String,
+        target: String, text: String?, submit: Boolean, waitMs: Long): Observation {
+        val options = currentCoroutineContext()[BrowserActionOptions] ?: BrowserActionOptions()
+        val source = interactionSource(lease, page)
+        val actions = interactionActions(lease, page)
+        // A file picker opened by ordinary Agent input is cancelled; only a reviewed upload may answer it.
+        val window = fileChooser.openWindow(lease.view)
+        var result = try {
+            actions.execute(operation, target, text, submit, options).also { result ->
+                if (result["ok"]?.jsonPrimitive?.booleanOrNull == true && operation != "wait_for") delay(waitMs.coerceIn(50, 2_000))
+            }
+        } finally { fileChooser.closeWindow(window) }
+        if (window.cancelledChooser) result = JsonObject(result + ("file_picker" to buildJsonObject {
+            put("opened", true); put("cancelled", true)
+            put("hint", "This control opens a file picker. Use operation=upload with this target and files to choose project files.")
+        }))
+        return interactionResult(result, followUpRead(lease, page), source)
+    }
+
+    private suspend fun followUpRead(lease: ViewLease, page: PageIdentity): Observation? {
+        val authority = currentCoroutineContext()[DispatchAuthority]?.check
+        return try {
             withTimeoutOrNull(1_200) { readPage(lease, expectedPage = page) }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1540,7 +1570,48 @@ class AgentBrowserController internal constructor(
             authority?.invoke()
             null
         }
-        return interactionResult(result, followUp, source)
+    }
+
+    /** Click the page's own upload control once, then answer the picker it opens with the reviewed files. */
+    private suspend fun performUpload(lease: ViewLease, page: PageIdentity, target: String, waitMs: Long): Observation {
+        val upload = requireNotNull(currentCoroutineContext()[BrowserUploadRequest]) { "upload requires reviewed files" }
+        val options = currentCoroutineContext()[BrowserActionOptions] ?: BrowserActionOptions()
+        val source = interactionSource(lease, page)
+        val uris = onMainResult(lease) { upload.files.map { BrowserUploadGrants.register(lease.view.context.applicationContext, it) } }
+        val names = JsonArray(upload.files.map { JsonPrimitive(it.name) })
+        val window = fileChooser.openWindow(lease.view)
+        val armed = fileChooser.arm(lease.view, uris)
+        val result = try {
+            val click = interactionActions(lease, page).execute("click", target, null, false, options)
+            val outcome = if (click["ok"]?.jsonPrimitive?.booleanOrNull != true) null
+                else withTimeoutOrNull(options.timeoutMs.coerceAtLeast(2_000)) { armed.outcome.await() }
+            fileChooser.disarm(armed)
+            val clicked = click["ok"]?.jsonPrimitive?.booleanOrNull == true
+            when {
+                !clicked -> JsonObject(click + ("action" to JsonPrimitive("upload")) + ("uploaded" to JsonPrimitive(false)))
+                outcome == null -> buildJsonObject {
+                    put("ok", false); put("action", "upload"); put("code", "file_picker_not_opened"); put("dispatched", true)
+                    put("uploaded", false); put("retryable", true)
+                    put("message", "The click did not open a file picker. Read the page, target the visible upload button or file input, and retry. Nothing was uploaded.")
+                }
+                outcome.code != null -> buildJsonObject {
+                    put("ok", false); put("action", "upload"); put("code", outcome.code); put("dispatched", true); put("uploaded", false)
+                    put("multiple", outcome.multiple); put("accept", JsonArray(outcome.acceptTypes.map(::JsonPrimitive)))
+                    put("message", if (outcome.code == "input_accepts_one_file") "This file picker accepts one file. Upload one file at a time. Nothing was uploaded."
+                        else "This file picker asks for a folder or a save location, which is unsupported. Nothing was uploaded.")
+                }
+                else -> buildJsonObject {
+                    put("ok", true); put("action", "upload"); put("target", click["target"] ?: JsonPrimitive(target)); put("dispatched", true)
+                    put("uploaded", true); put("files", names); put("multiple", outcome.multiple)
+                    put("accept", JsonArray(outcome.acceptTypes.map(::JsonPrimitive)))
+                    put("note", "The page received these files. The website may still need more steps, such as a title, Next, Save or Publish. Read the page to check its progress.")
+                }
+            }.also { if (it["ok"]?.jsonPrimitive?.booleanOrNull == true || it["dispatched"] != null) delay(waitMs.coerceIn(50, 2_000)) }
+        } finally {
+            fileChooser.disarm(armed)
+            fileChooser.closeWindow(window)
+        }
+        return interactionResult(result, followUpRead(lease, page), source)
     }
 
     private suspend fun navigationResult(lease: ViewLease, waitMs: Long, nativeOnly: Boolean): Observation {

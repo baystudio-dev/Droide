@@ -21,4 +21,5 @@
     <string name="browser_take_control">Ambil alih</string>
     <string name="browser_release_control">Selesai</string>
     <string name="browser_control_active">Anda mengendalikan halaman. Agent tetap bisa bertindak.</string>
+    <string name="browser_file_picker_unavailable">Tidak ada aplikasi di perangkat ini untuk memilih file.</string>
 </resources>

@@ -87,7 +87,8 @@ class AcpBrowserDomTest {
         val definition = catalog(connection).single { it["name"] == JsonPrimitive("droide_browser") }
         val ops = definition.getValue("inputSchema").jsonObject.getValue("properties").jsonObject.getValue("operation").jsonObject.getValue("enum").jsonArray
         assertTrue(JsonPrimitive("click") in ops && JsonPrimitive("read") in ops)
-        assertFalse(JsonPrimitive("screenshot") in ops)
+        assertTrue(JsonPrimitive("screenshot") in ops && JsonPrimitive("upload") in ops)
+        assertFalse(JsonPrimitive("console") in ops)
         assertEquals(JsonPrimitive(true), result(call("read")).getValue("isError"))
         session.begin("external-01", WorkspaceAgentMode.EDIT)
         assertEquals(JsonPrimitive(true), result(call("read", base)).getValue("isError"))

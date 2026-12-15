@@ -22,7 +22,7 @@ Local Ubuntu CLI adapters that use the MCP servers supplied by ACP can call `dro
 
 The default target is the agent tab. If you ask to use your Web tab, the CLI must request the handoff in Droide. Site approvals and input checks use the built-in controls. Plan mode permits observation. Form input needs Build mode. The CLI can call the browser only while it is answering a prompt. Choosing **Allow for session** lets the same chat continue on that site in your next prompt. Stopping the chat, switching conversations, changing the confirmed CLI mode or disconnecting the adapter ends its grants and tab handoff. **End access** in Browser actions lets you take back your Web tab at any time.
 
-The ACP tool returns text and DOM element references. Screenshots and console capture use the built-in agent. The separate-device ADB transport and commands typed directly in a terminal use their existing tool catalogs.
+The ACP tool returns text and DOM element references. `screenshot` returns the visible page as an MCP image, from the agent tab or, after the handoff, from your Web tab (`tab="user"`). Each screenshot asks for the same output review as the built-in agent. The image is a JPEG scaled to fit one MCP response of at most 64,000 bytes, so small text can be less sharp than the built-in agent's PNG. Full-page captures and console output use the built-in agent. The separate-device ADB transport and commands typed directly in a terminal use their existing tool catalogs.
 
 ### DOM actions
 
@@ -31,7 +31,13 @@ The ACP tool returns text and DOM element references. Screenshots and console ca
 - Input is dispatched once. Cancellation ends a partial gesture with CANCEL; an uncertain action is not replayed. Below-slop swipes/drags are rejected to prevent accidental clicks.
 - `type` validates field kind, readonly/disabled state, limits, normalization, options and the retained value, including after focus. Empty text clears a field. `submit=true` dispatches Enter; it does not establish website acceptance.
 - `check` requests a state without toggling an already-correct control. Scroll supports containers and both axes. `wait_for` has a bounded timeout.
-- Snapshot references belong to actual nodes and a document namespace. Replaced nodes or documents invalidate old references. Snapshot values omit text/password/file inputs and declare frame/closed-shadow coverage limits.
+- Snapshot references belong to actual nodes and a document namespace. Replaced nodes or documents invalidate old references. Snapshot values omit text/password/file inputs and declare frame/closed-shadow coverage limits. `type` refuses password and file inputs; files go through `upload`.
+
+### File uploads
+
+When you tap a page's upload control, such as **Select files**, Droide opens Android's file picker in that tab. The picker follows the page's accepted file types when Android recognizes them. A single-file input receives one file. Folder pickers are not supported. Picker apps must return shared content; a `file://` path into Droide's private storage is refused.
+
+The agent sends files with `browser(operation="upload", target=…, files=[…])`. `target` is the visible control that opens the page's file picker. `files` holds up to 10 workspace-relative paths, or a chat attachment path from the current conversation, each at most 4 GiB. Upload requires Build mode. Every upload asks you first and names each file, its size and the site; it has no session allowance. After approval, Droide taps the control once and answers the picker it opens with those files. The page receives a private read-only grant, never a workspace path. Secrets, internal state such as `.git` and `.droide`, dependency folders and symbolic links cannot be uploaded. If a file changes after you approve it, the upload is refused. A click from any other action that opens a file picker is cancelled, and the result suggests `upload`. External CLIs use the same operation through `droide_browser`.
 
 A pending JavaScript dialog is reported before waiting for page presentation. Actions that need coordinates still require the current visible, laid-out view. Navigation callbacks update the address model without overwriting an address the user is editing.
 
@@ -56,7 +62,9 @@ A download link opens a native confirmation in the originating tab. The filename
 | `AgentBrowserNativeInput` | Android pointer/key transport with caller guards |
 | `BrowserActionOptions` | Invocation-local options |
 | `BrowserSiteSession`, `ApprovalManager`, `AgentTools` | Grants, revocation and policy/publication checks |
+| `BrowserFileChooser`, `BrowserUploadFiles` | Page file pickers, upload review and read-only file grants |
+| `BrowserScreenshotPreview`, `AcpBrowserScreenshot` | MCP image results for ACP screenshots |
 
 `tools/verify_browser_actions.py` executes production DOM generators in local Chromium fixtures. `tools/verify_agent_web_browser.py` checks bounded DOM/privacy behavior with mocked geometry. Neither proves Android WebView input/IME behavior. Keep physical-device checks for zoom/density, tiny controls, nested scrolling, renderer loss and Exit during gestures.
 
-Frame/closed-shadow control, automatic file uploads or approval of device downloads and an external-CLI browser bridge must not be assumed from built-in browser availability. External CLIs can use their own tools.
+Frame/closed-shadow control, uploads without your approval and approval of device downloads must not be assumed from built-in browser availability.

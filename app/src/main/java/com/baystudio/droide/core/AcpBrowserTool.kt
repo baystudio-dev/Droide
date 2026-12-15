@@ -1,5 +1,6 @@
 package com.baystudio.droide.core
 
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -64,46 +65,94 @@ internal class AcpBrowserSession(parent: Job) {
 }
 
 /** Adds one DOM tool to the existing IDE server for this connection. Ordinary terminal clients keep their catalog. */
-internal class AcpBrowserTool(
+internal class AcpBrowserTool private constructor(
     private val enabled: () -> Boolean,
     private val release: (String) -> Unit,
-    private val execute: suspend (JsonObject, AcpBrowserSession.Turn, () -> Boolean) -> String,
+    private val run: suspend (JsonObject, AcpBrowserSession.Turn, () -> Boolean) -> ExternalIdeToolResult,
+    @Suppress("UNUSED_PARAMETER") results: Unit,
 ) {
+    constructor(
+        enabled: () -> Boolean,
+        release: (String) -> Unit,
+        execute: suspend (JsonObject, AcpBrowserSession.Turn, () -> Boolean) -> String,
+    ) : this(enabled, release, { arguments, turn, current -> ExternalIdeToolResult(execute(arguments, turn, current)) }, Unit)
+
     fun provider(base: ExternalIdeToolRegistry.Provider, session: AcpBrowserSession) = object : ExternalIdeToolRegistry.Provider {
         override fun close() = session.close()
         override val definitions: JsonArray get() =
             if (enabled()) JsonArray(base.definitions + definition) else base.definitions
 
-        override suspend fun call(name: String, arguments: JsonObject): String {
-            if (name != NAME) return base.call(name, arguments)
+        override suspend fun call(name: String, arguments: JsonObject): String =
+            if (name != NAME) base.call(name, arguments) else callResult(name, arguments).text
+
+        override suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult {
+            if (name != NAME) return base.callResult(name, arguments)
             check(enabled()) { "Droide browser is disabled for this workspace" }
             AgentPluginJsonSchema.requireValid(definition.getValue("inputSchema").jsonObject, arguments)
             return session.use { turn, current ->
                 turn.grants.onRevoke(release)
-                val text = execute(arguments, turn, current)
+                val result = run(arguments, turn, current)
                 val operation = arguments.getValue("operation").jsonPrimitive.content
-                AgentToolResultSemantics.classify("browser", text, operation).annotate("browser", text)
+                result.copy(text = AgentToolResultSemantics.classify("browser", result.text, operation).annotate("browser", result.text))
             }
         }
     }
 
     companion object {
         const val NAME = "droide_browser"
+
+        /** A browser whose screenshots reach the MCP client as images. */
+        fun withResults(enabled: () -> Boolean, release: (String) -> Unit,
+                        execute: suspend (JsonObject, AcpBrowserSession.Turn, () -> Boolean) -> ExternalIdeToolResult) =
+            AcpBrowserTool(enabled, release, execute, Unit)
+
         private val definition by lazy {
             val native = AgentToolCatalog.definitions.asSequence().map { it.jsonObject.getValue("function").jsonObject }
                 .first { it["name"] == JsonPrimitive("browser") }.getValue("parameters").jsonObject
-            // The existing stdio server carries text. Offer DOM operations with their native parameter contracts.
+            // Offer DOM operations with their native parameter contracts. A screenshot returns one viewport image
+            // sized for the stdio bridge; tiled full-page captures and console output stay with the native agent.
             val properties = native.getValue("properties").jsonObject.toMutableMap()
             val operation = properties.getValue("operation").jsonObject
             properties["operation"] = JsonObject(operation + ("enum" to JsonArray(operation.getValue("enum").jsonArray
-                .filterNot { it == JsonPrimitive("screenshot") || it == JsonPrimitive("console") })))
+                .filterNot { it == JsonPrimitive("console") })))
             properties.remove("full_page")
             buildJsonObject {
                 put("name", NAME)
-                put("description", "Use Droide's on-device browser during this ACP prompt. Open a page, read its visible DOM, then use returned element references to interact. Use start_line, element_start or start to page through results. The agent tab is the default. Request the user's Web tab only when asked. Droide reviews site access and actions in the app.")
+                put("description", "Use Droide's on-device browser during this ACP prompt. Open a page, read its visible DOM, then use returned element references to interact. Use start_line, element_start or start to page through results. screenshot returns an image of the visible page. upload sends workspace files through the page's own Upload control (target) after the user approves them. The agent tab is the default. Request the user's Web tab only when asked; after approval, tab=user reads, controls and screenshots it. Droide reviews site access and actions in the app.")
                 put("inputSchema", JsonObject(native + mapOf("properties" to JsonObject(properties), "additionalProperties" to JsonPrimitive(false))))
                 put("annotations", buildJsonObject { put("readOnlyHint", false); put("openWorldHint", true) })
             }
         }
     }
+}
+
+/** Turns a captured browser screenshot into an MCP image and releases the ACP owner's copy. */
+internal object AcpBrowserScreenshot {
+    suspend fun result(workDir: File, owner: String, text: String, media: ChatMediaRef): ExternalIdeToolResult =
+        withContext(Dispatchers.IO) {
+            val store = ChatMediaStore(workDir)
+            try {
+                val file = requireNotNull(store.file(media)) { "Screenshot is unavailable" }
+                val preview = withContext(Dispatchers.Default) { BrowserScreenshotPreview.encode(file) }
+                val image = ExternalIdeImage("image/jpeg", java.util.Base64.getEncoder().encodeToString(preview.bytes))
+                val payload = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+                    ?.takeIf { it["kind"] == JsonPrimitive("browser_screenshot") }
+                val described = payload?.let {
+                    JsonObject(it - "path" - "note" + mapOf(
+                        "image" to buildJsonObject {
+                            put("attached", true); put("mime_type", "image/jpeg")
+                            put("width", preview.width); put("height", preview.height); put("bytes", preview.bytes.size)
+                        },
+                        "note" to JsonPrimitive("The screenshot is attached to this result as an image, scaled to fit the MCP response. Live content can change after capture."),
+                    )).toString()
+                } ?: text
+                ExternalIdeToolResult(described, image)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ExternalIdeToolResult(text + "\n[The screenshot was captured but its image could not be attached: ${failure.message?.take(160)}]")
+            } finally {
+                withContext(NonCancellable) { runCatching { store.release(owner, media) } }
+            }
+        }
 }

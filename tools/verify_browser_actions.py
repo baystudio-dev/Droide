@@ -70,7 +70,7 @@ def main():
                     ('submit_not_typable', '<input id="target" type="submit" value="old">', 'type', 'not_typable'),
                     ('button_not_typable', '<button id="target" value="old">Button</button>', 'type', 'not_typable'),
                     ('password_guard', '<input id="target" type="password" value="old">', 'type', 'human_input_required'),
-                    ('file_guard', '<input id="target" type="file">', 'type', 'human_input_required'),
+                    ('file_guard', '<input id="target" type="file">', 'type', 'use_upload'),
                     ('maxlength_guard', '<input id="target" maxlength="2" value="old">', 'type', 'value_too_long'),
                 ]
                 for name, html, operation, code in rejects:

@@ -394,7 +394,7 @@ internal object AgentToolCatalog {
             buildJsonObject {
                 put("operation", buildJsonObject {
                     put("type", "string")
-                    put("enum", buildJsonArray { add("status"); add("viewport"); add("request_user_tab"); add("console"); add("dialog"); add("dialog_respond"); add("open"); add("navigate"); add("read"); add("find"); add("links"); add("scroll"); add("click"); add("type"); add("check"); add("key"); add("hover"); add("swipe"); add("drag"); add("double_click"); add("hold"); add("wait_for"); add("back"); add("reload"); add("wait"); add("screenshot") })
+                    put("enum", buildJsonArray { add("status"); add("viewport"); add("request_user_tab"); add("console"); add("dialog"); add("dialog_respond"); add("open"); add("navigate"); add("read"); add("find"); add("links"); add("scroll"); add("click"); add("type"); add("check"); add("key"); add("hover"); add("swipe"); add("drag"); add("double_click"); add("hold"); add("wait_for"); add("upload"); add("back"); add("reload"); add("wait"); add("screenshot") })
                 })
                 put("tab", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { add("agent"); add("user") }); put("description", "Default agent. Use user only after explicit handoff approval for this chat.") })
                 put("mode", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { add("desktop"); add("mobile") }); put("description", "viewport only. Desktop defaults to 1280×800 and mobile to 390×844.") })
@@ -404,6 +404,11 @@ internal object AgentToolCatalog {
                 put("url", buildJsonObject { put("type", "string") })
                 put("target", buildJsonObject { put("type", "string"); put("description", "Observed opaque element reference or unique CSS selector, including open shadow roots. scroll/swipe: optional element inside the intended area (default visible feed). dialog_respond: returned opaque dialog id. Refresh stale references with read.") })
                 put("text", buildJsonObject { put("type", "string"); put("description", "type: replace text/select option value or label; scroll: up/down/left/right/top/bottom; swipe: finger movement up/down/left/right; dialog_respond: accept or dismiss") })
+                put("files", buildJsonObject {
+                    put("type", "array"); put("minItems", 1); put("maxItems", 10)
+                    put("items", buildJsonObject { put("type", "string") })
+                    put("description", "upload: workspace-relative paths of the files to send, or a chat attachment path. target is the page control that opens its file picker, such as an Upload or Select files button. The user approves every upload.")
+                })
                 put("checked", buildJsonObject { put("type", "boolean"); put("description", "check: desired checkbox/radio/switch state; idempotent, use instead of repeated click") })
                 put("option_index", buildJsonObject { put("type", "integer"); put("minimum", 0); put("maximum", 10_000); put("description", "type on select: option index from read; no text required") })
                 put("key", buildJsonObject { put("type", "string"); put("description", "key: Enter, Tab, Escape, ArrowUp/Down/Left/Right, Space, Backspace, Delete, Home/End, PageUp/Down, or Ctrl/Alt/Shift/Meta combinations. Target required. System and clipboard shortcuts are excluded; use type for supplied text.") })
