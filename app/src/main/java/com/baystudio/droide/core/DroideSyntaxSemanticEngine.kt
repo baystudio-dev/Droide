@@ -101,6 +101,22 @@ object DroideSyntaxSemanticEngine {
         return if (semanticTokens.isEmpty()) lexical else withSemanticTokens(lexical, lines, semanticTokens)
     }
 
+    /**
+     * Script content inside HTML, scanned exactly like a standalone file of [languageId].
+     * State lives until the closing tag, so comments and template strings never leak into markup.
+     */
+    internal class EmbeddedCode(private val languageId: String) {
+        private val state = State()
+
+        fun scan(line: String, row: Int, out: MutableList<DroideHighlightSpan>, start: Int, end: Int) {
+            if (start >= end || out.size >= MAX_HIGHLIGHT_SPANS) return
+            // Copy at most this line's segment so a trailing comment cannot cover "</script>".
+            val segment = if (start == 0 && end == line.length) line else line.substring(start, end)
+            if (languageId == "json") scanJson(segment, row, false, state, out, start)
+            else scanCode(segment, row, languageId, family(languageId), state, out, start)
+        }
+    }
+
     internal fun withSemanticTokens(lexical: DroideHighlightResult, lines: List<String>, tokens: List<LspSemanticToken>): DroideHighlightResult {
         if (lexical.skippedForSize || tokens.isEmpty() || lexical.spans.size >= MAX_HIGHLIGHT_SPANS) return lexical
         val overlay = ArrayList<DroideHighlightSpan>()
@@ -118,11 +134,14 @@ object DroideSyntaxSemanticEngine {
         return if (overlay.isEmpty()) lexical else lexical.copy(spans = lexical.spans + overlay)
     }
 
-    private fun scanCode(line: String, lineIndex: Int, languageId: String, family: Family, state: State, out: MutableList<DroideHighlightSpan>) {
+    private fun scanCode(
+        line: String, lineIndex: Int, languageId: String, family: Family, state: State,
+        out: MutableList<DroideHighlightSpan>, offset: Int = 0,
+    ) {
         val keywords = commonKeywords + perLanguageKeywords[languageId].orEmpty()
         var i = 0
         fun add(start: Int, end: Int, kind: DroideHighlightKind) {
-            if (end > start && out.size < MAX_HIGHLIGHT_SPANS) out += DroideHighlightSpan(lineIndex, start, end, kind)
+            if (end > start && out.size < MAX_HIGHLIGHT_SPANS) out += DroideHighlightSpan(lineIndex, start + offset, end + offset, kind)
         }
         state.blockComment?.let { endMarker ->
             val end = line.indexOf(endMarker)
@@ -195,9 +214,14 @@ object DroideSyntaxSemanticEngine {
         }
     }
 
-    private fun scanJson(line: String, lineIndex: Int, comments: Boolean, state: State, out: MutableList<DroideHighlightSpan>) {
+    private fun scanJson(
+        line: String, lineIndex: Int, comments: Boolean, state: State,
+        out: MutableList<DroideHighlightSpan>, offset: Int = 0,
+    ) {
         var i = 0
-        fun add(a: Int, b: Int, k: DroideHighlightKind) { if (b > a && out.size < MAX_HIGHLIGHT_SPANS) out += DroideHighlightSpan(lineIndex, a, b, k) }
+        fun add(a: Int, b: Int, k: DroideHighlightKind) {
+            if (b > a && out.size < MAX_HIGHLIGHT_SPANS) out += DroideHighlightSpan(lineIndex, a + offset, b + offset, k)
+        }
         if (comments && state.blockComment != null) {
             val end = line.indexOf("*/")
             if (end < 0) { add(0, line.length, DroideHighlightKind.COMMENT); return }
