@@ -21,7 +21,8 @@ internal object AgentBrowserConsole {
         }
         var encoded = result()
         while (encoded.toString().length > 18_000 && lines.size > 1) {
-            lines.removeLast(); clipped = true; encoded = result()
+            // removeAt keeps this on the Kotlin list API; List.removeLast() needs Android 15.
+            lines.removeAt(lines.lastIndex); clipped = true; encoded = result()
         }
         return encoded
     }
