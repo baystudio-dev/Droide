@@ -148,6 +148,24 @@ class WorkspaceThemeImportTest {
         assertTrue(cache.listFiles()!!.isEmpty())
     }
 
+    // Android reports cacheDir as /data/user/0/<package>/cache, a link to /data/data/<package>/cache.
+    @Test fun importsThroughALinkedAppCacheLikeAndroidsDataUserPath() = fixture { workspace, cache ->
+        val linked = File(cache.parentFile, "linked-cache")
+        Files.createSymbolicLink(linked.toPath(), cache.toPath())
+        val manager = ThemeManager(workspace)
+        val json = """{"name":"Mint","colors":{"editor.background":"#122733"}}"""
+        assertEquals(1, manager.importTheme(json.byteInputStream(), linked))
+        val archive = zip("Aurora.json" to colorTheme, "Aurora.icons.json" to iconTheme,
+            "art/style.svg" to svg, "art/sky.webp" to "webp fixture")
+        assertEquals(2, manager.importTheme(archive.inputStream(), linked))
+        val reopened = ThemeManager(workspace)
+        assertTrue(reopened.list().map { it.name }.containsAll(listOf("Mint", "Aurora")))
+        assertEquals(listOf("Aurora"), reopened.fileIconNames())
+        reopened.select("Aurora")
+        assertEquals("webp fixture", requireNotNull(reopened.snapshot().visuals).assets.read("art/sky.webp", icon = false).decodeToString())
+        assertTrue(cache.listFiles()!!.isEmpty())
+    }
+
     private fun fixture(test: suspend kotlinx.coroutines.CoroutineScope.(File, File) -> Unit) = runBlocking {
         val root = Files.createTempDirectory("droide-theme-import-test-").toFile().canonicalFile
         try {

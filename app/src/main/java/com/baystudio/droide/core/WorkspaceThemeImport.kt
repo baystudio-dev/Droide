@@ -36,7 +36,8 @@ internal suspend fun importWorkspaceTheme(
 ): Int = withContext(Dispatchers.IO) {
     val job = currentCoroutineContext()
     val checkActive = { job.ensureActive() }
-    val temporary = Files.createTempDirectory(cache.toPath(), "theme-import-").toFile()
+    // Android's cacheDir (/data/user/0/...) links to /data/data/...; theme readers require canonical paths.
+    val temporary = Files.createTempDirectory(cache.canonicalFile.toPath(), "theme-import-").toFile()
     try {
         val payload = File(temporary, "payload").apply { check(mkdir()) }
         val source = input.buffered()
