@@ -143,6 +143,7 @@ internal class ExternalAgentSessionController(
     override fun close() {
         closed = true
         lifecycleId = null
+        titleHost?.setSessionTitleListener(null); titleHost = null
         val ownedRun = runJob
         val ownedStop = stopJob
         val ownedLifecycle = lifecycleJob
@@ -262,6 +263,11 @@ internal class ExternalAgentSessionController(
     private val liveAnswerPreview = StringBuilder()
     private val liveThoughtPreview = StringBuilder()
     private var activeBackend: WorkspaceAgentChatBackend? = null
+    private var titleHost: WorkspaceAgentChatBackend? = null
+    /** Titles as shown per saved conversation, so a window read just before a CLI title cannot revert it. */
+    private val shownTitles = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 32
+    }
     private var steerRequestJob: Job? = null
     private var stopJob: Job? = null
     private val auxiliaryJobs = linkedSetOf<Job>()
@@ -382,8 +388,10 @@ internal class ExternalAgentSessionController(
     operator fun get(agentId: String): ExternalAgentConversationState =
         states[agentId] ?: ExternalAgentConversationState()
 
-    private fun publishWindow(agentId: String, window: PluginHistoryWindow, restored: Boolean) {
+    private fun publishWindow(agentId: String, published: PluginHistoryWindow, restored: Boolean) {
         clearUnverifiedInitialHistory(agentId)
+        val window = shownTitles[published.summary.id]?.takeIf { it != published.summary.title }
+            ?.let { published.copy(summary = published.summary.copy(title = it)) } ?: published
         val current = this[agentId]
         val readOnly = window.readOnlyReason != null
         states[agentId] = current.copy(
@@ -402,6 +410,35 @@ internal class ExternalAgentSessionController(
             liveMedia = emptyList(),
             streamParts = emptyList(),
         )
+    }
+
+    /** CLI titles also arrive between turns, so they are observed on the host rather than per turn. */
+    private fun observeTitles(host: WorkspaceAgentChatBackend) {
+        if (closed || titleHost === host) return
+        titleHost?.setSessionTitleListener(null)
+        titleHost = host
+        host.setSessionTitleListener { agentId, sessionId, title ->
+            if (!closed) scope.launch { applyNativeTitle(agentId, sessionId, title) }
+        }
+    }
+
+    private suspend fun applyNativeTitle(agentId: String, sessionId: String, title: String?) {
+        if (closed) return
+        val before = this[agentId]
+        // A first turn's title can overtake its SessionBound event; the host has one live session per agent.
+        val run = activeRun?.takeIf { it.agentId == agentId }
+        val owned = before.sessionId == sessionId || before.historyWindow?.summary?.nativeSessionId == sessionId ||
+            run != null && (run.sessionId == null || run.sessionId == sessionId)
+        val localId = before.historyId?.takeIf { owned }
+        val shown = try {
+            history?.applyNativeTitle(agentId, sessionId, localId, title)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null } ?: title
+        if (closed || shown == null || localId == null) return
+        shownTitles[localId] = shown
+        val current = this[agentId]
+        val window = current.historyWindow?.takeIf { it.summary.id == localId } ?: return
+        if (window.summary.title != shown) states[agentId] = current.copy(historyWindow = window.copy(summary = window.summary.copy(title = shown)))
     }
 
     /** Called on backend selection; the owned disk read survives removal of the panel. */
@@ -678,6 +715,7 @@ internal class ExternalAgentSessionController(
         )
         activeRun = ExternalAgentActiveRun(runId, agentId, initial.sessionId)
         activeBackend = host
+        observeTitles(host)
         val promptTurn = AcpPromptTurn()
         activePromptTurn = promptTurn
         livePreviewJob?.cancel(); livePreviewJob = null
@@ -894,6 +932,7 @@ internal class ExternalAgentSessionController(
             return
         }
         if (busy || !force && this[spec.id].configuration != null) return
+        observeTitles(host)
         lifecycle(spec) { operationId ->
             discardDeleted(host, spec.id)
             // A synchronous prepare result must not overtake its admitted session updates.

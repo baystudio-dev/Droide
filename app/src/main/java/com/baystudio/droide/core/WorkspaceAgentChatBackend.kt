@@ -30,4 +30,9 @@ interface WorkspaceAgentChatBackend {
         error("This CLI backend cannot detach a deleted conversation")
     }
     suspend fun cancel(agentId: String, expectedSessionId: String? = null)
+    /**
+     * Receives the title a CLI gives its own session, also between turns; a null title was cleared.
+     * Called on a protocol thread. Backends that cannot report titles keep the provisional one.
+     */
+    fun setSessionTitleListener(listener: ((agentId: String, sessionId: String, title: String?) -> Unit)?) = Unit
 }

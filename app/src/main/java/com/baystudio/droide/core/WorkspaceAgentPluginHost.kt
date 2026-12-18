@@ -193,6 +193,11 @@ class WorkspaceAgentPluginHost internal constructor(
     private val sessionLifecycle = Mutex()
     private val workspaceTurns = Mutex()
     @Volatile private var recoveryDocuments: WorkspaceDocumentAuthority? = null
+    @Volatile private var sessionTitleListener: ((agentId: String, sessionId: String, title: String?) -> Unit)? = null
+
+    override fun setSessionTitleListener(listener: ((agentId: String, sessionId: String, title: String?) -> Unit)?) {
+        sessionTitleListener = listener
+    }
 
     internal fun bindRecoveryDocuments(documents: WorkspaceDocumentAuthority) {
         check(recoveryDocuments == null || recoveryDocuments === documents) { "Recovery documents already belong to another editor" }
@@ -819,6 +824,11 @@ class WorkspaceAgentPluginHost internal constructor(
                     }
                 })
                 sessions[agentId] = live
+                live.rpc.installSessionTitleListener(live.sessionId) { title ->
+                    // Called on the reader thread; the listener only schedules its own work.
+                    try { sessionTitleListener?.invoke(agentId, live.sessionId, title) }
+                    catch (_: Exception) { /* A title is optional metadata and never affects the session. */ }
+                }
                 if (syncState.value.executionRoot != live.mapper.remoteRoot) syncPhase(WorkspaceAgentSyncPhase.ISOLATED, live.mapper)
             }
         } catch (failure: Throwable) {
@@ -1364,6 +1374,7 @@ internal class AcpNdjsonConnection(
     @Volatile private var mutationTurnBinding: Any? = null
     private val authorityEpoch = AtomicLong(0)
     @Volatile var updateListener: ((JsonObject) -> Unit)? = null
+    private val titleDelivery = AcpSessionTitleDelivery()
     private val configurationDelivery = AcpStartupConfigurationHandoff(commands,
         getSessionId = { sessionId }, hasReadBinding = { readSessionBinding != null },
         getTransportFailure = { transportFailure })
@@ -1422,6 +1433,7 @@ internal class AcpNdjsonConnection(
                                 val update = params["update"] as? JsonObject
                                 if (update != null && reportedSessionId != null) {
                                     configurationDelivery.observe(reportedSessionId, update)
+                                    titleDelivery.observe(reportedSessionId, update)
                                     if (sessionId != null && reportedSessionId == sessionId) updateListener?.invoke(update)
                                 }
                             }
@@ -1515,6 +1527,10 @@ internal class AcpNdjsonConnection(
                                      onSnapshot: (WorkspaceAgentSessionConfiguration) -> Unit,
                                      onUpdate: (JsonObject) -> Unit) =
         configurationDelivery.installConfigurationListener(expectedSessionId, onSnapshot, onUpdate)
+
+    /** Titles also arrive between turns and during startup; the latest one is replayed on install. */
+    fun installSessionTitleListener(expectedSessionId: String, onTitle: (String?) -> Unit) =
+        titleDelivery.install(expectedSessionId, onTitle)
 
     @Synchronized
     fun bindSession(value: String, approvalOwner: String) {

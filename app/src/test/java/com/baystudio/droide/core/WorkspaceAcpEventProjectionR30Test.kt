@@ -95,6 +95,13 @@ class WorkspaceAcpEventProjectionR30Test {
                 })
             })
         })
+        fun title(value: String?) = emit(buildJsonObject {
+            put("jsonrpc", "2.0"); put("method", "session/update")
+            put("params", buildJsonObject {
+                put("sessionId", "session_one")
+                put("update", buildJsonObject { put("sessionUpdate", "session_info_update"); put("title", value) })
+            })
+        })
         @Synchronized private fun emit(value: JsonObject) {
             val bytes = (value.toString() + "\n").toByteArray()
             check(bytes.size < 1_024)
@@ -185,6 +192,32 @@ class WorkspaceAcpEventProjectionR30Test {
         assertEquals("Before more\n\nAfter!", result.text)
         assertEquals(result.text, answers.joinToString(""))
         assertEquals("Think more\n\nSecond", thoughts.joinToString(""))
+    }
+
+    @Test(timeout = 12_000) fun cliSessionTitlesReachTheHostBetweenAndDuringTurnsWithoutEnteringTheReply() = fixture { host, _, peer ->
+        val titles = Channel<Triple<String, String, String?>>(8)
+        host.setSessionTitleListener { agent, session, title -> check(titles.trySend(Triple(agent, session, title)).isSuccess) }
+        suspend fun nextTitle() = withTimeout(2_000) { titles.receive() }
+        peer.title("Between \n  turns")
+        assertEquals(Triple("opencode", "session_one", "Between turns"), nextTitle())
+        val answers = CopyOnWriteArrayList<String>()
+        val turn = async { host.turn("titled") { if (it is WorkspaceAgentEvent.Text) answers += it.text } }
+        val request = peer.next("session/prompt")
+        peer.title("Fix login redirect")
+        peer.text("Done")
+        peer.finish(request)
+        assertEquals("Done", turn.await().text)
+        assertEquals(listOf("Done"), answers)
+        assertEquals(Triple("opencode", "session_one", "Fix login redirect"), nextTitle())
+        peer.title(null)
+        assertEquals(Triple("opencode", "session_one", null), nextTitle())
+        host.setSessionTitleListener(null)
+        peer.title("Unobserved")
+        val follow = async { host.turn("after") }
+        val second = peer.next("session/prompt")
+        peer.finish(second)
+        follow.await()
+        assertTrue(titles.tryReceive().isFailure)
     }
 
     @Test(timeout = 12_000) fun boundaryStateResetsForEachTurnOnTheSameNativeSession() = fixture { host, processes, peer ->

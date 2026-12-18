@@ -139,6 +139,12 @@ class SqlitePluginConversationHistory(
                 opened.version = 6
                 lifecycleCheckpoint("before-finish-schema-commit")
             }
+            // The CLI's own title is optional metadata. Added in place, without a version bump,
+            // so an older Droide still opens this history after a downgrade and ignores it.
+            val conversationColumns = opened.rawQuery("PRAGMA table_info(conversations)", null).use { cursor ->
+                buildSet { while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name"))) }
+            }
+            if ("native_title" !in conversationColumns) opened.execSQL("ALTER TABLE conversations ADD COLUMN native_title TEXT")
             // The connection can write its database and sidecars, not arbitrary
             // project files. Individual operations retain their broader fence.
             val identity = Files.readAttributes(target.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).fileKey()
@@ -200,7 +206,9 @@ class SqlitePluginConversationHistory(
 
     private fun Cursor.summary(): PluginHistorySummary = PluginHistorySummary(
         id = getString(getColumnIndexOrThrow("id")), agentId = getString(getColumnIndexOrThrow("agent_id")),
-        title = getString(getColumnIndexOrThrow("title")), createdAt = getLong(getColumnIndexOrThrow("created_at")),
+        title = getColumnIndex("native_title").takeIf { it >= 0 && !isNull(it) }?.let(::getString)
+            ?: getString(getColumnIndexOrThrow("title")),
+        createdAt = getLong(getColumnIndexOrThrow("created_at")),
         updatedAt = getLong(getColumnIndexOrThrow("updated_at")),
         nativeSessionId = getColumnIndexOrThrow("native_id").let { if (isNull(it)) null else getString(it) },
         mode = WorkspaceAgentMode.valueOf(getString(getColumnIndexOrThrow("mode"))),
@@ -220,8 +228,9 @@ class SqlitePluginConversationHistory(
         val args = mutableListOf<String>()
         if (agentId != null) { clauses += "agent_id=?"; args += agentId }
         if (query.isNotBlank()) {
-            clauses += "title LIKE ? ESCAPE '\\'"
-            args += "%" + query.take(200).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            val pattern = "%" + query.take(200).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            clauses += "(title LIKE ? ESCAPE '\\' OR native_title LIKE ? ESCAPE '\\')"
+            args += pattern; args += pattern
         }
         if (before != null) {
             validateId(before.id)
@@ -580,6 +589,21 @@ class SqlitePluginConversationHistory(
             db.update("conversations", ContentValues().apply { put("native_id", nativeSessionId); if (modelId != null) put("model_id", modelId) }, "id=?", arrayOf(id))
         }
         Unit
+    }
+
+    override suspend fun applyNativeTitle(agentId: String, nativeSessionId: String, localId: String?, title: String?): String? = access { db ->
+        validateAgent(agentId)
+        localId?.let(::validateId)
+        require(nativeSessionId.isNotBlank() && nativeSessionId.length <= 512) { "Invalid native plugin session ID" }
+        val stored = title?.let(AcpSessionTitle::clean)
+        // Only presentation metadata changes: no timestamp, status, ownership or finish receipt.
+        transaction(db) {
+            val values = ContentValues().apply { if (stored == null) putNull("native_title") else put("native_title", stored) }
+            db.update("conversations", values, "agent_id=? AND native_id=?", arrayOf(agentId, nativeSessionId))
+            if (localId != null) db.update("conversations", values, "id=? AND agent_id=? AND (native_id IS NULL OR native_id=?)",
+                arrayOf(localId, agentId, nativeSessionId))
+            localId?.let { summary(db, it)?.title }
+        }
     }
 
     override suspend fun appendPartial(id: String, fragments: List<String>): Unit = appendPartialInternal(id, fragments, null)

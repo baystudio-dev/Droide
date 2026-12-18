@@ -61,6 +61,12 @@ interface PluginConversationHistory {
         return beginTurn(id, agentId, prompt, mode, nativeSessionId)
     }
     suspend fun bind(id: String, nativeSessionId: String, modelId: String? = null)
+    /**
+     * Shows the CLI's own [title] for its session (null restores the provisional first line) on every
+     * conversation bound to [nativeSessionId], and on [localId] while that one is still unbound.
+     * Returns [localId]'s title as shown, or null when this store keeps no titles.
+     */
+    suspend fun applyNativeTitle(agentId: String, nativeSessionId: String, localId: String?, title: String?): String? = null
     suspend fun appendPartial(id: String, fragments: List<String>)
     suspend fun appendTranscript(id: String, updates: List<ExternalTranscriptUpdate>) {
         require(updates.all { it.textDelta != null }) { "This plugin history cannot persist tool activity" }
