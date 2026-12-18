@@ -1,5 +1,6 @@
 package com.baystudio.droide.ui
 
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +16,9 @@ import com.baystudio.droide.core.LspCMakeCompletionContext
 import com.baystudio.droide.core.LspPowerShellCompletionContext
 import com.baystudio.droide.core.LspProjectAnalysisNotReadyException
 import com.baystudio.droide.core.LspPrismaCompletionContext
+import com.baystudio.droide.core.PathCompletion
+import com.baystudio.droide.core.PathEntry
+import com.baystudio.droide.core.PathSuggestion
 import com.baystudio.droide.core.LspDocumentSupportPhase
 import com.baystudio.droide.core.LspDocumentSupportUnavailableException
 import com.baystudio.droide.core.ProfessionalCompletion
@@ -38,6 +42,7 @@ import io.github.rosemoe.sora.text.ContentReference
 import io.github.rosemoe.sora.lang.smartEnter.NewlineHandler
 import io.github.rosemoe.sora.widget.SymbolPairMatch
 import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
@@ -103,7 +108,14 @@ internal class DroideCompletionLanguage(
     private val codeStyle: CodeStyleProfile,
     private val onCompletionRejected: (String) -> Unit = {},
     private val captureNativeCompletionEditor: (() -> NativeCompletionEditorCapture?)? = null,
+    /** Lists a workspace-relative folder for path suggestions; null when it cannot be read. */
+    private val pathEntries: ((String) -> List<PathEntry>?)? = null,
+    private val pathIcon: ((name: String, isDirectory: Boolean) -> Drawable?)? = null,
 ) : EmptyLanguage() {
+
+    private class PathListing(val directory: String, val readAtNanos: Long, val entries: List<PathEntry>)
+
+    @Volatile private var lastPathListing: PathListing? = null
 
     private val symbolPairs: SymbolPairMatch = droideSymbolPairs(languageId)
     private val newlineHandlers: Array<NewlineHandler> = arrayOf(DroideSmartNewlineHandler(languageId, codeStyle))
@@ -129,6 +141,7 @@ internal class DroideCompletionLanguage(
         extraArguments: Bundle,
     ) {
         publisher.checkCancelled()
+        if (publishPathCompletions(content, position, publisher)) return
         val lineText = content.getLine(position.line)
         val prefix = ProfessionalCompletion.prefixFromLine(languageId, lineText, position.column)
         val triggerCharacter = ProfessionalCompletion.triggerCharacter(languageId, lineText, position.column)
@@ -304,6 +317,83 @@ internal class DroideCompletionLanguage(
         publisher.updateList(true)
     }
 
+    /**
+     * Inside a path value (HTML `src`/`href`, CSS `url()`/`@import`, a relative module specifier or a
+     * Markdown link) the folder's entries are the only useful suggestions, as in VS Code. Returns
+     * false to fall back to the ordinary providers when the value is not a path or nothing matches.
+     */
+    private fun publishPathCompletions(
+        content: ContentReference,
+        position: CharPosition,
+        publisher: CompletionPublisher,
+    ): Boolean {
+        val listDirectory = pathEntries ?: return false
+        val lineText = content.getLine(position.line)
+        val column = position.column.coerceIn(0, lineText.length)
+        val before = StringBuilder()
+        for (line in (position.line - PATH_CONTEXT_LINES_BEFORE).coerceAtLeast(0) until position.line) {
+            before.append(content.getLine(line)).append('\n')
+        }
+        before.append(lineText, 0, column)
+        val after = StringBuilder(lineText.substring(column))
+        for (line in position.line + 1..minOf(position.line + PATH_CONTEXT_LINES_AFTER, content.lineCount - 1)) {
+            after.append('\n').append(content.getLine(line))
+        }
+        // Path suggestions are an addition: a parsing surprise must not take ordinary completion away.
+        val context = runCatching {
+            PathCompletion.detect(
+                languageId = languageId,
+                documentPath = path,
+                before = before.takeLast(PATH_CONTEXT_CHARS).toString(),
+                after = after.take(PATH_CONTEXT_CHARS).toString(),
+                documentSample = { moduleStyleSample(content, position.line) },
+            )
+        }.getOrNull() ?: return false
+        val directory = PathCompletion.resolveDirectory(path, context) ?: return false
+        publisher.checkCancelled()
+        val entries = pathListing(directory, listDirectory) ?: return false
+        publisher.checkCancelled()
+        val suggestions = runCatching { PathCompletion.suggestions(context, path, directory, entries) }.getOrNull()
+        if (suggestions.isNullOrEmpty()) return false
+        publisher.setUpdateThreshold(Int.MAX_VALUE)
+        publisher.setComparator(Comparator { left, right ->
+            (left.sortText ?: "9-${left.label}").compareTo(right.sortText ?: "9-${right.label}", ignoreCase = true)
+        })
+        suggestions.forEachIndexed { index, suggestion ->
+            publisher.addItem(DroidePathCompletionItem(
+                suggestion = suggestion,
+                icon = runCatching { pathIcon?.invoke(suggestion.label.removeSuffix("/"), suggestion.isDirectory) }.getOrNull(),
+                replacedBefore = context.fragment,
+                replacedAfter = context.valueAfterCursor,
+                sortKey = "0-${index.toString().padStart(3, '0')}-${suggestion.label}",
+            ))
+        }
+        publisher.checkCancelled()
+        publisher.updateList(true)
+        return true
+    }
+
+    /** One folder read serves the keystrokes that follow; a short lifetime keeps new files visible. */
+    private fun pathListing(directory: String, listDirectory: (String) -> List<PathEntry>?): List<PathEntry>? {
+        val now = System.nanoTime()
+        lastPathListing?.takeIf { it.directory == directory && now - it.readAtNanos < PATH_LISTING_REUSE_NS }
+            ?.let { return it.entries }
+        val entries = runCatching { listDirectory(directory) }.getOrNull() ?: return null
+        lastPathListing = PathListing(directory, now, entries)
+        return entries
+    }
+
+    /** Specifiers already written show the module style; the caret line is still being typed. */
+    private fun moduleStyleSample(content: ContentReference, caretLine: Int): String {
+        val out = StringBuilder()
+        for (line in 0 until minOf(content.lineCount, PATH_STYLE_SCAN_LINES)) {
+            if (line == caretLine) continue
+            if (out.length >= ProfessionalCompletion.DOCUMENT_SCAN_CHARS) break
+            out.append(content.getLine(line).take(ProfessionalCompletion.DOCUMENT_SCAN_CHARS - out.length)).append('\n')
+        }
+        return out.toString()
+    }
+
     private fun nearbyText(content: ContentReference, cursorLine: Int): String {
         val out = StringBuilder()
         val first = (cursorLine - 100).coerceAtLeast(0)
@@ -315,6 +405,14 @@ internal class DroideCompletionLanguage(
             out.append('\n')
         }
         return out.toString()
+    }
+
+    private companion object {
+        const val PATH_CONTEXT_LINES_BEFORE = 40
+        const val PATH_CONTEXT_LINES_AFTER = 8
+        const val PATH_CONTEXT_CHARS = 8_000
+        const val PATH_STYLE_SCAN_LINES = 400
+        const val PATH_LISTING_REUSE_NS = 1_500_000_000L
     }
 
     private fun CompletionCandidate.toSora(prefixLength: Int, key: String): CompletionItem {
@@ -357,6 +455,42 @@ internal class DroideGuardedCompletionItem(private val delegate: CompletionItem)
     override fun performCompletion(editor: CodeEditor, text: Content, line: Int, column: Int) {
         if (!editor.isEditable) return
         delegate.performCompletion(editor, text, line, column)
+    }
+}
+
+/**
+ * A folder entry for a path value. It replaces the typed fragment and the rest of the value, as
+ * VS Code does, and reopens suggestions after a folder so the next level can be picked.
+ */
+private class DroidePathCompletionItem(
+    suggestion: PathSuggestion,
+    icon: Drawable?,
+    private val replacedBefore: String,
+    private val replacedAfter: String,
+    sortKey: String,
+) : CompletionItem(suggestion.label, if (suggestion.isDirectory) "folder" else "file", icon) {
+    private val insertText = suggestion.insertText
+    private val reopen = suggestion.isDirectory
+
+    init {
+        sortText = sortKey
+        prefixLength = replacedBefore.length
+        kind(if (suggestion.isDirectory) CompletionItemKind.Folder else CompletionItemKind.File)
+    }
+
+    override fun performCompletion(editor: CodeEditor, text: Content, line: Int, column: Int) {
+        if (!editor.isEditable || line !in 0 until text.lineCount) return
+        val lineText = text.getLineString(line)
+        val start = column - replacedBefore.length
+        // The value changed since the request: leave it alone rather than replace the wrong text.
+        if (start < 0 || column > lineText.length || !lineText.regionMatches(start, replacedBefore, 0, replacedBefore.length)) return
+        val end = if (lineText.regionMatches(column, replacedAfter, 0, replacedAfter.length)) column + replacedAfter.length else column
+        text.replace(line, start, line, end, insertText)
+        if (reopen) editor.post {
+            if ((editor as? DroideCodeEditor)?.acceptsFeatureUpdates != false) {
+                editor.getComponent(EditorAutoCompletion::class.java).requireCompletion()
+            }
+        }
     }
 }
 

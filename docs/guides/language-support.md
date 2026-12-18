@@ -13,6 +13,26 @@ Language registration, file artwork, syntax highlighting and local completion ar
 
 Local document analysis uses the current unsaved editor buffer. It is read-only, bounded to 256 Ki characters and 2,000 symbols/diagnostics, and never scans the project. Held navigation results are invalidated when their document changes or closes. Local INI/Properties checks cover the rules listed above; a clean result does not certify application configuration. Batch local support does not claim syntax validation. Explicit custom server declarations take precedence.
 
+## Path suggestions
+
+Typing a path in one of these places lists the files and folders of the project with their file icons. No language server is needed.
+
+| Where | Example |
+| --- | --- |
+| HTML, Vue, Svelte, PHP and Markdown attributes that hold a URL (`src`, `href`, `poster`, `action` and similar) | `<link rel="stylesheet" href="src/` |
+| CSS, SCSS and Less `url()` and `@import`, `@use`, `@forward`, including `<style>` blocks and `style` attributes | `background: url(img/` |
+| Relative module specifiers in `import`, `export … from`, `import()` and `require()` | `import { snake } from './` |
+| Markdown links, images and link references | `![logo](assets/` |
+
+- **Resolving paths.** A path resolves against the folder of the open file. A path that starts with `/` resolves against the project root. Paths outside the project, URLs, anchors and template expressions get no suggestions.
+- **Picking an entry.** Picking a folder adds `/` and shows its contents. Picking an entry replaces the rest of the value after the caret, as in VS Code.
+- **What is listed.** The folder list leaves out hidden entries and the open file. Files that fit the element come first. For example, `<link rel="stylesheet">` lists style sheets first, `<script src>` lists scripts first, and `<img src>` lists images first.
+- **SCSS partials.** `@use` and `@import` in SCSS insert a partial such as `_vars.scss` as `vars`.
+- **Module file extensions.** Module specifiers follow the style the file already uses. When the file has no relative imports yet:
+  - JavaScript files and inline scripts keep the full file name, as browsers and Node.js require.
+  - TypeScript, JSX, TSX, Vue and Svelte files leave out `.js`, `.jsx`, `.ts` and `.tsx`.
+- **Package names.** A bare package name such as `react` or an alias such as `@/components` stays with the language server.
+
 ## MDX
 
 Use the existing Install/Update actions in Extensions. The reviewed server is `@mdx-js/language-server` 0.6.4; publisher updates remain available. Installation resolves a compatible TypeScript SDK, locks package integrity and performs an initialize/shutdown check before activation. A failed installation does not replace a working installation.

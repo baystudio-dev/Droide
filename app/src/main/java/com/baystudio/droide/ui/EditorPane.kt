@@ -50,6 +50,9 @@ import io.github.rosemoe.sora.lang.completion.snippet.parser.CodeSnippetParser
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
 import kotlinx.coroutines.*
+import androidx.compose.ui.platform.LocalContext
+import com.baystudio.droide.core.DirectoryListingOptions
+import com.baystudio.droide.core.PathEntry
 
 
 @Composable
@@ -171,6 +174,9 @@ internal fun EditorPane(
         highlightControllerRef[0] = null
         cleanup { highlighting?.release() }
     }
+    val androidContext = LocalContext.current
+    val currentWorkbenchArt = rememberUpdatedState(LocalWorkbenchArt.current)
+    val completionIcons = remember(androidContext) { DroideCompletionIcons(androidContext) { currentWorkbenchArt.value } }
     val completionLanguage = remember(workspaceKey, path, lsp, languageId, document.largeFileOptimized, codeStyle) {
         if (document.largeFileOptimized) EmptyLanguage()
         else DroideCompletionLanguage(
@@ -179,6 +185,16 @@ internal fun EditorPane(
             lsp = lsp,
             codeStyle = codeStyle,
             onCompletionRejected = { document.status = it },
+            pathEntries = { directory ->
+                // Completion runs on Sora's worker thread; a slow folder simply yields no path suggestions.
+                runBlocking {
+                    withTimeoutOrNull(PATH_COMPLETION_LIST_TIMEOUT_MS) {
+                        files.listFilesPage(directory, pageSize = PATH_COMPLETION_MAX_ENTRIES, options = DirectoryListingOptions.EXPLORER)
+                            .entries.map { PathEntry(it.path.substringAfterLast('/'), it.isDir) }
+                    }
+                }
+            },
+            pathIcon = completionIcons::icon,
             captureNativeCompletionEditor = {
                 val capturedEditor = editorRef
                 val capturedBinding = document.nativeMutationBinding
@@ -1308,3 +1324,6 @@ private fun EditorAnalysisMessage(document: EditorDocument, kind: String, messag
         EditorTransientStatus(message) { document.dismissedAnalysisMessages[kind] = message }
     }
 }
+
+private const val PATH_COMPLETION_LIST_TIMEOUT_MS = 800L
+private const val PATH_COMPLETION_MAX_ENTRIES = 2_000
