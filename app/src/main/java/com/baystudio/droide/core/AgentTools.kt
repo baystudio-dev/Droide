@@ -863,6 +863,13 @@ object AgentTools {
             "skill" -> SkillToolOperations.execute(args,
                 SkillManagement(c.files, c.pluginSource, SkillManagement.personalRoot(c.appContext)), c.mode,
             ) { action, resource -> gate(action, resource, c) }
+            ThemeToolOperations.NAME -> ThemeToolOperations.execute(args,
+                WorkspaceThemeAuthoring(ThemeManager(c.files.root)) { c.appContext?.cacheDir ?: java.io.File(System.getProperty("java.io.tmpdir")) },
+                c.files, c.mode,
+            ) { action, resource, summary ->
+                if (action == "read") gate(action, resource, c)
+                else gateWithPreview(action, resource, "theme", summary, "$summary\n$resource", c)
+            }
             "rule" -> {
                 val n = req(args, "name")
                 gate("skill", "rule:$n", c)?.let { return it }

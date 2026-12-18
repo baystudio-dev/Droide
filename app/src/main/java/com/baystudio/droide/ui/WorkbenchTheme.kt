@@ -95,10 +95,12 @@ private fun rememberThemeMotion(art: WorkbenchArt?): Boolean {
 @Composable
 internal fun rememberWorkbenchTheme(themes: ThemeManager, change: Int): DroideThemeSnapshot {
     val revision by DeclarativeThemeRegistry.changes.collectAsState()
-    val initial = remember(themes) { change to revision }
+    // Agents and imports change themes outside Settings; they share this workspace revision.
+    val workspaceRevision by themes.importsChanged.collectAsState()
+    val initial = remember(themes) { Triple(change, revision, workspaceRevision) }
     var state by remember(themes) { mutableStateOf(themes.initialSnapshot()) }
-    LaunchedEffect(themes, change, revision) {
-        if (state.second || change != initial.first || revision != initial.second) {
+    LaunchedEffect(themes, change, revision, workspaceRevision) {
+        if (state.second || change != initial.first || revision != initial.second || workspaceRevision != initial.third) {
             state = withContext(Dispatchers.IO) { themes.snapshot() to false }
         }
     }

@@ -76,7 +76,8 @@ class ThemeManager(workDir: File) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<File, ThemeAssetSource>?) =
             size > MAX_LOCAL_COLORS + MAX_LOCAL_ICONS
     }
-    private val importRevision = MutableStateFlow(0)
+    // Shared by every manager of this workspace, so an agent's change reaches the open workbench.
+    private val importRevision = WorkspaceThemeRevisions.of(workspace)
     internal val importsChanged = importRevision.asStateFlow()
     private val builtins = listOf(
         DroideTheme(
@@ -123,6 +124,18 @@ class ThemeManager(workDir: File) {
     @Volatile private var current = builtins.first()
 
     fun list(): List<DroideTheme> = (builtins + DeclarativeThemeRegistry.list() + loadCustom()).distinctBy { it.name }
+
+    /** The same order and shadowing as [list], with where each theme comes from. */
+    internal fun entries(): List<ThemeEntry> = (builtins.map { ThemeEntry(it, ThemeOrigin.BUILTIN, null) } +
+        DeclarativeThemeRegistry.list().map { ThemeEntry(it, ThemeOrigin.EXTENSION, null) } +
+        loadCustomEntries().map { (file, theme) ->
+            ThemeEntry(theme, if (file.parentFile == customDir) ThemeOrigin.WORKSPACE else ThemeOrigin.IMPORTED, file)
+        }).distinctBy { it.theme.name }
+
+    internal val root: File get() = workspace
+    internal val defaultThemeName: String get() = builtins.first().name
+    internal fun selectedIconTheme(): String? = runCatching { selectionPersistence.choice()?.icons }.getOrNull()
+    internal fun publishChange() = importRevision.update { it + 1 }
 
     private fun findTheme(name: String, includeLocal: Boolean): DroideTheme? =
         builtins.firstOrNull { it.name == name }
@@ -298,6 +311,8 @@ class ThemeManager(workDir: File) {
     internal suspend fun importTheme(input: InputStream, cache: File): Int =
         importWorkspaceTheme(input, cache, workspace, ::checkImport).also { importRevision.update { it + 1 } }
 
+    internal fun checkNewThemes(colorNames: List<String>) = checkImport(colorNames, emptyList())
+
     private fun checkImport(colorNames: List<String>, iconNames: List<String>) {
         val colors = list()
         val icons = fileIconNames()
@@ -344,9 +359,11 @@ class ThemeManager(workDir: File) {
             .firstNotNullOfOrNull { readWorkspaceIconPack(it, assetsFor(it)) }
     }
 
-    private fun loadCustom(): Sequence<DroideTheme> =
+    private fun loadCustom(): Sequence<DroideTheme> = loadCustomEntries().map { it.second }
+
+    private fun loadCustomEntries(): Sequence<Pair<File, DroideTheme>> =
         themeFiles().filter { it.length() in 1..MAX_WORKSPACE_THEME_JSON.toLong() }.take(MAX_LOCAL_COLORS + MAX_LOCAL_ICONS)
-            .mapNotNull { readWorkspaceColorTheme(it, assetsFor(it)) }
+            .mapNotNull { file -> readWorkspaceColorTheme(file, assetsFor(file))?.let { file to it } }
             .take(MAX_LOCAL_COLORS)
 
     private fun DroideTheme.color(key: String): String? = colors[key]?.takeIf(::validColor)
@@ -369,6 +386,17 @@ class ThemeManager(workDir: File) {
             0xFF0550AE.toInt(), 0xFF6639BA.toInt(), 0xFF0A737D.toInt(), 0xFF24292F.toInt(),
         )
     }
+}
+
+internal enum class ThemeOrigin { BUILTIN, EXTENSION, WORKSPACE, IMPORTED }
+
+/** [file] is set only for themes stored in this workspace. */
+internal class ThemeEntry(val theme: DroideTheme, val origin: ThemeOrigin, val file: File?)
+
+internal object WorkspaceThemeRevisions {
+    private val revisions = HashMap<String, MutableStateFlow<Int>>()
+    fun of(workspace: File): MutableStateFlow<Int> =
+        synchronized(revisions) { revisions.getOrPut(workspace.canonicalPath) { MutableStateFlow(0) } }
 }
 
 internal const val WORKSPACE_THEMES = ".droide/themes"
@@ -397,12 +425,18 @@ internal fun readWorkspaceColorTheme(file: File, assets: ThemeAssetSource): Droi
     if ("name" !in document || ("iconDefinitions" in document && file.name.endsWith(ICON_SUFFIX, true))) {
         return@runCatching null
     }
+    decodeWorkspaceColorTheme(document).copy(visuals = ThemeVisualParser.parse(assets, file.name, document))
+}.getOrNull()
+
+internal fun decodeWorkspaceColorTheme(document: kotlinx.serialization.json.JsonObject): DroideTheme {
     val theme = workspaceThemeJson.decodeFromJsonElement<DroideTheme>(document)
     require(theme.name.isNotBlank() && theme.name.length <= 80 &&
         validColor(theme.background) && validColor(theme.foreground) &&
         theme.colors.size <= 96 && theme.colors.all { (key, value) -> key.length <= 96 && validColor(value) })
-    theme.copy(visuals = ThemeVisualParser.parse(assets, file.name, document))
-}.getOrNull()
+    return theme
+}
+
+internal fun isWorkspaceThemeColor(value: String) = validColor(value)
 
 internal fun readWorkspaceIconPack(file: File, assets: ThemeAssetSource): ThemeFileIcons? = runCatching {
     val document = assets.document(file.name, MAX_WORKSPACE_ICON_JSON)

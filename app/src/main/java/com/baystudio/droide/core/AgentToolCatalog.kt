@@ -6,6 +6,7 @@ import kotlinx.serialization.json.*
 internal object AgentToolCatalog {
     val definitions: JsonArray = buildJsonArray {
         add(com.baystudio.droide.core.storage.StorageToolAccess.definition)
+        add(ThemeToolOperations.definition())
         add(tool("list_files", "List immediate children of a workspace-relative path. For Android shared files use the storage tool. Default discovery skips child node_modules directories; an explicitly requested directory remains accessible.",
             buildJsonObject {
                 put("path", buildJsonObject { put("type", "string") })

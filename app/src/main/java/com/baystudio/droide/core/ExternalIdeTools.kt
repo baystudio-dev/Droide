@@ -19,6 +19,7 @@ internal class ExternalIdeTools(
     private val media: MediaAuthoringTools? = null,
     private val storage: com.baystudio.droide.core.storage.StorageOperationService? = null,
     override val acpBrowser: AcpBrowserTool? = null,
+    private val themes: WorkspaceThemeAuthoring? = null,
 ) : ExternalIdeToolRegistry.Provider {
     private val reads = AgentReadContext(files, documents, lsp, UUID.randomUUID().toString(), "external-cli-ide")
     private val reader = AgentWorkspaceReader(files, documents)
@@ -35,6 +36,7 @@ internal class ExternalIdeTools(
         if (status != null) put("droide_ide_status", "ide_status")
         if (toolchain != null) put("droide_toolchain", "toolchain")
         if (skills != null) put("droide_skill", "skill")
+        if (themes != null) put("droide_theme", ThemeToolOperations.NAME)
         if (storage != null) put("droide_storage", "storage")
         if (media != null) { put("droide_document", "document"); put("droide_audio", "audio") }
     }
@@ -63,6 +65,7 @@ internal class ExternalIdeTools(
                         native == "storage" && key == "content" -> 1500
                         native == "storage" && key in setOf("path", "destination") -> 1000
                         native == "skill" && key == "content" -> 2000
+                        native == ThemeToolOperations.NAME && key == "content" -> 3500
                         native == "skill" || key in setOf("path", "destination") -> 500
                         else -> 256
                     }
@@ -73,7 +76,7 @@ internal class ExternalIdeTools(
                 put("name", name)
                 put("description", description(native, original?.get("description")?.jsonPrimitive?.content.orEmpty()))
                 put("inputSchema", JsonObject(parameters + mapOf("properties" to JsonObject(properties), "additionalProperties" to JsonPrimitive(false))))
-                put("annotations", buildJsonObject { put("readOnlyHint", native !in setOf("toolchain", "skill", "document", "audio", "storage")); put("destructiveHint", native in setOf("toolchain", "skill", "storage")) })
+                put("annotations", buildJsonObject { put("readOnlyHint", native !in setOf("toolchain", "skill", "document", "audio", "storage", ThemeToolOperations.NAME)); put("destructiveHint", native in setOf("toolchain", "skill", "storage", ThemeToolOperations.NAME)) })
             })
         }
     }
@@ -144,6 +147,13 @@ internal class ExternalIdeTools(
                     null
                 }
                 "toolchain" -> requireNotNull(toolchain).invoke(arguments, AgentRequestProvenance.primary(approvalId), ::checkCurrent)
+                ThemeToolOperations.NAME -> ThemeToolOperations.execute(arguments, requireNotNull(themes), files, AgentMode.BUILD) { action, resource, summary ->
+                    checkCurrent()
+                    val approved = PermissionApprovalGate.approved(permissions, approvals, action, resource, reads.permissionScope,
+                        "external_ide_read", "External CLI · $summary", resource, AgentRequestProvenance.primary(approvalId))
+                    checkCurrent()
+                    if (approved) null else "DENIED: $action $resource"
+                }
                 "read_file" -> {
                     val path = path(arguments)
                     allow("read", path)
@@ -244,6 +254,11 @@ internal class ExternalIdeTools(
             "toolchain" -> "Inspect and manage Droide Ubuntu toolchains. Keep install running during SDK approval and preserve required SDK versions. Reconnect the CLI or open a new Droide terminal after setup to get updated mounts."
             "skill" -> "Find and load SKILL.md from the project or user library. Load explicitly selected skills. For paging and updates, reuse expected_sha256 from load. " +
                 "Save complete instructions, import a synchronized project folder with resources, or use copy_resource for a new project file. Requests allow 4096 UTF-8 bytes."
+            ThemeToolOperations.NAME -> "Check, apply, create, edit, delete or install Droide color themes on the user's request. status lists themes and the active color/icon theme; read returns a theme's JSON and sha256. " +
+                "create copies base (any theme) or uses background+foreground, plus colors. update patches a workspace/imported theme: colors sets keys (empty string removes), new_name renames. " +
+                "apply/apply_icons select themes; delete removes a workspace/imported theme; import installs a .json/.zip from a visible Droide editor project path (CLI working copy may differ: synchronize first). " +
+                "Built-in Droide themes (droide-dark, droide-light, matrix, tokyonight) are read-only and never changed or deleted: create a copy with a new name and edit it. " +
+                "Colors are #RRGGBB or #RRGGBBAA. apply=true selects the result. Requests allow 4096 UTF-8 bytes: send a few colors per update. Load skill droide-theme-creator for artwork themes."
             "storage" -> "Access Android shared files including /sdcard/Download. status/locations checks the current grant and volume paths on each call. Use absolute device paths and project-relative import destinations/export sources. " +
                 "Page with next_cursor or the read offset. Writes and copies need new files. For move/delete supply the version from stat. Move within one volume. Delete retains a recovery copy. Android and agent permissions apply outside project Undo."
             "document" -> "Inspect, read or edit PDF/DOCX files in the Droide project. Load the documents skill first. Status checks dependencies. Scans need OCR or visual inspection. " +

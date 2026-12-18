@@ -116,9 +116,9 @@ internal object ThemeVisualParser {
     private val themeJson = Json { allowTrailingComma = true }
     fun document(text: String) = themeJson.parseToJsonElement(BoundedJsonc.stripComments(text)).jsonObject
 
-    private val panels = setOf("editor", "explorer", "chat", "header", "terminalTabs")
-    private val raster = setOf("jpg", "jpeg", "png", "webp", "gif")
-    private val actionSlots = setOf("menu", "settings", "more", "run", "save", "device", "agent", "build",
+    internal val panels = setOf("editor", "explorer", "chat", "header", "terminalTabs")
+    internal val raster = setOf("jpg", "jpeg", "png", "webp", "gif")
+    internal val actionSlots = setOf("menu", "settings", "more", "run", "save", "device", "agent", "build",
         "debug", "tools", "search", "files", "editor", "terminal", "git", "web", "extensions")
     private val associationKeys = listOf("fileNames", "fileExtensions", "languageIds", "folderNames", "folderNamesExpanded")
 

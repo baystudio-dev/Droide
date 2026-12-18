@@ -18,6 +18,7 @@ object AgentToolPermissionPolicy {
         tool == "background_job" -> "read"
         tool == "environment_probe" -> "read"
         tool == "storage" -> "read"
+        tool == ThemeToolOperations.NAME -> "read" // Each change asks for edit permission on the theme file it writes.
         tool == "ide" -> "ide_execute"
         tool == "undo_agent_edit" -> "edit"
         tool == "question" -> "question"

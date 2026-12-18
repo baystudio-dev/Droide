@@ -82,6 +82,7 @@ class AgentService(
             .bufferedReader(Charsets.UTF_8).use { it.readText() } } },
         status = ideActions?.let { actions -> { actions.execute("status") } },
         skills = skillManagement,
+        themes = WorkspaceThemeAuthoring(ThemeManager(files.root)) { appContext?.cacheDir ?: java.io.File(System.getProperty("java.io.tmpdir")) },
         storage = appContext?.let { context -> com.baystudio.droide.core.storage.StorageOperationService(
             com.baystudio.droide.core.storage.StorageAccessController.get(context), files) },
         media = appContext?.let { context -> MediaAuthoringTools(files, terminal,

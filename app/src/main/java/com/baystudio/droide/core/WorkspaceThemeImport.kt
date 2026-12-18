@@ -24,7 +24,8 @@ import kotlinx.coroutines.withContext
 internal const val WORKSPACE_THEME_IMPORTS = "$WORKSPACE_THEMES/imported"
 private const val MAX_THEME_BUNDLE_BYTES = 8L * 1024 * 1024
 private const val MAX_THEME_ARCHIVE_BYTES = MAX_THEME_BUNDLE_BYTES + 1024 * 1024
-private val themePublication = Mutex()
+// One writer for imports and agent theme edits in every workspace.
+internal val workspaceThemePublication = Mutex()
 private val imageExtensions = setOf("png", "jpeg", "jpg", "webp", "gif", "svg")
 
 /** Inspect in app cache first. The workspace catalog only sees complete published packs. */
@@ -54,7 +55,7 @@ internal suspend fun importWorkspaceTheme(
             }
         }
         val (colors, icons) = inspectThemePack(payload, checkActive)
-        themePublication.withLock {
+        workspaceThemePublication.withLock {
             checkActive()
             checkNames(colors, icons)
             ExportWriterAdmission.withWriter(workspace, "Theme import") {

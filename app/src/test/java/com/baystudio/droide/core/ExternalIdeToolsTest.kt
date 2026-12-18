@@ -13,7 +13,7 @@ internal fun unusedIdePackages(): UnifiedPackageAuthority = Proxy.newProxyInstan
     UnifiedPackageAuthority::class.java.classLoader, arrayOf(UnifiedPackageAuthority::class.java)
 ) { _, method, _ -> error("Unexpected package operation: ${method.name}") } as UnifiedPackageAuthority
 
-internal class ExternalIdeFixture(val permissions: PermissionEngine = PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW))), includeSkills: Boolean = false, includeMedia: Boolean = false) : AutoCloseable {
+internal class ExternalIdeFixture(val permissions: PermissionEngine = PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW))), includeSkills: Boolean = false, includeMedia: Boolean = false, includeThemes: Boolean = false) : AutoCloseable {
     val root = Files.createTempDirectory("external-ide-").toFile()
     val documents = AgentWorkflowDocuments(agentWorkflowSnapshot("sample.kt", "unsaved needle\n"))
     val approvals = ApprovalManager()
@@ -29,7 +29,8 @@ internal class ExternalIdeFixture(val permissions: PermissionEngine = Permission
         requireOwner = { check(ownerOpen) { "Owner retired" } },
         handbook = { "## 0. Index\nfixture help\n\n## 1. Identity\nfixture identity\n" }, status = { "IDLE" },
         skills = if (includeSkills) SkillManagement(FileRepository(root), personalRoot = root.resolve("personal")) else null,
-        media = if (includeMedia) MediaAuthoringTools(FileRepository(root), MediaTestTerminal(), ::mediaWorker, requireCurrent = { check(ownerOpen) }) else null)
+        media = if (includeMedia) MediaAuthoringTools(FileRepository(root), MediaTestTerminal(), ::mediaWorker, requireCurrent = { check(ownerOpen) }) else null,
+        themes = if (includeThemes) WorkspaceThemeAuthoring(ThemeManager(root)) { root.resolve("theme-cache").apply { mkdirs() } } else null)
     val binding: ExternalIdeToolRegistry.Binding
     init {
         root.resolve("sample.kt").writeText("old disk text\n")

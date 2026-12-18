@@ -675,6 +675,8 @@ The attachment + stays fixed beside scrolling model/reasoning/mode controls. `/m
 
 All nine external agents support publisher updates through Extensions. Each install records exact versions/checksums; failed updates retain the prior package. Muse uses a community ACP adapter, official Meta SDK and owned native executable; keep SDK mode and dependent runtimes. Kimi uses `@moonshot-ai/kimi-code`. DeepSeek Harness is public preview: `dsh --profile acp`, Node.js 24.9+, native resume but no Plan mode. Configure providers in `dsh web --no-open`. Report native sandbox failures; never silently disable it.
 
+**Themes by request:** `theme` (built-in) and `droide_theme` (external) check the active color/file-icon theme, apply themes, create, edit or delete project themes and install a `.json`/`.zip` from a visible project path, with edit permission. Built-in Droide themes are read-only and never deleted; customize a copy under a new name. Extension themes stay in Extensions. Skill `droide-theme-creator` covers colors and artwork.
+
 ## 25. Workspace ownership and execution
 
 **One task can cross several distinct stores**

@@ -104,6 +104,82 @@ internal object BundledAgentSkills {
             available image-editing MCP service for that workflow. Do not pretend a local pixel operation or
             text file is generated imagery. Follow the actual tool's input contract and report unsupported work.
         """),
+        Entry("droide-theme-creator", "Design, build, install and apply Droide color themes, wallpaper artwork, button icons and file icons.", """
+            Use the theme tool (external CLI: droide_theme) for every theme change; in native chat load it
+            with tool_search query theme when it is not callable yet. Never write into .droide with file or
+            shell tools: Droide validates themes and refreshes the open workbench only through the tool.
+            Start with operation=status: it shows the active color theme, file icons and sources.
+            Confirm concept, palette (dark or light) and artwork style with the user when they are not given.
+
+            Built-in Droide themes (droide-dark, droide-light, matrix, tokyonight) belong to the app. Never
+            change or delete them; the tool refuses. To customize one, copy it under a new name:
+            operation=create, base=tokyonight, name="Tokyo Night Pink", colors={...}, apply=true, then edit
+            the copy with update. Only workspace and imported themes can be updated or deleted. Theme names
+            are unique (case-insensitive), 1-80 characters. Use read for the JSON and sha256 before editing,
+            and pass expected_sha256 to update/delete so a newer version is not overwritten.
+
+            Route A, colors only: create from base, or from background+foreground, then update with colors.
+            External CLIs send at most 4096 bytes per request, so patch about 20-30 colors per update.
+            Route B, artwork (wallpaper, button icons, file icons): build a ZIP in a visible project folder
+            such as theme-build/, then operation=import path=theme-build/Ocean.zip apply=true. Import
+            validates everything and installs the pack into its own folder, so names never collide.
+            External CLIs: the ZIP must be in the project Droide's editor sees; synchronize first if asked.
+
+            Theme JSON: {"name":"Ocean Night","dark":"#0B1220","light":"#D8E1EE","colors":{...},"droide":{...}}
+            "dark" is the background and "light" is the text color, also for light themes (legacy names).
+            Every color is #RRGGBB or #RRGGBBAA: no #RGB, names or rgba(). One bad color rejects the theme.
+            At most 96 color keys and 32,000 bytes. Keys Droide reads: editor.background, editor.foreground,
+            editor.selectionBackground, editor.lineHighlightBackground, editorLineNumber.foreground,
+            editorLineNumber.activeForeground, editorIndentGuide.background1, editorIndentGuide.activeBackground1,
+            sideBar.background, sideBar.border, panel.background, panel.border, editorWidget.background,
+            activityBar.background, statusBar.background, focusBorder (accent), textLink.foreground,
+            descriptionForeground (muted text), errorForeground, editorWarning.foreground, testing.iconPassed,
+            symbolIcon.classForeground, button.background, button.foreground, button.border,
+            button.hoverBackground, terminal.background, terminal.foreground, terminalCursor.foreground and the
+            16 terminal.ansi* colors (ansiBlack ... ansiBrightWhite). Syntax colors follow the editor
+            background, text and accent; tokenColors are not used. Droide raises low text contrast itself,
+            but still choose readable pairs (4.5:1 text, 3:1 muted).
+
+            Wallpaper: "droide":{"background":{"image":"art/ocean-mural.webp","panels":["explorer","chat"],
+            "opacity":0.18,"fit":"cover","animation":"fade","durationMs":320}}. Panels are editor, explorer,
+            chat (agent chat body), header and terminalTabs; default editor, explorer, chat. opacity is 0-0.24
+            (default 0.12; higher values are capped). fit is cover or contain. animation is none, fade, zoom,
+            slide or play (animates a GIF/WebP up to 512 KB). One image serves every listed panel and each
+            panel crops its own center: a wide short panel (header, terminalTabs) shows only the middle band
+            of a portrait image, so place a header motif at the vertical center (hybrid style). Images are
+            PNG, JPEG, WebP or GIF, at most 2 MB and 4096 px; the longest side is decoded at 1024 px or less
+            (512 on low-memory devices). Larger images are halved, so 1600 px becomes 800 px: use 576x1024
+            portrait art, or 1024x256 art listed only for header and terminalTabs; WebP under about 200 KB.
+            Fade busy areas into sideBar.background so text stays readable.
+
+            Buttons: "buttons":{"radius":10,"pressScale":0.96,"background":"#1B2A41","foreground":"#D8E1EE",
+            "icons":{"agent":"art/ocean-agent.png","run":"art/ocean-run.svg"}}. radius 0-24, pressScale
+            0.88-1. Icon slots: menu, settings, more, run, save, device, agent, build, debug, tools, search,
+            files, editor, terminal, git, web, extensions. Icons render at 64 px: PNG/WebP 64x64 or 128x128,
+            at most 128 KB. SVG: root svg with viewBox, only path children (at most 64), no transform, style,
+            gradients, text, entities or arcs (A); d uses M L H V C S Q T Z. fill="currentColor" (or no fill)
+            follows the theme text color; a #hex fill keeps its colors. fill-rule="evenodd" is supported.
+
+            File icons: a separate <Name>.icons.json beside the theme; the file name is the icon theme name.
+            {"iconDefinitions":{"folder":{"iconPath":"art/folder.svg"},"open":{"iconPath":"art/open.svg"},
+            "file":{"iconPath":"art/file.svg"}},"file":"file","folder":"folder","folderExpanded":"open",
+            "fileExtensions":{"kt":"file"},"fileNames":{},"languageIds":{},"folderNames":{}} with an optional
+            "light" object of overrides. Apply it with operation=apply_icons name=<Name>.
+
+            ZIP layout: theme JSON files at the ZIP root (or in one wrapping folder); artwork may sit in
+            subfolders such as art/. Only .json and images are installed; JSON in subfolders is ignored.
+            Paths are relative to the JSON, without "..", ":" or absolute paths. Limits: 8 MB unpacked,
+            9 MB ZIP, no duplicate paths. Every color and icon theme name must be new: to replace an installed
+            artwork theme, delete it first (its pack and artwork go with its last theme) or use a new name.
+            Colors of an installed theme can be changed in place with update; its artwork stays.
+
+            Before import, check: python3 -m zipfile -t <zip>; every JSON parses; every color matches
+            ^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?${'$'}; every referenced path exists in the ZIP; image dimensions and
+            byte sizes; SVG rules above. Create artwork with available tools (generate_image, Pillow,
+            ImageMagick or user images) and check that a dependency exists before relying on it. After
+            import or update, read the result warnings: they name ignored panels, slots or values. Confirm
+            with operation=status and ask the user to look at the editor, Explorer, chat and header.
+        """),
     ) + AgentWorkflowTemplates.entries.map {
         Entry(it.skill, it.description, it.instructions.trimIndent() + "\n\n" + AgentWorkflowTemplates.executionRules)
     }

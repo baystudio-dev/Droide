@@ -668,6 +668,7 @@ private fun streamToolDisplayName(tool: String): String = when (tool) {
     "lsp_edit" -> "LSP fix"
     "toolchain" -> "Toolchain"
     "skill" -> "Skill"
+    "theme" -> "Theme"
     "mcp" -> "MCP"
     else -> tool.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
@@ -684,6 +685,7 @@ private fun streamToolIcon(tool: String) = when (tool) {
     "lsp", "lsp_edit" -> Icons.Default.Code
     "toolchain" -> Icons.Default.Build
     "skill" -> Icons.Default.Extension
+    "theme" -> Icons.Default.Palette
     "mcp" -> Icons.Default.Hub
     else -> Icons.Default.Build
 }
