@@ -295,7 +295,7 @@ internal class WorkspaceThemeAuthoring(private val themes: ThemeManager, private
         fun JsonElement?.text() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
         if ((background?.get("image") ?: spec["backgroundImage"]) != null && visuals?.wallpaper == null)
             warnings += "The background image is ignored: use a relative .png, .jpg, .jpeg, .webp or .gif path."
-        (background?.get("panels") as? JsonArray)?.mapNotNull { it.text() }?.filter { it !in ThemeVisualParser.panels }
+        (background?.get("panels") as? JsonArray)?.mapNotNull { it.text() }?.filter { ThemeVisualParser.panelId(it) !in ThemeVisualParser.panels }
             ?.takeIf { it.isNotEmpty() }?.let { warnings += "Unknown panels ignored: ${it.joinToString()}. Panels: ${ThemeVisualParser.panels.joinToString()}." }
         (background?.get("opacity") as? JsonPrimitive)?.floatOrNull?.takeIf { it !in 0f..0.24f }
             ?.let { warnings += "opacity is limited to 0..0.24; Droide uses ${it.coerceIn(0f, .24f)}." }

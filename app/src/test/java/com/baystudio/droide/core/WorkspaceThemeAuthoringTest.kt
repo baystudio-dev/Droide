@@ -138,12 +138,16 @@ class WorkspaceThemeAuthoringTest {
         File(workspace, ".droide/themes/art").mkdirs()
         File(workspace, ".droide/themes/art/m.webp").writeText("webp fixture")
         val result = authoring.create("Mural", null, """{"name":"ignored","dark":"#101010","light":"#EEEEEE",
-            "droide":{"background":{"image":"art/m.webp","panels":["agent","chat"],"opacity":0.34},"buttons":{"icons":{"robot":"art/m.webp"}}}}""",
+            "droide":{"background":{"image":"art/m.webp","panels":["agent","sidebar"],"opacity":0.34},"buttons":{"icons":{"robot":"art/m.webp"}}}}""",
             WorkspaceThemeAuthoring.Patch(), false).commit()
         assertEquals("Mural", result["name"]!!.jsonPrimitive.content)
         val warnings = result["warnings"]!!.jsonArray.joinToString { it.jsonPrimitive.content }
-        assertTrue(warnings, warnings.contains("agent") && warnings.contains("0.24") && warnings.contains("robot"))
-        assertEquals(0.24f, ThemeManager(workspace).entries().single { it.theme.name == "Mural" }.theme.visuals?.wallpaper?.opacity)
+        assertTrue(warnings, warnings.contains("sidebar") && warnings.contains("0.24") && warnings.contains("robot"))
+        // "agent" names the agent chat panel, so it is applied rather than reported.
+        assertFalse(warnings, warnings.contains("agent"))
+        val wallpaper = ThemeManager(workspace).entries().single { it.theme.name == "Mural" }.theme.visuals?.wallpaper
+        assertEquals(0.24f, wallpaper?.opacity)
+        assertEquals(setOf("chat"), wallpaper?.panels)
     }
 
     @Test fun toolContractGuardsModesPathsAndDenials() = fixture { workspace, authoring ->

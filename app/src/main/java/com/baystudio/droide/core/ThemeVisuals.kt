@@ -117,6 +117,8 @@ internal object ThemeVisualParser {
     fun document(text: String) = themeJson.parseToJsonElement(BoundedJsonc.stripComments(text)).jsonObject
 
     internal val panels = setOf("editor", "explorer", "chat", "header", "terminalTabs")
+    // "chat" is the agent chat panel's conversation area; theme authors often call it "agent".
+    internal fun panelId(name: String) = if (name == "agent") "chat" else name
     internal val raster = setOf("jpg", "jpeg", "png", "webp", "gif")
     internal val actionSlots = setOf("menu", "settings", "more", "run", "save", "device", "agent", "build",
         "debug", "tools", "search", "files", "editor", "terminal", "git", "web", "extensions")
@@ -166,7 +168,7 @@ internal object ThemeVisualParser {
         val wallpaper = if (image == null) parent?.wallpaper else {
             val targets = background?.get("panels") as? JsonArray
             ThemeWallpaper(image, background?.get("opacity").number(.12f).coerceIn(0f, .24f),
-                targets?.take(12)?.mapNotNull { it.text() }?.intersect(panels) ?: setOf("editor", "explorer", "chat"),
+                targets?.take(12)?.mapNotNull { it.text()?.let(::panelId) }?.intersect(panels) ?: setOf("editor", "explorer", "chat"),
                 background?.get("fit").text()?.takeIf { it == "contain" } ?: "cover",
                 background?.get("animation").text()?.takeIf { it in setOf("fade", "zoom", "slide", "play") } ?: "none",
                 background?.get("durationMs").number(320f).toInt().coerceIn(100, 800))

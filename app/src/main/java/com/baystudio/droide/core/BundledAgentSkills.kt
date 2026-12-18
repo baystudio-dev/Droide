@@ -142,7 +142,9 @@ internal object BundledAgentSkills {
 
             Wallpaper: "droide":{"background":{"image":"art/ocean-mural.webp","panels":["explorer","chat"],
             "opacity":0.18,"fit":"cover","animation":"fade","durationMs":320}}. Panels are editor, explorer,
-            chat (agent chat body), header and terminalTabs; default editor, explorer, chat. opacity is 0-0.24
+            chat (the agent chat panel's conversation area; "agent" means the same panel), header (the
+            workbench top bar) and terminalTabs; default editor, explorer, chat. The agent chat title bar and
+            composer keep theme colors (background, panel.background, panel.border). opacity is 0-0.24
             (default 0.12; higher values are capped). fit is cover or contain. animation is none, fade, zoom,
             slide or play (animates a GIF/WebP up to 512 KB). One image serves every listed panel and each
             panel crops its own center: a wide short panel (header, terminalTabs) shows only the middle band
