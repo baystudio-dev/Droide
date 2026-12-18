@@ -113,6 +113,8 @@ internal object ThemeToolOperations {
                             authoring.import(file, relative, apply)
                         }
                     }
+                    // Saben owah-owahan kudu pamit disek nang sing nduwe HP, ojo nylonong koyok angkot
+                    // nyerobot lampu abang. Josjisss.
                     for (requirement in plan.requirements) allow(requirement.action, requirement.resource, plan.summary)
                     plan.commit().toString()
                 }

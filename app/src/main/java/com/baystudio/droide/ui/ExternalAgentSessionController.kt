@@ -268,6 +268,8 @@ internal class ExternalAgentSessionController(
     private val shownTitles = object : LinkedHashMap<String, String>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 32
     }
+    // CLI ngirim judul koyok balap liar nang Kenjeran cok, sing lawas malah tekan keri terus nimpa
+    // sing anyar. Saiki antri, siji-siji, ojo nyerobot.
     /**
      * CLI titles are saved one at a time, and only the latest one per session is saved: a title
      * sent just before another cannot finish its disk write later and bring the older name back.

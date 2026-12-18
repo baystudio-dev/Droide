@@ -393,6 +393,7 @@ internal enum class ThemeOrigin { BUILTIN, EXTENSION, WORKSPACE, IMPORTED }
 /** [file] is set only for themes stored in this workspace. */
 internal class ThemeEntry(val theme: DroideTheme, val origin: ThemeOrigin, val file: File?)
 
+// Agent ganti tema, layar langsung melu ganti. Gak usah restart, gak usah tutup-buka. Josjisss.
 internal object WorkspaceThemeRevisions {
     private val revisions = HashMap<String, MutableStateFlow<Int>>()
     fun of(workspace: File): MutableStateFlow<Int> =

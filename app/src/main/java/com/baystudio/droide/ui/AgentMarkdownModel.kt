@@ -393,6 +393,8 @@ internal object AgentMarkdownParser {
                     i += url.length
                     continue
                 }
+                // Sopo seh sing ngetik http://http://http:// sak baris dowo ngene iki, cokk. CPU-ne ngos-ngosan,
+                // tak kiro HP-ne kate njeblug. Wes talah, saiki sekali liwat ae, gak usah mbolan-mbaleni.
                 // findAt reads the token's first scheme, so every later scheme in this token gets the
                 // same rejected answer. Skipping it keeps `http://http://…` linear instead of quadratic.
                 linkFreeUntil = TerminalLinks.tokenEnd(source, i)

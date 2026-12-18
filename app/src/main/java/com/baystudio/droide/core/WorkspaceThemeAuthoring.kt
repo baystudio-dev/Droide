@@ -224,6 +224,8 @@ internal class WorkspaceThemeAuthoring(private val themes: ThemeManager, private
 
     private fun editable(entry: ThemeEntry, verb: String): ThemeEntry = entry.also {
         when (it.origin) {
+            // Tema bawaan iki ojo diutak-atik cok, iku pusaka. Pengen ganti? Salinen disek. Rusak siji ae,
+            // sing diomeli aku.
             ThemeOrigin.BUILTIN -> throw IllegalArgumentException("“${it.theme.name}” is a built-in Droide theme and cannot be $verb. " +
                 "Create a copy with a new name (operation=create, base=${it.theme.name}) and change the copy.")
             ThemeOrigin.EXTENSION -> throw IllegalArgumentException("“${it.theme.name}” comes from an installed extension and cannot be $verb here. " +
@@ -330,6 +332,8 @@ internal class WorkspaceThemeAuthoring(private val themes: ThemeManager, private
                 else check(Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS) && sha256(Files.readAllBytes(target.toPath())) == expectedSha256) {
                     "The theme changed while saving. Read it again."
                 }
+                // Ditulis nang file tmp disek, terus dipindah sekali jebret. HP mati tengah dalan yo gak
+                // bakal setengah mateng. Josjisss.
                 val temporary = Files.createTempFile(directory.toPath(), ".droide-theme-", ".tmp")
                 try {
                     Files.write(temporary, bytes)

@@ -57,6 +57,7 @@ class AgentService(
         files.listFilesPage(directory, pageSize = MENTION_FOLDER_ENTRIES, options = DirectoryListingOptions.EXPLORER)
             .entries.map { PathEntry(it.path.substringAfterLast('/'), it.isDir) }
 
+    // Ketik @ karo jeneng file, langsung metu, rangking-e plek karo Quick Open. Josjisss.
     /** Project files for an `@name` mention: Quick Open's ranking over the same bounded, cancellable walk. */
     suspend fun mentionFiles(query: String): List<String> =
         files.findFilesPage(query, maxResults = MENTION_FILE_RESULTS).paths

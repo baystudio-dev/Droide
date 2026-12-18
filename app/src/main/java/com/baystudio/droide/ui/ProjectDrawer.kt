@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import java.net.URLDecoder
 
  
+// Panel proyek opsi B: alus, enteng, gak ngelag. Dibukak ae wes marem. Josjisss rek.
 @Composable
 fun ProjectDrawer(
     manager: ProjectManager,

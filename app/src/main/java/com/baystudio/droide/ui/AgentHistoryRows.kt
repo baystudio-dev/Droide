@@ -33,6 +33,7 @@ internal val HistoryControlShape = RoundedCornerShape(10.dp)
 internal fun historyTime(millis: Long, now: Long = System.currentTimeMillis()): String =
     DateUtils.formatSameDayTime(millis, now, DateFormat.SHORT, DateFormat.SHORT).toString()
 
+// Golek riwayat chat saiki cepet, ngetik sitik langsung ketemu. Josjisss.
 /** Compact 44 dp search box shared by both history tabs. */
 @Composable
 internal fun HistorySearchField(

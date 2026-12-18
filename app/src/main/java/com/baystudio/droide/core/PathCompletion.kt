@@ -590,6 +590,8 @@ object PathCompletion {
         return escape(context, text)
     }
 
+    // Onok sing ngomong .mts kebaca .ts. Gak cok, titike kudu nang ngarep. Wes tak cek ping telu,
+    // aman. Ojo dibongkar maneh, mumet.
     private fun moduleName(name: String, ending: ModuleSpecifierEnding): String {
         val lower = name.lowercase()
         return when (ending) {

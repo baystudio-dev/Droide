@@ -102,6 +102,8 @@ internal class ExternalIdeTools(
                 }
             }
 
+            // Cokk, gambar screenshot-e ilang nang dalan ket 1.03.14 lan gak onok sing ngerti. Nang test
+            // lolos, nang HP ambyar. Lek sampek ilang maneh, tak sambatno nang grup sak RT.
             // Browser screenshots reach the client as images only through callResult.
             override suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult =
                 if (name in bound) ExternalIdeToolResult(call(name, arguments)) else base.callResult(name, arguments)

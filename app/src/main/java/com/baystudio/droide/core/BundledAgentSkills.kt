@@ -104,6 +104,8 @@ internal object BundledAgentSkills {
             available image-editing MCP service for that workflow. Do not pretend a local pixel operation or
             text file is generated imagery. Follow the actual tool's input contract and report unsupported work.
         """),
+        // Skill gawe agent sing kepingin dadi desainer tema: warna, wallpaper, ikon, kabeh iso.
+        // Josjisss cok.
         Entry("droide-theme-creator", "Design, build, install and apply Droide color themes, wallpaper artwork, button icons and file icons.", """
             Use the theme tool (external CLI: droide_theme) for every theme change; in native chat load it
             with tool_search query theme when it is not callable yet. Never write into .droide with file or

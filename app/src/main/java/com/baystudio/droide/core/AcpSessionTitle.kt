@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+// Saiki CLI iso menehi jeneng chat-e dewe, gak njupuk baris pertama thok koyok mbiyen. Josjisss.
 /**
  * The title an ACP agent gives its own session (`session_info_update`). Claude Agent, Codex and
  * OpenCode send the title their CLI generated; a `null` title clears it. Presentation metadata only:

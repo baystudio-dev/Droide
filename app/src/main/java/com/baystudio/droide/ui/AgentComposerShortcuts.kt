@@ -75,6 +75,8 @@ internal object AgentComposerShortcuts {
         return AgentComposerQuery(start, caret, text.substring(start, caret))
     }
 
+    // Folder jenenge onok spasine iki lho cokk. Petike ngglawor gak ditutup, ketikanmu melu kesedot
+    // mlebu path kabeh. Mumet ndasku. Wes, saiki langsung tak tutup, ben gak rewel.
     /**
      * `@"…` before its closing quote: a project path with spaces, still being typed on this line.
      * Also a picked folder, `@"My Folder/"`, which is closed at once so prose typed after it leaves

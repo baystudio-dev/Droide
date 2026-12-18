@@ -117,6 +117,8 @@ internal object ThemeVisualParser {
     fun document(text: String) = themeJson.parseToJsonElement(BoundedJsonc.stripComments(text)).jsonObject
 
     internal val panels = setOf("editor", "explorer", "chat", "header", "terminalTabs")
+    // Siji ngarani "agent", sijine ngarani "chat", padahal panel-e yo iku-iku ae cok. Wes, dianggep
+    // dulur ae, ojo gelut.
     // "chat" is the agent chat panel's conversation area; theme authors often call it "agent".
     internal fun panelId(name: String) = if (name == "agent") "chat" else name
     internal val raster = setOf("jpg", "jpeg", "png", "webp", "gif")
