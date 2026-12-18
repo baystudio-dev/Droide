@@ -65,7 +65,8 @@ internal fun IllustratedSessionPage(
     notice: (@Composable () -> Unit)? = null,
     footer: @Composable (horizontalActions: Boolean) -> Unit,
 ) {
-    BoxWithConstraints(modifier.fillMaxSize().background(SessionPalette.Background), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxSize().background(SessionPalette.Background).safeAreaBand(SessionPalette.Background),
+        contentAlignment = Alignment.Center) {
         val height = maxHeight
         val wide = maxWidth >= 600.dp && maxWidth > height
         val width = maxWidth.coerceAtMost(if (wide) 1_080.dp else 500.dp)

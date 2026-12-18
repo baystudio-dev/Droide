@@ -472,7 +472,7 @@ private fun WorkspaceFileExplorer(
         }
         val newFile: () -> Unit = { dialogError = null; newName = ""; newDirectory = selectedDirectory(); showNewFile = true }
         val newFolder: () -> Unit = { dialogError = null; newName = ""; newDirectory = selectedDirectory(); showNewFolder = true }
-        Column(Modifier.fillMaxSize().background(DroideColors.Surface).themeBackdrop("explorer")) {
+        Column(Modifier.fillMaxSize().background(DroideColors.Surface).safeAreaBand(DroideColors.Surface).themeBackdrop("explorer")) {
             OutlinedTextField(
                 value = state.query,
                 onValueChange = {

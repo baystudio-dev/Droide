@@ -217,6 +217,12 @@ class MainActivity : ComponentActivity() {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+            // Android 15 draws both bars transparently. Earlier releases paint the platform theme's
+            // opaque bar colors over the bands the root colors to continue the UI beside them.
+            @Suppress("DEPRECATION")
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
         }
         appOwner.attachUserInterface(this)
         if (ApplicationWorkAdmission.isOpen) lifecycleScope.coroutineContext[Job]?.let { appOwner.uiWorkOwner?.register(it) }

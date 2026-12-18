@@ -38,7 +38,7 @@ internal fun TerminalTabs(
         MaterialTheme.typography.labelLarge,
         minimum = if (droidePhysicalPortrait()) 32.dp else DroideDimensions.EditorTabBar,
     )
-    Column(Modifier.fillMaxWidth().testTag("terminal-tab-strip").background(DroideColors.Surface).themeBackdrop("terminalTabs")) {
+    Column(Modifier.fillMaxWidth().testTag("terminal-tab-strip").background(DroideColors.Surface).safeAreaBand(DroideColors.Surface).themeBackdrop("terminalTabs")) {
         // One row keeps creation within reach without taking another terminal line.
         // Fixed bounds avoid intrinsic measurements and indicator indices while tabs change.
         Row(Modifier.fillMaxWidth().height(tabHeight), verticalAlignment = Alignment.CenterVertically) {

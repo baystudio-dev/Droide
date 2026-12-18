@@ -30,7 +30,8 @@ internal fun RetainedWorkspaceContent(
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(LocalWorkspacePresented provides presented,
-        LocalWorkspaceExitVisible provides (!presented && drawWhileHidden)) {
+        LocalWorkspaceExitVisible provides (!presented && drawWhileHidden),
+        LocalWorkspaceDrawn provides (LocalWorkspaceDrawn.current && (presented || drawWhileHidden))) {
         Box(modifier
             .focusProperties { enter = { if (presented) FocusRequester.Default else FocusRequester.Cancel } }
             .focusGroup()

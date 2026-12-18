@@ -10,6 +10,7 @@ Portrait and landscape share workspace services and document state. Presentation
 - Hiding the keyboard retains an expanded editor or terminal. The restore-size control returns it to its previous layout. Workspace/orientation changes reset the applicable presentation state.
 - The collapsed landscape bottom-panel strip uses 25 dp. Expanded controls retain their normal spacing and input targets.
 - Constraints, system insets and font scaling determine available space. A title receives a maximum width; unused space must not become a forced minimum that displaces adjacent controls.
+- The status bar, navigation bar and camera cutout keep their own space, painted with the panel beside each one rather than a fixed color. A panel at a window edge declares its opaque color with `Modifier.safeAreaBand`; wallpaper panels continue their image. Painting never moves content, and hiding or restoring the status bar works as before. See [SafeAreaBands](../../app/src/main/java/com/baystudio/droide/ui/SafeAreaBands.kt).
 
 The layout owner is [IdeScreen](../../app/src/main/java/com/baystudio/droide/ui/IdeScreen.kt). The active editor/native view retains ownership across presentation changes. Review landscape resize, keyboard dismissal, panel transitions and rotation on a physical device after changing this boundary.
 

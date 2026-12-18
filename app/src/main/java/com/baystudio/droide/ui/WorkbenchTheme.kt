@@ -13,15 +13,18 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
@@ -184,49 +187,73 @@ internal fun Modifier.themeBackdrop(panel: String, base: Color = Color.Unspecifi
     }
     val surface = if (base == Color.Unspecified) this else background(base)
     // Keep each panel's drawing cache when unrelated workbench state changes.
-    val wallpaper = remember(image, spec, reveal, playback) {
-        Modifier.drawWithCache {
-            val bitmap = image.still
-            val sx = size.width / bitmap.width
-            val sy = size.height / bitmap.height
-            val scale = if (spec.fit == "contain") minOf(sx, sy) else maxOf(sx, sy)
-            val width = bitmap.width * scale
-            val height = bitmap.height * scale
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-            val dst = RectF()
-            var lastProgress = -1f
-            onDrawBehind {
-                val progress = reveal?.value ?: 1f
-                // A cache rebuild handles size/density changes. Scrolling does not change the crop.
-                if (lastProgress != progress) {
-                    val zoom = if (spec.animation == "zoom") 1f + .045f * (1f - progress) else 1f
-                    val left = (size.width - width * zoom) / 2
-                    val top = (size.height - height * zoom) / 2 + if (spec.animation == "slide") (1f - progress) * 14 else 0f
-                    dst.set(left, top, left + width * zoom, top + height * zoom)
-                    val alpha = (255 * spec.opacity * progress).toInt()
-                    if (playback == null) paint.alpha = alpha
-                    else {
-                        playback.setBounds(dst.left.toInt(), dst.top.toInt(), dst.right.toInt(), dst.bottom.toInt())
-                        if (playback.alpha != alpha) playback.alpha = alpha
-                    }
-                    lastProgress = progress
-                }
-                drawIntoCanvas {
-                    val canvas = it.nativeCanvas
-                    val saved = canvas.save()
-                    canvas.clipRect(0f, 0f, size.width, size.height)
-                    if (playback == null) {
-                        canvas.drawBitmap(bitmap, null, dst, paint)
-                    } else {
-                        frame?.intValue // Only invalidate drawing for animated frames.
-                        playback.draw(canvas)
-                    }
-                    canvas.restoreToCount(saved)
-                }
-            }
-        }
+    val crop = remember(image, spec, reveal, playback) { PanelBackdrop(image, spec, reveal, playback, frame) }
+    val wallpaper = remember(crop) {
+        Modifier.drawBehind { drawIntoCanvas { crop.draw(it.nativeCanvas, size.width, size.height, clip = true) } }
     }
-    return surface.then(wallpaper)
+    // A system-bar or cutout band beside this panel continues the same crop and frame.
+    val band = rememberSafeAreaBandEntry(SafeAreaBandEntry.BACKDROP)
+    if (band != null) {
+        val continuation = remember(crop) {
+            val draw: DrawScope.(Size) -> Unit = { panel ->
+                drawIntoCanvas { crop.draw(it.nativeCanvas, panel.width, panel.height, clip = false) }
+            }
+            draw
+        }
+        SideEffect { band.backdrop = continuation }
+    }
+    return surface.then(wallpaper).then(band?.positioned ?: Modifier)
+}
+
+/** One panel's wallpaper crop. The panel and a system-bar band beside it draw the same frame. */
+private class PanelBackdrop(
+    private val image: WallpaperImage,
+    private val spec: ThemeWallpaper,
+    private val reveal: Animatable<Float, AnimationVector1D>?,
+    private val playback: AnimatedImageDrawable?,
+    private val frame: MutableIntState?,
+) {
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val dst = RectF()
+    private var cropWidth = Float.NaN
+    private var cropHeight = Float.NaN
+    private var lastProgress = -1f
+
+    /** Draws the crop of a [width] x [height] panel at the canvas origin; [clip] keeps it inside the panel. */
+    fun draw(canvas: android.graphics.Canvas, width: Float, height: Float, clip: Boolean) {
+        val progress = reveal?.value ?: 1f
+        // Size/density changes and reveal progress move the crop. Scrolling does not.
+        if (lastProgress != progress || cropWidth != width || cropHeight != height) {
+            val bitmap = image.still
+            val sx = width / bitmap.width
+            val sy = height / bitmap.height
+            val scale = if (spec.fit == "contain") minOf(sx, sy) else maxOf(sx, sy)
+            val scaledWidth = bitmap.width * scale
+            val scaledHeight = bitmap.height * scale
+            val zoom = if (spec.animation == "zoom") 1f + .045f * (1f - progress) else 1f
+            val left = (width - scaledWidth * zoom) / 2
+            val top = (height - scaledHeight * zoom) / 2 + if (spec.animation == "slide") (1f - progress) * 14 else 0f
+            dst.set(left, top, left + scaledWidth * zoom, top + scaledHeight * zoom)
+            val alpha = (255 * spec.opacity * progress).toInt()
+            if (playback == null) paint.alpha = alpha
+            else {
+                playback.setBounds(dst.left.toInt(), dst.top.toInt(), dst.right.toInt(), dst.bottom.toInt())
+                if (playback.alpha != alpha) playback.alpha = alpha
+            }
+            cropWidth = width
+            cropHeight = height
+            lastProgress = progress
+        }
+        val saved = canvas.save()
+        if (clip) canvas.clipRect(0f, 0f, width, height)
+        if (playback == null) {
+            canvas.drawBitmap(image.still, null, dst, paint)
+        } else {
+            frame?.intValue // Only invalidate drawing for animated frames.
+            playback.draw(canvas)
+        }
+        canvas.restoreToCount(saved)
+    }
 }
 
 @Composable

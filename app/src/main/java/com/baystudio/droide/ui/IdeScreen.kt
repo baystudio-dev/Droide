@@ -851,7 +851,7 @@ internal fun IdeScreen(
     WorkbenchTheme(themeSnapshot) {
         val physicalLandscape = droidePhysicalLandscape()
         BoxWithConstraints(
-            Modifier.fillMaxSize().landscapeWorkbenchImePadding(physicalLandscape).onGloballyPositioned {
+            Modifier.fillMaxSize().safeAreaBand(DroideColors.Background).landscapeWorkbenchImePadding(physicalLandscape).onGloballyPositioned {
                 browserPlacement.updateRoot(Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())))
             }.onPreviewKeyEvent { composeEvent ->
                 val event = composeEvent.nativeKeyEvent
@@ -1567,7 +1567,7 @@ internal fun IdeScreen(
                                                     onCollapse = { approvalAttention = WorkspaceApprovalSurface.OTHER; bottomPanelVisible = false },
                                                 ) { BottomPanelContent() }
                                             } else if (!typingImeActive) {
-                                                Surface(color = DroideColors.Surface) {
+                                                Surface(Modifier.safeAreaBand(DroideColors.Surface), color = DroideColors.Surface) {
                                                     Row(Modifier.fillMaxWidth().heightIn(min = 35.dp).horizontalScroll(rememberScrollState()), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                                         DroideBottomTool.entries.forEach { tool -> TextButton(onClick = { approvalAttention = WorkspaceApprovalSurface.OTHER; bottomToolName = tool.name; bottomPanelVisible = true }) { Text(tool.label, style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted) } }
                                                         Spacer(Modifier.weight(1f))

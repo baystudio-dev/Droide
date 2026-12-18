@@ -7,6 +7,8 @@ import androidx.compose.runtime.compositionLocalOf
 /** Presentation can change without disposing the retained workspace or its native owners. */
 internal val LocalWorkspacePresented = compositionLocalOf { true }
 internal val LocalWorkspaceExitVisible = compositionLocalOf { false }
+/** False below any retaining ancestor that does not place its content, however the nearer ones are presented. */
+internal val LocalWorkspaceDrawn = compositionLocalOf { true }
 
 /** Gates one AndroidView owner without detaching it or changing its editor/session state. */
 internal class WorkspaceNativePresentationGate {

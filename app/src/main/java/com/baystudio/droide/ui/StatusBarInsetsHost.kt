@@ -1,6 +1,11 @@
 package com.baystudio.droide.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
+import android.view.View
+import android.view.Window
 import com.baystudio.droide.EditorStatusBarRequest
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -23,12 +28,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -39,11 +46,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 internal const val StatusBarFallbackMillis = 160
@@ -97,11 +106,23 @@ internal fun DroideWindowInsetsHost(
             }
         }
     }
+    val bands = rememberSafeAreaBands()
+    val navigation = WindowInsets.navigationBars
+    SafeAreaBarAppearance(bands, view) {
+        val bottom = navigation.getBottom(density)
+        val left = navigation.getLeft(density, LayoutDirection.Ltr)
+        val right = navigation.getRight(density, LayoutDirection.Ltr)
+        when {
+            bottom >= maxOf(left, right) -> SafeAreaEdge.BOTTOM
+            right >= left -> SafeAreaEdge.RIGHT
+            else -> SafeAreaEdge.LEFT
+        }
+    }
     StatusBarInsetsHost(
         status = WindowInsets.statusBars,
         shownStatus = WindowInsets.statusBarsIgnoringVisibility,
         system = WindowInsets.systemBars,
-        navigation = WindowInsets.navigationBars,
+        navigation = navigation,
         caption = WindowInsets.captionBar,
         cutout = displayCutout,
         ime = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) dockedImeInsets() else WindowInsets.ime,
@@ -113,6 +134,7 @@ internal fun DroideWindowInsetsHost(
         metricsKey = metricsKey,
         motionEnabled = rememberDroideMotionEnabled(),
         modifier = modifier,
+        bands = bands,
         protectedTopPx = {
             val bounds = headerCutouts.rectangles()
             val location = IntArray(2).also(view::getLocationInWindow)
@@ -147,6 +169,7 @@ internal fun StatusBarInsetsHost(
     reclaimTopCutout: Boolean = false,
     reserveShownStatusBar: Boolean = false,
     modifier: Modifier = Modifier,
+    bands: SafeAreaBands = rememberSafeAreaBands(),
     protectedTopPx: () -> Int = { 0 },
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -191,12 +214,43 @@ internal fun StatusBarInsetsHost(
     }
     Box(
         modifier.fillMaxSize()
+            // Paints the bars' and cutout's bands with the panels beside them; padding is unchanged.
+            .then(bands.hostModifier)
             .windowInsetsPadding(displayedSafe)
             // Consume raw input so a child cannot restore the animated top reservation.
             .consumeWindowInsets(rawSafe)
-            .then(if (legacyImeResize) Modifier.windowInsetsPadding(ime) else Modifier),
-        content = content,
-    )
+            .then(if (legacyImeResize) Modifier.windowInsetsPadding(ime) else Modifier)
+            .then(bands.contentModifier),
+    ) {
+        val scope = this
+        CompositionLocalProvider(LocalSafeAreaBands provides bands) { scope.content() }
+    }
+}
+
+/**
+ * Dark status-bar and navigation icons over a light band, light icons over a dark one. Only the
+ * icon appearance changes: whether a bar is shown or hidden stays with the orientation controller.
+ */
+@Composable
+private fun SafeAreaBarAppearance(bands: SafeAreaBands, view: View, navigationEdge: () -> SafeAreaEdge) {
+    val window = remember(view) { view.context.activityWindow() } ?: return
+    val edge = rememberUpdatedState(navigationEdge)
+    LaunchedEffect(bands, window) {
+        snapshotFlow {
+            SafeAreaBandGeometry.prefersDarkIcons(bands.colorAt(SafeAreaEdge.TOP)) to
+                SafeAreaBandGeometry.prefersDarkIcons(bands.colorAt(edge.value()))
+        }.distinctUntilChanged().collect { (darkStatusIcons, darkNavigationIcons) ->
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (controller.isAppearanceLightStatusBars != darkStatusIcons) controller.isAppearanceLightStatusBars = darkStatusIcons
+            if (controller.isAppearanceLightNavigationBars != darkNavigationIcons) controller.isAppearanceLightNavigationBars = darkNavigationIcons
+        }
+    }
+}
+
+private tailrec fun Context.activityWindow(): Window? = when (this) {
+    is Activity -> window
+    is ContextWrapper -> baseContext.activityWindow()
+    else -> null
 }
 
 @Composable

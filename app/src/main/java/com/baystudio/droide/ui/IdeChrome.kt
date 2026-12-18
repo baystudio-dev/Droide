@@ -298,7 +298,7 @@ fun DroideTopBar(
     onMore: () -> Unit,
     showProjectsButton: Boolean = true,
 ) {
-    Surface(color = DroideColors.Surface, tonalElevation = 0.dp) {
+    Surface(Modifier.safeAreaBand(DroideColors.Surface), color = DroideColors.Surface, tonalElevation = 0.dp) {
         CutoutHeaderRow(endAlignActions = compact && !landscape && !showProfessionalGroups) {
             if (showProjectsButton) Box(Modifier.headerPart(HeaderPart.PROJECTS)) { DroideIconButton(Icons.Default.Menu, "Projects", onProjects) }
             Box(Modifier.headerPart(HeaderPart.MCP)) { McpHeaderStatusButton(mcpHealth, onRetry = onMcpRetry, onManage = onManageMcp) }
@@ -416,7 +416,7 @@ fun DroideActivityRail(
     onProjects: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    Surface(color = DroideColors.Surface) {
+    Surface(Modifier.safeAreaBand(DroideColors.Surface), color = DroideColors.Surface) {
         BoxWithConstraints(Modifier.width(DroideDimensions.ActivityRail).fillMaxHeight()) {
             val requiresScroll = maxHeight < 480.dp
             if (requiresScroll) {
@@ -474,7 +474,7 @@ private fun RailAction(icon: ImageVector, label: String, selected: Boolean, onCl
 
 @Composable
 fun DroideSidebarFrame(title: String, width: Dp, onClose: () -> Unit, content: @Composable () -> Unit) {
-    Surface(Modifier.width(width).fillMaxHeight(), color = DroideColors.Surface) {
+    Surface(Modifier.width(width).fillMaxHeight().safeAreaBand(DroideColors.Surface), color = DroideColors.Surface) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 41.dp).padding(start = 10.dp, end = 4.dp),
@@ -579,7 +579,7 @@ fun DroideCompactNavigation(selected: Int, enabled: Boolean, onSelect: (Int) -> 
         Triple(4, "Web", Icons.Default.Language),
         Triple(6, androidx.compose.ui.res.stringResource(com.baystudio.droide.R.string.ext_screen), Icons.Default.Extension),
     )
-    Surface(color = DroideColors.Surface) {
+    Surface(Modifier.safeAreaBand(DroideColors.Surface), color = DroideColors.Surface) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
             items.forEach { (id, label, icon) ->
                 val active = selected == id
@@ -621,7 +621,7 @@ fun DroideBottomPanelFrame(
     onCollapse: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().height(height).background(DroideColors.Background)) {
+    Column(Modifier.fillMaxWidth().height(height).background(DroideColors.Background).safeAreaBand(DroideColors.Background)) {
         Box(
             Modifier.fillMaxWidth().height(10.dp).droideResizeHandle(
                 DroideResizeAxis.Vertical, height, minOf(DroideDimensions.BottomPanelMin, maxHeight),
@@ -654,7 +654,7 @@ fun DroideResizableAgentPanel(width: Dp, minWidth: Dp = DroideDimensions.AgentPa
             ),
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.width(1.dp).fillMaxHeight().background(DroideColors.Border)) }
-        Surface(Modifier.width(width).fillMaxHeight(), color = DroideColors.Surface) { content() }
+        Surface(Modifier.width(width).fillMaxHeight().safeAreaBand(DroideColors.Surface), color = DroideColors.Surface) { content() }
     }
 }
 

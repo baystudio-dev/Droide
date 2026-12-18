@@ -1121,7 +1121,8 @@ internal fun EditorPane(
                 }) { Text(stringResource(R.string.ui_hexdump)) }
             }
             else -> EditorAndroidSurface(
-                modifier = Modifier.fillMaxSize().themeBackdrop("editor", androidx.compose.ui.graphics.Color(theme.editor.background)),
+                modifier = Modifier.fillMaxSize().safeAreaBand(androidx.compose.ui.graphics.Color(theme.editor.background))
+                    .themeBackdrop("editor", androidx.compose.ui.graphics.Color(theme.editor.background)),
                 createEditor = { ctx -> DroideCodeEditor(ctx, languageId, accessoryModifiers, codeStyle) },
                 initializeEditor = { editor ->
                     editor.apply {

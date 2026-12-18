@@ -54,7 +54,7 @@ internal fun LandscapeEditorArea(
                     drawWhileHidden = workspacePresented && editorDrawn, content = editor)
             }
             Column(Modifier.fillMaxWidth().clipToBounds()
-                .background(DroideColors.Background).testTag("landscape-panel-region")) {
+                .background(DroideColors.Background).safeAreaBand(DroideColors.Background).testTag("landscape-panel-region")) {
                 RetainedWorkspaceContent(workspacePresented && panelPresented,
                     drawWhileHidden = workspacePresented && panelDrawn) {
                     Column(Modifier.fillMaxSize()) {
@@ -90,7 +90,7 @@ internal fun LandscapeEditorArea(
             }
             LandscapeChromeReveal({ motion.normal.value * (1f - motion.panel.value) },
                 workspacePresented && !panelPresented && !editorTyping) {
-                Row(Modifier.fillMaxWidth().height(25.dp).background(DroideColors.Surface),
+                Row(Modifier.fillMaxWidth().height(25.dp).background(DroideColors.Surface).safeAreaBand(DroideColors.Surface),
                     verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         DroideBottomTool.entries.forEach { tool ->

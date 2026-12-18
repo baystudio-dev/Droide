@@ -27,6 +27,8 @@ The local color file contains `name`, optional `dark` (base background) and `lig
 
 Available action names are `menu`, `settings`, `more`, `run`, `save`, `device`, `agent`, `build`, `debug`, `tools`, `search`, `files`, `editor`, `terminal`, `git`, `web` and `extensions`. Availability depends on the panel and screen width. Navigation uses the custom glyph while retaining its own selection indicator. Permission decisions, close buttons and destructive actions keep the app's symbols.
 
+The status bar, navigation bar and camera cutout take the color of the panel beside them: the header, the bottom navigation, the activity rail, or the panel along the bottom edge in landscape. With `header` in `background.panels`, the image continues under the status bar where it extends past the header. Status bar and navigation icons turn dark when the theme's color there is light.
+
 For animated WebP or GIF, use `play` and list the target panel first. Only that panel plays the image, once per appearance for up to four seconds. Other panels share the still frame. Keep animated assets within 512 KiB and 1024 pixels per side. The first visible target loads the image. Low-RAM devices use a still frame of at most 512 pixels per side. Reduced motion and power saving disable theme animations, including button scaling. Leaving the active workspace stops playback.
 
 ## File icons and VS Code packages

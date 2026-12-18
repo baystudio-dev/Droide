@@ -679,7 +679,7 @@ fun AgentPane(
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(DroideColors.Background).themeBackdrop("chat")) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(DroideColors.Background).safeAreaBand(DroideColors.Background).themeBackdrop("chat")) {
                 // Keep the latest output clear of the composer without adding another keyboard
                 // inset. Scrollable padding uses the transcript's actual remaining height.
                 val conversationBottomClearance = bottomTouchClearance(maxHeight)
