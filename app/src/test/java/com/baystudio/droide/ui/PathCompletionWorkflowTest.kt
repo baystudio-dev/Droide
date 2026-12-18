@@ -80,7 +80,7 @@ class PathCompletionWorkflowTest {
                     requested += directory
                     listOf(PathEntry("main.js", false), PathEntry("frontend", true), PathEntry("app.css", false), PathEntry(".env", false))
                 },
-                pathIcon = { _, _ -> icon })
+                pathIcon = { _, _, _ -> icon })
 
             val publisher = complete(language, editor, 0, head.length)
             assertEquals(listOf("web/src"), requested)

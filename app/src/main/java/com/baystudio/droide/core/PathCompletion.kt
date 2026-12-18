@@ -54,6 +54,8 @@ data class PathSuggestion(
 object PathCompletion {
     const val MAX_SUGGESTIONS = 200
     private const val TAG_SCAN_ATTEMPTS = 12
+    /** Line patterns read at most this much before the caret, so a minified or generated line stays cheap. */
+    private const val MAX_LINE_SCAN = 2048
 
     private val markupLanguages = setOf("html", "vue", "svelte", "php", "markdown")
     private val cssLanguages = setOf("css", "scss", "less")
@@ -97,14 +99,14 @@ object PathCompletion {
     private val phpInclude = Regex("""\b(?:include|require)(?:_once)?\b\s*\(?\s*(__DIR__\s*\.\s*)?(['"])([^'"\r\n]*)$""", RegexOption.IGNORE_CASE)
     private val latexInclude = Regex("""\\(input|include|includeonly|subfile|includegraphics|includepdf|includesvg|lstinputlisting|verbatiminput|bibliography|addbibresource)\*?(?:\[[^\]\r\n]*])?\{([^{}\r\n]*)$""")
     private val shellSource = Regex("""(?:^|[;&|(]|\bthen|\bdo|\belse)\s*(?:source|\.)\s+(['"]?)([^\s'";&|<>()]*)$""")
-    private val dockerCopy = Regex("""^\s*(?:COPY|ADD)\s+(?:--\S+\s+)*([^\s"'\[]*)$""", RegexOption.IGNORE_CASE)
+    private val dockerCopy = Regex("""^\s*(?:COPY|ADD)\s+""", RegexOption.IGNORE_CASE)
     private val zigEmbed = Regex("""@embedFile\(\s*"([^"\r\n]*)$""")
-    private val makeInclude = Regex("""^\s*-?s?include\s+(?:\S+\s+)*(\S*)$""")
+    private val makeInclude = Regex("""^\s*-?s?include\s+(?:.*\s)?(\S*)$""")
     private val unquotedRelative = Regex("""(?:^|[\s=:,\[(])(\.\.?/[^\s'"`,;|&<>()\[\]{}#]*)$""")
     private val moduleSpecifier = Regex("""(?:\bfrom|\bimport(?:\s*\()?|\brequire\s*\()\s*(['"`])([^'"`\r\n]*)$""")
     private val cssUrl = Regex("""\burl\(\s*(['"]?)([^'"()\r\n]*)$""", RegexOption.IGNORE_CASE)
     private val cssImport = Regex("""@(?:import|use|forward)\s+(['"])([^'"\r\n]*)$""")
-    private val markdownLink = Regex("""(!?)\[[^\]\r\n]*]\(\s*(<?)([^\s)>]*)$""")
+    private val markdownLinkTarget = Regex("""^\(\s*(<?)([^\s)>]*)$""")
     private val markdownReference = Regex("""^\s{0,3}\[[^\]\r\n]+]:\s*(<?)(\S*)$""")
     private val attributePattern = Regex("""([^\s"'=<>/]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
     private val existingRelativeSpecifier =
@@ -137,7 +139,10 @@ object PathCompletion {
         documentSample: () -> String,
     ): PathCompletionContext? {
         val language = languageId.lowercase()
-        val lineBefore = before.substringAfterLast('\n')
+        val fullLine = before.substringAfterLast('\n')
+        // Directives sit on short lines; a very long line is only read near the caret.
+        val longLine = fullLine.length > MAX_LINE_SCAN
+        val lineBefore = if (longLine) fullLine.takeLast(MAX_LINE_SCAN) else fullLine
         val lineAfter = after.substringBefore('\n').removeSuffix("\r")
         if (language in markupLanguages) {
             htmlAttribute(before, after)?.let { return it }
@@ -148,9 +153,10 @@ object PathCompletion {
         if (language in moduleLanguages) {
             moduleContext(language, documentPath, lineBefore, lineAfter, documentSample)?.let { return it }
         }
-        if (language == "markdown") markdownContext(lineBefore, lineAfter)?.let { return it }
-        includeContext(language, lineBefore, lineAfter)?.let { return it }
-        val string = openString(language, lineBefore)
+        if (language == "markdown") markdownContext(lineBefore, lineAfter, references = !longLine)?.let { return it }
+        if (!longLine) includeContext(language, lineBefore, lineAfter)?.let { return it }
+        // The quote state depends on the whole line, so this scan alone reads all of it (one linear pass).
+        val string = openString(language, fullLine)
         if (string != null) {
             return if (language in noGenericStrings) null else stringContext(string.first, string.second, lineAfter)
         }
@@ -207,12 +213,26 @@ object PathCompletion {
             }
             // Sources come from the build context, usually the Dockerfile's folder, where `/` is that folder too.
             // `--from` copies out of another image or stage, which is not in the workspace.
-            "dockerfile" -> dockerCopy.find(lineBefore)?.takeUnless { Regex("""\s--from[=\s]""", RegexOption.IGNORE_CASE).containsMatchIn(lineBefore) }
-                ?.let { word(it.groupValues[1], rootedFromDocument = true) }
+            "dockerfile" -> dockerSource(lineBefore)?.let { word(it, rootedFromDocument = true) }
             "zig" -> zigEmbed.find(lineBefore)?.let { quoted(it.groupValues[1], '"') }
             "makefile" -> makeInclude.find(lineBefore)?.let { word(it.groupValues[1], setOf(".mk", ".mak")) }
             else -> null
         }
+    }
+
+    /**
+     * The first source of `COPY` or `ADD` when the caret is in it. Flags come first; `--from` reads
+     * another image or stage and the JSON form `["…"]` is a string, so neither is a workspace word.
+     */
+    private fun dockerSource(lineBefore: String): String? {
+        val instruction = dockerCopy.find(lineBefore) ?: return null
+        val tokens = lineBefore.substring(instruction.range.last + 1).split(' ', '\t')
+        val value = tokens.last()
+        for (token in tokens.dropLast(1)) {
+            if (token.isEmpty()) continue
+            if (!token.startsWith("--") || token.startsWith("--from", ignoreCase = true)) return null
+        }
+        return value.takeUnless { it.startsWith("--") || it.startsWith("[") || it.any { c -> c == '"' || c == '\'' } }
     }
 
     /** The string the caret is in on this line, as its quote and the text from the quote to the caret. */
@@ -412,13 +432,10 @@ object PathCompletion {
         )
     }
 
-    private fun markdownContext(lineBefore: String, lineAfter: String): PathCompletionContext? {
-        val link = markdownLink.find(lineBefore)
-        val (image, angle, value) = when {
-            link != null -> Triple(link.groupValues[1] == "!", link.groupValues[2] == "<", link.groupValues[3])
-            else -> markdownReference.find(lineBefore)?.let { Triple(false, it.groupValues[1] == "<", it.groupValues[2]) }
-                ?: return null
-        }
+    private fun markdownContext(lineBefore: String, lineAfter: String, references: Boolean): PathCompletionContext? {
+        val (image, angle, value) = markdownLink(lineBefore)
+            ?: markdownReference.takeIf { references }?.find(lineBefore)?.let { Triple(false, it.groupValues[1] == "<", it.groupValues[2]) }
+            ?: return null
         if (!isWorkspacePath(value) || value.startsWith("#")) return null
         val stops = if (angle) ">" else ")"
         val rest = lineAfter.takeWhile { !it.isWhitespace() && it !in stops }
@@ -426,6 +443,20 @@ object PathCompletion {
             PathCompletionSyntax.MARKDOWN_LINK, value, rest, quote = null,
             preferredExtensions = if (image) images else setOf(".md", ".markdown", ".mdx"),
         )
+    }
+
+    /**
+     * `[text](target` or `![alt](target` ending at the caret, found from the last `](` in one pass;
+     * a pattern that tried every `[` would be quadratic on a line of unclosed brackets.
+     */
+    private fun markdownLink(lineBefore: String): Triple<Boolean, Boolean, String>? {
+        val close = lineBefore.lastIndexOf("](")
+        if (close < 0) return null
+        val target = markdownLinkTarget.find(lineBefore.substring(close + 1)) ?: return null
+        val open = lineBefore.lastIndexOf('[', close - 1)
+        if (open < 0 || lineBefore.indexOf(']', open + 1) != close) return null
+        val image = open > 0 && lineBefore[open - 1] == '!'
+        return Triple(image, target.groupValues[1] == "<", target.groupValues[2])
     }
 
     /** The rest of a value after the caret, up to its closing quote (or terminator) and first whitespace. */

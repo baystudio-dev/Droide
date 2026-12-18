@@ -269,4 +269,31 @@ class PathCompletionTest {
         assertNull(detect("yaml", "name: Build docs", document = "a.yml"))
         assertNull(detect("python", "path = ./", document = "a.py"))
     }
+
+    @Test fun hostileLongLinesStayLinearAndNeverThrow() {
+        val cases = listOf(
+            Triple("markdown", "[".repeat(8000), ""),
+            Triple("makefile", "include " + "x ".repeat(3995), ""),
+            Triple("dockerfile", "COPY " + "--chown=1 ".repeat(790), ""),
+            Triple("shell", buildString { while (length < 8000) append("./a ") }, ""),
+            Triple("latex", "\\input{".repeat(1100), "}"),
+            Triple("python", "\"".repeat(7999) + "./", ""),
+            Triple("html", "<a ".repeat(2666), ""),
+            Triple("javascript", buildString { while (length < 8000) append("import a from\"./m\";f('./z');") } + "fetch('./", "')"),
+        )
+        fun runAll() = cases.forEach { (language, before, after) -> detect(language, before, after, document = "a/b.txt") }
+        runAll()
+        val start = System.nanoTime()
+        runAll()
+        val elapsedMs = (System.nanoTime() - start) / 1_000_000
+        assertTrue("8000-character lines took $elapsedMs ms", elapsedMs < 250)
+
+        // The rewritten detectors still read ordinary lines.
+        assertEquals("img/", detect("markdown", "a [b] ![logo](img/", ")", document = "README.md")!!.valueBeforeCursor)
+        assertTrue(".png" in detect("markdown", "![logo](img/", ")", document = "README.md")!!.preferredExtensions)
+        assertNull(detect("markdown", "[a]b](img/", ")", document = "README.md"))
+        assertEquals("rules/", detect("makefile", "-include common.mk  rules/", document = "Makefile")!!.valueBeforeCursor)
+        assertEquals("src/", detect("dockerfile", "COPY --chown=app:app  src/", document = "Dockerfile")!!.valueBeforeCursor)
+        assertNull(detect("dockerfile", "COPY a.txt dest/", document = "Dockerfile"))
+    }
 }

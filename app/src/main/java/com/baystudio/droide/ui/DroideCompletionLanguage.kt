@@ -110,7 +110,8 @@ internal class DroideCompletionLanguage(
     private val captureNativeCompletionEditor: (() -> NativeCompletionEditorCapture?)? = null,
     /** Lists a workspace-relative folder for path suggestions; null when it cannot be read. */
     private val pathEntries: ((String) -> List<PathEntry>?)? = null,
-    private val pathIcon: ((name: String, isDirectory: Boolean) -> Drawable?)? = null,
+    /** The icon for a listed entry; it may wait for a theme icon until the given System.nanoTime deadline. */
+    private val pathIcon: ((name: String, isDirectory: Boolean, deadlineNanos: Long) -> Drawable?)? = null,
 ) : EmptyLanguage() {
 
     private class PathListing(val directory: String, val readAtNanos: Long, val entries: List<PathEntry>)
@@ -360,10 +361,14 @@ internal class DroideCompletionLanguage(
         publisher.setComparator(Comparator { left, right ->
             (left.sortText ?: "9-${left.label}").compareTo(right.sortText ?: "9-${right.label}", ignoreCase = true)
         })
+        // One budget for the whole list: a cold icon cache must not hold the popup back.
+        val iconDeadline = System.nanoTime() + PATH_ICON_WAIT_BUDGET_NS
         suggestions.forEachIndexed { index, suggestion ->
+            // A newer keystroke cancels this request; stop decoding icons for a list nobody will see.
+            publisher.checkCancelled()
             publisher.addItem(DroidePathCompletionItem(
                 suggestion = suggestion,
-                icon = runCatching { pathIcon?.invoke(suggestion.label.removeSuffix("/"), suggestion.isDirectory) }.getOrNull(),
+                icon = runCatching { pathIcon?.invoke(suggestion.label.removeSuffix("/"), suggestion.isDirectory, iconDeadline) }.getOrNull(),
                 replacedBefore = context.fragment,
                 replacedAfter = context.valueAfterCursor,
                 sortKey = "0-${index.toString().padStart(3, '0')}-${suggestion.label}",
@@ -414,6 +419,7 @@ internal class DroideCompletionLanguage(
         const val PATH_CONTEXT_CHARS = 8_000
         const val PATH_STYLE_SCAN_LINES = 400
         const val PATH_LISTING_REUSE_NS = 1_500_000_000L
+        const val PATH_ICON_WAIT_BUDGET_NS = 120_000_000L
     }
 
     private fun CompletionCandidate.toSora(prefixLength: Int, key: String): CompletionItem {
