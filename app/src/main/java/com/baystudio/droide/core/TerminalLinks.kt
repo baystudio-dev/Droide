@@ -105,6 +105,13 @@ object TerminalLinks {
         return null // Trailing screen padding is not a link.
     }
 
+    /** The end of the delimiter-free token that holds [offset], the span [findAt] inspects. */
+    fun tokenEnd(text: String, offset: Int): Int {
+        var end = offset
+        while (end < text.length && !isDelimiter(text[end])) end++
+        return end
+    }
+
     private fun isDelimiter(char: Char): Boolean =
         char.isWhitespace() || char.isISOControl() || char == '<' || char == '>' || char == '"' || char == '`'
 

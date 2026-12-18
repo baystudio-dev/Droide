@@ -145,12 +145,10 @@ internal object AgentMarkdownParser {
     const val MAX_RENDER_NODES = 512
     const val MAX_INLINE_TOKENS = 768
 
-    private val heading = Regex("""^ {0,3}(#{1,6})[\t ]+(.+?)\s*#*\s*$""")
     private val unordered = Regex("""^\s{0,3}[-+*][\t ]+(.+)$""")
     private val ordered = Regex("""^\s{0,3}(\d{1,9})[.)][\t ]+(.+)$""")
     private val quote = Regex("""^\s{0,3}>[\t ]?(.*)$""")
     private val task = Regex("""^\[([ xX])][\t ]+(.+)$""")
-    private val horizontalRule = Regex("""^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$""")
 
     fun parse(markdown: String, maxRenderNodes: Int = MAX_RENDER_NODES): List<AgentMarkdownBlock> {
         if (markdown.isBlank()) return emptyList()
@@ -196,13 +194,13 @@ internal object AgentMarkdownParser {
                 continue
             }
 
-            val headingMatch = heading.matchEntire(line)
-            if (headingMatch != null) {
-                add(AgentMarkdownBlock.Heading(headingMatch.groupValues[1].length, headingMatch.groupValues[2]))
+            val parsedHeading = parseHeading(line)
+            if (parsedHeading != null) {
+                add(parsedHeading)
                 index++
                 continue
             }
-            if (horizontalRule.matches(line)) {
+            if (isHorizontalRule(line)) {
                 add(AgentMarkdownBlock.Rule)
                 index++
                 continue
@@ -278,6 +276,8 @@ internal object AgentMarkdownParser {
             return close
         }
 
+        // Links cannot start before this index: the rest of a token whose URL was already rejected.
+        var linkFreeUntil = 0
         var i = 0
         while (i < source.length) {
             if (out.size >= MAX_INLINE_TOKENS || scan.exhausted) {
@@ -381,7 +381,8 @@ internal object AgentMarkdownParser {
                 }
             }
 
-            if ((source.regionMatches(i, "https://", 0, 8, ignoreCase = true) ||
+            if (i >= linkFreeUntil &&
+                (source.regionMatches(i, "https://", 0, 8, ignoreCase = true) ||
                     source.regionMatches(i, "http://", 0, 7, ignoreCase = true)) &&
                 (i == 0 || !source[i - 1].isLetterOrDigit())
             ) {
@@ -392,6 +393,9 @@ internal object AgentMarkdownParser {
                     i += url.length
                     continue
                 }
+                // findAt reads the token's first scheme, so every later scheme in this token gets the
+                // same rejected answer. Skipping it keeps `http://http://…` linear instead of quadratic.
+                linkFreeUntil = TerminalLinks.tokenEnd(source, i)
             }
 
             plain.append(c)
@@ -577,8 +581,55 @@ internal object AgentMarkdownParser {
         return null
     }
 
+    /**
+     * An ATX heading: up to three spaces, one to six `#`, a space or tab, then the text. A closing
+     * `#` run counts only after a space or tab, so `## Using C#` keeps its `#`. One linear pass:
+     * the former pattern backtracked cubically over a long run of spaces inside the heading.
+     */
+    private fun parseHeading(line: String): AgentMarkdownBlock.Heading? {
+        var index = 0
+        while (index < 3 && index < line.length && line[index] == ' ') index++
+        val level = line.countRun(index, '#')
+        if (level !in 1..6) return null
+        index += level
+        if (index >= line.length || (line[index] != ' ' && line[index] != '\t')) return null
+        var end = line.length
+        while (end > index && line[end - 1].isMarkdownSpace()) end--
+        var closing = end
+        while (closing > index && line[closing - 1] == '#') closing--
+        if (closing < end && (line[closing - 1] == ' ' || line[closing - 1] == '\t')) {
+            end = closing
+            while (end > index && line[end - 1].isMarkdownSpace()) end--
+        }
+        var start = index
+        while (start < end && (line[start] == ' ' || line[start] == '\t')) start++
+        return if (start < end) AgentMarkdownBlock.Heading(level, line.substring(start, end)) else null
+    }
+
+    /**
+     * Three or more of one of `*`, `-` or `_`, with only whitespace between them, after at most
+     * three leading spaces. Counted in one pass: a regex repeating a group once per marker recursed
+     * once per marker and overflowed the stack on a long line of dashes.
+     */
+    private fun isHorizontalRule(line: String): Boolean {
+        var index = 0
+        while (index < 3 && index < line.length && line[index].isMarkdownSpace()) index++
+        val marker = line.getOrNull(index) ?: return false
+        if (marker != '*' && marker != '-' && marker != '_') return false
+        var count = 0
+        for (position in index until line.length) {
+            val char = line[position]
+            if (char == marker) count++ else if (!char.isMarkdownSpace()) return false
+        }
+        return count >= 3
+    }
+
+    /** The whitespace of a regex `\s`: space, tab, line feed, vertical tab, form feed, carriage return. */
+    private fun Char.isMarkdownSpace(): Boolean =
+        this == ' ' || this == '\t' || this == '\n' || this == '\u000B' || this == '\u000C' || this == '\r'
+
     private fun startsBlock(line: String): Boolean =
-        parseFence(line) != null || heading.matches(line) || horizontalRule.matches(line) ||
+        parseFence(line) != null || parseHeading(line) != null || isHorizontalRule(line) ||
             quote.matches(line) || parseListItem(line) != null
 
     private fun String.countRun(start: Int, char: Char): Int {
