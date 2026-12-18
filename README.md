@@ -108,6 +108,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and review g
 
 Use the [issue tracker](https://github.com/baystudio-dev/Droide/issues) for bugs and feature requests. Include your Droide version, Android version and steps to reproduce the problem. Remove credentials and private project content from attachments.
 
+## Acknowledgments
+
+Droide's code editor is built with [Sora Editor](https://github.com/Rosemoe/sora-editor), an Android code editor library. Thanks to Rosemoe and the Sora Editor contributors.
+
 ## License and services
 
 Droide-owned code is **LGPL-3.0-only**. See [LICENSE](LICENSE), [COPYING](COPYING), [COPYING.LESSER](COPYING.LESSER), [license scope](LICENSE_SCOPE.md) and [release obligations](RELEASE_AND_COMPLIANCE.md). Third-party components retain their own licenses; corresponding source, provenance and [notices](app/src/main/assets/legal/THIRD_PARTY_NOTICES.md) are included.
