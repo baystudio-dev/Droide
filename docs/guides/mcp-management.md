@@ -22,7 +22,9 @@ project by file name, ranked like Quick Open; like Quick Open, that search skips
 dependencies, ignored and sensitive files and Droide's own `.droide` data. `@src/`
 lists that folder, and choosing a folder keeps the mention open so its contents can
 be picked next. Names that start with a dot appear once the typed name does. A path
-with spaces or other separators is quoted, for example `@"docs/My notes.md"`.
+with spaces or other separators is quoted, for example `@"docs/My notes.md"`. A quoted
+folder is closed at once, `@"My Folder/"`, so text typed after a space stays outside the
+path; a name typed straight after its quote still filters the folder's contents.
 
 Choosing an entry inserts `@plugin/id`, `@mcp/server-name` or the project path at
 the current cursor; it does not send the draft, start a server or grant tool

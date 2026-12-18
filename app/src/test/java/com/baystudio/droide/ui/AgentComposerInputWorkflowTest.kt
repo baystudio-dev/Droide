@@ -136,7 +136,7 @@ class AgentComposerInputWorkflowTest {
         waitForText("My Folder/")
         compose.onNodeWithText("My Folder/", substring = false).performClick()
         waitForText("notes.txt")
-        compose.runOnIdle { assertEquals("@src/ui/MainScreen.kt and @\"My Folder/", draft.value) }
+        compose.runOnIdle { assertEquals("@src/ui/MainScreen.kt and @\"My Folder/\"", draft.value) }
         compose.onNodeWithText("notes.txt", substring = false).performClick()
         field.assertIsFocused()
         compose.runOnIdle {

@@ -35,11 +35,15 @@ class AgentPathMentionsTest {
         assertEquals("@src/main.kt", AgentPathMentions.token("src/main.kt", false))
         assertEquals("@src/ui/", AgentPathMentions.token("src/ui", true))
         assertEquals("@app/[id]/page.tsx", AgentPathMentions.token("app/[id]/page.tsx", false))
-        assertEquals("@\"My Folder/", AgentPathMentions.token("My Folder", true))
+        assertEquals("@\"My Folder/\"", AgentPathMentions.token("My Folder", true))
         assertEquals("@\"docs/My notes.md\"", AgentPathMentions.token("docs/My notes.md", false))
         assertEquals("@\"notes, draft.txt\"", AgentPathMentions.token("notes, draft.txt", false))
-        // The quoted folder is itself a mention query, so its contents list next.
+        // The quoted folder is itself a mention query, so its contents list next, and a name typed
+        // straight after its quote filters them.
         assertEquals(AgentPathMentionQuery("My Folder", ""), parse(AgentPathMentions.token("My Folder", true)))
+        assertEquals(AgentPathMentionQuery("My Folder", "no"), parse("@\"My Folder/\"no"))
+        assertEquals(AgentPathMentionQuery("My Folder/sub", "x"), parse("@\"My Folder/\"sub/x"))
+        for (closed in listOf("@\"notes.txt\"x", "@\"My Folder/\"a\"", "@\"\"")) assertNull(closed, parse(closed))
     }
 
     @Test fun folderEntriesMatchLikeTheEditorAndFoldersComeFirst() {

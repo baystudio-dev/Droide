@@ -75,18 +75,31 @@ internal object AgentComposerShortcuts {
         return AgentComposerQuery(start, caret, text.substring(start, caret))
     }
 
-    /** `@"…` before its closing quote: a project path with spaces, still being typed on this line. */
+    /**
+     * `@"…` before its closing quote: a project path with spaces, still being typed on this line.
+     * Also a picked folder, `@"My Folder/"`, which is closed at once so prose typed after it leaves
+     * a whole mention; a name typed straight after its quote, `@"My Folder/"no`, filters its contents.
+     */
     private fun quotedMention(text: String, caret: Int): AgentComposerQuery? {
-        val stop = maxOf(0, caret - MAX_TOKEN_CHARS - 2)
+        val stop = maxOf(0, caret - MAX_TOKEN_CHARS - 3)
         var index = caret - 1
+        var spaced = false
         while (index >= stop) {
             when (text[index]) {
                 '\n', '\r' -> return null
                 '"' -> {
                     val at = index - 1
-                    if (at < 0 || text[at] != '@' || (at > 0 && !text[at - 1].isWhitespace())) return null
-                    return AgentComposerQuery(at, caret, text.substring(at, caret))
+                    if (at >= 0 && text[at] == '@') {
+                        return if (at > 0 && !text[at - 1].isWhitespace()) null else AgentComposerQuery(at, caret, text.substring(at, caret))
+                    }
+                    if (spaced || at < 0 || text[at] != '/' || !text.substring(index + 1, caret).all(::isMentionChar)) return null
+                    val open = text.lastIndexOf('"', at)
+                    val start = open - 1
+                    if (open < 1 || open < stop || text[start] != '@' || (start > 0 && !text[start - 1].isWhitespace()) ||
+                        text.substring(open, at).any { it == '\n' || it == '\r' }) return null
+                    return AgentComposerQuery(start, caret, text.substring(start, caret))
                 }
+                else -> if (text[index].isWhitespace()) spaced = true
             }
             index--
         }

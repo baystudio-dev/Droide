@@ -45,7 +45,15 @@ internal object AgentPathMentions {
     /** The folder and fragment a mention token names, or null when it cannot name a project path. */
     fun parse(token: String): AgentPathMentionQuery? {
         if (!token.startsWith('@')) return null
-        val body = if (token.startsWith("@\"")) token.substring(2) else token.substring(1)
+        val body = if (!token.startsWith("@\"")) token.substring(1) else token.substring(2).let { quoted ->
+            val close = quoted.indexOf('"')
+            when {
+                close < 0 -> quoted
+                // A picked folder, `@"My Folder/"no`: what follows its quote names an entry inside it.
+                close > 0 && quoted[close - 1] == '/' -> quoted.removeRange(close, close + 1)
+                else -> return null
+            }
+        }
         if (body.any(::unrepresentable)) return null
         // `@./src` and `@/src` both start at the project root, as the agent reads them.
         val path = body.removePrefix("./").trimStart('/')
@@ -54,10 +62,13 @@ internal object AgentPathMentions {
         return AgentPathMentionQuery(segments.joinToString("/"), path.substringAfterLast('/'))
     }
 
-    /** The mention for [path]. A quoted folder stays open so the next level can be picked. */
+    /**
+     * The mention for [path]. A quoted folder is closed too, so prose typed after it cannot run
+     * into the path; the composer still lists its contents next.
+     */
     fun token(path: String, isDirectory: Boolean): String = when {
         path.all(AgentComposerShortcuts::isMentionChar) -> "@" + path + if (isDirectory) "/" else ""
-        isDirectory -> "@\"$path/"
+        isDirectory -> "@\"$path/\""
         else -> "@\"$path\""
     }
 

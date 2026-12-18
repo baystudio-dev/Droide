@@ -138,4 +138,28 @@ class AgentComposerShortcutsTest {
         val inside = requireNotNull(AgentComposerShortcuts.query(middle, 7))
         assertEquals("Fix @src/main.kt now" to 16, AgentComposerShortcuts.insert(middle, inside, file))
     }
+
+    @Test fun pickedQuotedFolderIsClosedSoProseAfterItLeavesAWholeMention() {
+        val folder = AgentComposerChoice(AgentPathMentions.token("My Folder", true), "My Folder/", "", path = "My Folder", isDirectory = true)
+        val file = AgentComposerChoice(AgentPathMentions.token("My Folder/notes.txt", false), "notes.txt", "My Folder",
+            path = "My Folder/notes.txt")
+        val typed = "Read @My"
+        val (opened, caret) = AgentComposerShortcuts.insert(typed, requireNotNull(AgentComposerShortcuts.query(typed, typed.length)), folder)
+        assertEquals("Read @\"My Folder/\"" to opened.length, opened to caret)
+        // Its contents list next, filtered by a name typed straight after the quote.
+        val listing = requireNotNull(AgentComposerShortcuts.query(opened, caret))
+        assertEquals(AgentComposerQuery(5, opened.length, "@\"My Folder/\""), listing)
+        val filtered = opened + "no"
+        val narrowed = requireNotNull(AgentComposerShortcuts.query(filtered, filtered.length))
+        assertEquals("@\"My Folder/\"no", narrowed.token)
+        assertEquals("Read @\"My Folder/notes.txt\" " to 28, AgentComposerShortcuts.insert(filtered, narrowed, file))
+        // Moving on with prose ends the suggestions and keeps the mention whole.
+        for (prose in listOf("$opened please review it", "$opened no more", "$opened,", "${opened}no?")) {
+            assertNull(prose, AgentComposerShortcuts.query(prose, prose.length))
+        }
+        // Only a closed folder, opened by `@"` at a word start on the same line, reopens.
+        for (other in listOf("say \"a/\"", "x@\"My Folder/\"", "@\"a\nb/\"", "@\"notes.txt\"")) {
+            assertNull(other, AgentComposerShortcuts.query(other, other.length))
+        }
+    }
 }

@@ -104,6 +104,11 @@ class PathCompletionTest {
         assertEquals(ModuleSpecifierEnding.JS, emitted.moduleEnding)
         assertEquals(listOf("util.js"), PathCompletion.suggestions(emitted, "src/index.ts", "src",
             entries("util.ts")).map { it.insertText })
+        // ES and CommonJS module files keep their own extensions: `.mts` is not a `.ts` file.
+        assertEquals(setOf("lib.mjs", "old.cjs", "a.mjs", "b.cjs"), PathCompletion.suggestions(emitted, "src/index.ts", "src",
+            entries("lib.mjs", "old.cjs", "a.mts", "b.cts")).map { it.insertText }.toSet())
+        assertEquals(setOf("lib.mjs", "old.cjs"), PathCompletion.suggestions(minimal, "src/index.ts", "src",
+            entries("lib.mjs", "old.cjs")).map { it.insertText }.toSet())
 
         assertEquals(ModuleSpecifierEnding.MINIMAL,
             PathCompletion.moduleEnding("javascript", "src/a.js", "import a from './a'\nimport b from '../b'"))

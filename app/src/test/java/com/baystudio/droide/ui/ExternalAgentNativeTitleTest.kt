@@ -108,4 +108,29 @@ class ExternalAgentNativeTitleTest {
         assertEquals("Early native title", reopened[spec.id].historyWindow?.summary?.title)
         reopened.close()
     }
+
+    /** A slow first write must not land after a newer title and bring the older name back. */
+    private class SlowFirstTitle(private val inner: PluginConversationHistory) : PluginConversationHistory by inner {
+        override suspend fun applyNativeTitle(agentId: String, nativeSessionId: String, localId: String?, title: String?): String? {
+            if (title == "New chat") delay(300)
+            return inner.applyNativeTitle(agentId, nativeSessionId, localId, title)
+        }
+    }
+
+    @Test fun theLatestOfTwoQuickTitlesIsTheOneSavedAndShown() = fixture { scope ->
+        val store = repository()
+        val host = Backend()
+        val controller = ExternalAgentSessionController(scope, history = SlowFirstTitle(store))
+        assertTrue(controller.submit(host, spec, "first line", WorkspaceAgentMode.EDIT))
+        controller.idle()
+        val id = requireNotNull(controller[spec.id].historyId)
+        val titles = requireNotNull(host.titles)
+        titles(spec.id, "native-1", "New chat")
+        titles(spec.id, "native-1", "Fix login bug")
+        controller.awaitTitle("Fix login bug")
+        delay(500)
+        assertEquals("Fix login bug", controller[spec.id].historyWindow?.summary?.title)
+        assertEquals("Fix login bug", requireNotNull(store.load(id)).summary.title)
+        controller.close()
+    }
 }

@@ -87,18 +87,24 @@ internal class ExternalIdeTools(
 
     override fun forAcp(session: AcpBrowserSession): ExternalIdeToolRegistry.Provider? {
         val browser = super.forAcp(session)
-        if (storage == null) return browser
+        if (storage == null && themes == null) return browser
         val base = browser ?: this
+        // Storage and theme calls take the prompt's mode; a Plan or Ask turn cannot change either.
+        val bound = setOf("droide_storage", "droide_theme")
         return object : ExternalIdeToolRegistry.Provider {
             override val definitions get() = base.definitions
             override fun close() = session.close()
             override suspend fun call(name: String, arguments: JsonObject): String {
-                if (name != "droide_storage") return base.call(name, arguments)
+                if (name !in bound) return base.call(name, arguments)
                 return session.use { turn, _ ->
-                    turn.grants.onRevoke(releaseAcpStorage)
+                    if (name == "droide_storage") turn.grants.onRevoke(releaseAcpStorage)
                     execute(name, arguments, turn)
                 }
             }
+
+            // Browser screenshots reach the client as images only through callResult.
+            override suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult =
+                if (name in bound) ExternalIdeToolResult(call(name, arguments)) else base.callResult(name, arguments)
         }
     }
 
@@ -147,7 +153,9 @@ internal class ExternalIdeTools(
                     null
                 }
                 "toolchain" -> requireNotNull(toolchain).invoke(arguments, AgentRequestProvenance.primary(approvalId), ::checkCurrent)
-                ThemeToolOperations.NAME -> ThemeToolOperations.execute(arguments, requireNotNull(themes), files, AgentMode.BUILD) { action, resource, summary ->
+                // A chat turn outside Edit mode may look at themes but not change them, as with storage.
+                ThemeToolOperations.NAME -> ThemeToolOperations.execute(arguments, requireNotNull(themes), files,
+                    if (turn == null || turn.mode == WorkspaceAgentMode.EDIT) AgentMode.BUILD else AgentMode.PLAN) { action, resource, summary ->
                     checkCurrent()
                     val approved = PermissionApprovalGate.approved(permissions, approvals, action, resource, reads.permissionScope,
                         "external_ide_read", "External CLI · $summary", resource, AgentRequestProvenance.primary(approvalId))
@@ -258,7 +266,8 @@ internal class ExternalIdeTools(
                 "create copies base (any theme) or uses background+foreground, plus colors. update patches a workspace/imported theme: colors sets keys (empty string removes), new_name renames. " +
                 "apply/apply_icons select themes; delete removes a workspace/imported theme; import installs a .json/.zip from a visible Droide editor project path (CLI working copy may differ: synchronize first). " +
                 "Built-in Droide themes (droide-dark, droide-light, matrix, tokyonight) are read-only and never changed or deleted: create a copy with a new name and edit it. " +
-                "Colors are #RRGGBB or #RRGGBBAA. apply=true selects the result. Requests allow 4096 UTF-8 bytes: send a few colors per update. Load skill droide-theme-creator for artwork themes."
+                "Colors are #RRGGBB or #RRGGBBAA. apply=true selects the result. Requests allow 4096 UTF-8 bytes: send a few colors per update. Load skill droide-theme-creator for artwork themes. " +
+                "In a Droide chat, only an Edit-mode turn can change themes; Plan and Ask turns can use status and read."
             "storage" -> "Access Android shared files including /sdcard/Download. status/locations checks the current grant and volume paths on each call. Use absolute device paths and project-relative import destinations/export sources. " +
                 "Page with next_cursor or the read offset. Writes and copies need new files. For move/delete supply the version from stat. Move within one volume. Delete retains a recovery copy. Android and agent permissions apply outside project Undo."
             "document" -> "Inspect, read or edit PDF/DOCX files in the Droide project. Load the documents skill first. Status checks dependencies. Scans need OCR or visual inspection. " +

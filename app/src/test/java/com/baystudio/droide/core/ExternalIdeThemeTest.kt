@@ -1,6 +1,7 @@
 package com.baystudio.droide.core
 
 import java.io.File
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -46,6 +47,61 @@ class ExternalIdeThemeTest {
             assertTrue(denied, denied.contains("DENIED"))
             assertFalse(File(f.root, ".droide/theme.json").exists())
             assertTrue(f.call("droide_theme", buildJsonObject { put("operation", "read"); put("name", "matrix") }).contains("#00FF00"))
+        }
+    }
+
+    @Test fun anAcpPlanTurnReadsThemesButOnlyAnEditTurnChangesThem() = runBlocking {
+        ExternalIdeFixture(includeThemes = true).use { f ->
+            val session = AcpBrowserSession(coroutineContext.job)
+            val acp = ExternalIdeToolRegistry.forAcp(f.binding, session)
+            suspend fun theme(args: JsonObject) = ExternalIdeToolRegistry.call(f.binding.workspaceId, acp.token, "droide_theme", args)
+            val create = buildJsonObject {
+                put("operation", "create"); put("name", "Plan Copy"); put("base", "matrix")
+            }
+            try {
+                session.begin("plan-turn", WorkspaceAgentMode.PLAN)
+                assertTrue(theme(buildJsonObject { put("operation", "status") }).contains("droide-dark"))
+                val refused = runCatching { theme(create) }.exceptionOrNull()?.message.orEmpty()
+                assertTrue(refused, refused.contains("Build mode"))
+                assertFalse(File(f.root, ".droide/themes/plan-copy.json").exists())
+                session.begin("edit-turn", WorkspaceAgentMode.EDIT)
+                theme(create)
+                assertTrue(File(f.root, ".droide/themes/plan-copy.json").isFile)
+                // A terminal CLI outside any chat turn keeps full access, as before.
+                session.end()
+                assertTrue(runCatching { theme(buildJsonObject { put("operation", "status") }) }.isFailure)
+                assertTrue(f.call("droide_theme", buildJsonObject { put("operation", "status") }).contains("Plan Copy"))
+            } finally { session.close() }
+        }
+    }
+
+    @Test fun theAcpConnectionStillDeliversBrowserScreenshotsAsImages() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("acp-image-forward").toFile()
+        val browser = AcpBrowserTool.withResults(enabled = { true }, release = {}) { _, _, _ ->
+            ExternalIdeToolResult("{\"attached\":true}", ExternalIdeImage("image/jpeg", "AAAA"))
+        }
+        val provider = ExternalIdeTools(FileRepository(root), null, object : LspManager {
+            override val diagnostics = kotlinx.coroutines.flow.MutableStateFlow<Map<String, List<LspDiagnostic>>>(emptyMap())
+            override suspend fun diagnose(relPath: String) = "unused"
+            override suspend fun lsp(op: String, path: String, line: Int, col: Int) = "unused"
+        }, PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW))), ApprovalManager(), {},
+            themes = WorkspaceThemeAuthoring(ThemeManager(root)) { root.resolve("cache").apply { mkdirs() } }, acpBrowser = browser,
+            // As in the app, where shared storage is always present and its ACP wrapper sits in front of the browser.
+            storage = com.baystudio.droide.core.storage.StorageOperationService(object : com.baystudio.droide.core.storage.StorageAccessSource {
+                private val none = com.baystudio.droide.core.storage.StorageAccessSnapshot(false, false, false, emptyList(), 0)
+                override fun refresh() = none
+                override fun requireCurrent(snapshot: com.baystudio.droide.core.storage.StorageAccessSnapshot) = Unit
+            }, FileRepository(root)))
+        val binding = ExternalIdeToolRegistry.bind("acp-image-forward-${root.name}", root, provider)
+        val session = AcpBrowserSession(coroutineContext.job)
+        try {
+            val acp = ExternalIdeToolRegistry.forAcp(binding, session)
+            session.begin("screenshot-turn", WorkspaceAgentMode.EDIT)
+            val result = ExternalIdeToolRegistry.callResult(binding.workspaceId, acp.token, "droide_browser",
+                buildJsonObject { put("operation", "screenshot") })
+            assertEquals("AAAA", result.image?.base64)
+        } finally {
+            session.close(); ExternalIdeToolRegistry.unbind(binding); PathSecurity.deleteTreeNoFollow(root)
         }
     }
 }

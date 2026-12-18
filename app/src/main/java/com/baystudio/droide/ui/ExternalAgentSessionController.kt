@@ -268,6 +268,14 @@ internal class ExternalAgentSessionController(
     private val shownTitles = object : LinkedHashMap<String, String>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 32
     }
+    /**
+     * CLI titles are saved one at a time, and only the latest one per session is saved: a title
+     * sent just before another cannot finish its disk write later and bring the older name back.
+     */
+    private val titleOrder = Mutex()
+    private val titleRevisions = object : LinkedHashMap<String, Long>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
+    }
     private var steerRequestJob: Job? = null
     private var stopJob: Job? = null
     private val auxiliaryJobs = linkedSetOf<Job>()
@@ -418,7 +426,15 @@ internal class ExternalAgentSessionController(
         titleHost?.setSessionTitleListener(null)
         titleHost = host
         host.setSessionTitleListener { agentId, sessionId, title ->
-            if (!closed) scope.launch { applyNativeTitle(agentId, sessionId, title) }
+            if (!closed) {
+                val key = "$agentId\u0000$sessionId"
+                val revision = synchronized(titleRevisions) { ((titleRevisions[key] ?: 0L) + 1).also { titleRevisions[key] = it } }
+                scope.launch {
+                    titleOrder.withLock {
+                        if (synchronized(titleRevisions) { titleRevisions[key] } == revision) applyNativeTitle(agentId, sessionId, title)
+                    }
+                }
+            }
         }
     }
 
