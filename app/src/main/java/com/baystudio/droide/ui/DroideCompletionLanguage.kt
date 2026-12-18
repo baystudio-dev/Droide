@@ -318,8 +318,9 @@ internal class DroideCompletionLanguage(
     }
 
     /**
-     * Inside a path value (HTML `src`/`href`, CSS `url()`/`@import`, a relative module specifier or a
-     * Markdown link) the folder's entries are the only useful suggestions, as in VS Code. Returns
+     * Inside a path value (HTML `src`/`href`, CSS `url()`/`@import`, a relative module specifier, a
+     * Markdown link, an include directive, or a `./` string or word) the folder's entries are the
+     * only useful suggestions, as in VS Code. Returns
      * false to fall back to the ordinary providers when the value is not a path or nothing matches.
      */
     private fun publishPathCompletions(

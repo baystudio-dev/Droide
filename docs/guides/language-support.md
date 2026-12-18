@@ -23,10 +23,31 @@ Typing a path in one of these places lists the files and folders of the project 
 | CSS, SCSS and Less `url()` and `@import`, `@use`, `@forward`, including `<style>` blocks and `style` attributes | `background: url(img/` |
 | Relative module specifiers in `import`, `export … from`, `import()` and `require()` | `import { snake } from './` |
 | Markdown links, images and link references | `![logo](assets/` |
+| C, C++ and Objective-C `#include "…"` and `#import "…"` | `#include "utils/` |
+| Dart `import`, `export` and `part`, once the path has a `/` | `import 'src/` |
+| Ruby `require_relative` (inserted without `.rb`) | `require_relative "lib/` |
+| Rust `include!`, `include_str!`, `include_bytes!` and `#[path = "…"]` | `include_str!("../assets/` |
+| PHP `include` and `require`, including `__DIR__ . '/…'` | `require_once __DIR__ . '/inc/` |
+| LaTeX `\input`, `\include` and `\subfile` (inserted without `.tex`), `\includegraphics`, `\bibliography` and `\addbibresource` | `\includegraphics{figures/` |
+| Zig `@embedFile` | `@embedFile("assets/` |
+| Shell `source` and `.`, Dockerfile `COPY` and `ADD` sources, Makefile `include` | `source ./lib/` |
+| A string that starts with `./` or `../`, in any language except plain text, Markdown and LaTeX | `open("./data/` |
+| An unquoted `./` or `../` value in shell scripts, YAML, INI, properties, Dockerfiles, Makefiles, CMake and PowerShell | `build: ./services/` |
 
-- **Resolving paths.** A path resolves against the folder of the open file. A path that starts with `/` resolves against the project root. Paths outside the project, URLs, anchors and template expressions get no suggestions.
+- **Resolving paths.** A path resolves against the folder of the open file. A path that starts with `/` resolves against the project root. There are three exceptions:
+  - After PHP's `__DIR__ .`, a leading `/` means the folder of the open file.
+  - In a Dockerfile, `COPY` and `ADD` sources resolve against the Dockerfile's folder, the usual build context. `COPY --from=…` gets no suggestions.
+  - In files under `.github/`, a `./` value resolves against the project root, as GitHub Actions does.
+- **What is not a path.** These get no suggestions:
+  - paths outside the project
+  - URLs and anchors
+  - template expressions
+  - values built at run time, such as `$dir/`, `~/`, `{name}/` or a glob with `*`
+  - text in comments
+
+  When no entry matches what you typed, the usual suggestions appear instead.
 - **Picking an entry.** Picking a folder adds `/` and shows its contents. Picking an entry replaces the rest of the value after the caret, as in VS Code.
-- **What is listed.** The folder list leaves out hidden entries and the open file. Files that fit the element come first. For example, `<link rel="stylesheet">` lists style sheets first, `<script src>` lists scripts first, and `<img src>` lists images first.
+- **What is listed.** The folder list leaves out the open file. Hidden entries such as `.github/` appear once the typed name starts with a dot. In an unquoted value, names with spaces are left out, except in shell scripts, where spaces and shell characters are escaped with a backslash. Files that fit the element come first. For example, `<link rel="stylesheet">` lists style sheets first, `<script src>` lists scripts first, and `<img src>` lists images first.
 - **SCSS partials.** `@use` and `@import` in SCSS insert a partial such as `_vars.scss` as `vars`.
 - **Module file extensions.** Module specifiers follow the style the file already uses. When the file has no relative imports yet:
   - JavaScript files and inline scripts keep the full file name, as browsers and Node.js require.

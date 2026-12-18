@@ -136,4 +136,32 @@ class PathCompletionWorkflowTest {
             editor.release(); ShadowLooper.idleMainLooper()
         }
     }
+
+    @Test fun aDotSlashStringInAnyLanguageListsItsFolderAndAShellWordIsEscaped() {
+        val editor = CodeEditor(RuntimeEnvironment.getApplication())
+        try {
+            val head = "rows = open(\"./da"
+            editor.setText(head + "ta.csv\").read()\n")
+            val requested = ArrayList<String>()
+            val python = DroideCompletionLanguage("tools/main.py", "python", NoServer(), style,
+                pathEntries = { directory ->
+                    requested += directory
+                    listOf(PathEntry("data", true), PathEntry("data.csv", false), PathEntry("main.py", false))
+                })
+            val publisher = complete(python, editor, 0, head.length)
+            assertEquals(listOf("tools"), requested)
+            assertEquals(listOf("data/", "data.csv"), publisher.items.map { it.label.toString() })
+            publisher.items[1].performCompletion(editor, editor.text, 0, head.length)
+            assertEquals("rows = open(\"./data.csv\").read()\n", editor.text.toString())
+
+            val word = "cp ./my"
+            editor.setText(word)
+            val shell = DroideCompletionLanguage("build.sh", "shell", NoServer(), style,
+                pathEntries = { listOf(PathEntry("my notes.txt", false)) })
+            complete(shell, editor, 0, word.length).items.single().performCompletion(editor, editor.text, 0, word.length)
+            assertEquals("cp ./my\\ notes.txt", editor.text.toString())
+        } finally {
+            editor.release(); ShadowLooper.idleMainLooper()
+        }
+    }
 }

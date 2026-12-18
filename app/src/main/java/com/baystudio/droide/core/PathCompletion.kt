@@ -1,7 +1,11 @@
 package com.baystudio.droide.core
 
-/** The literal kind that owns a path value. Each kind has its own value boundaries and escaping. */
-enum class PathCompletionSyntax { HTML_ATTRIBUTE, CSS_URL, CSS_IMPORT, MODULE, MARKDOWN_LINK }
+/**
+ * The literal kind that owns a path value. Each kind has its own value boundaries and escaping.
+ * [INCLUDE] is a language's own file reference such as `#include "…"`; [STRING] is any quoted string
+ * that starts with `./` or `../`; [WORD] is an unquoted `./` or `../` argument or value.
+ */
+enum class PathCompletionSyntax { HTML_ATTRIBUTE, CSS_URL, CSS_IMPORT, MODULE, MARKDOWN_LINK, INCLUDE, STRING, WORD }
 
 /** How a module specifier names a script file: as listed, without script extensions, or with emitted `.js`. */
 enum class ModuleSpecifierEnding { KEEP, MINIMAL, JS }
@@ -18,6 +22,14 @@ data class PathCompletionContext(
     val preferredExtensions: Set<String> = emptySet(),
     val moduleEnding: ModuleSpecifierEnding = ModuleSpecifierEnding.KEEP,
     val scssPartials: Boolean = false,
+    /** File extensions the language leaves out, such as `.rb` for `require_relative`. */
+    val dropExtensions: Set<String> = emptySet(),
+    /** A leading `/` means the document folder, as after PHP's `__DIR__ .`, not the workspace root. */
+    val rootedFromDocument: Boolean = false,
+    /** Unquoted shell words escape spaces and shell syntax with a backslash. */
+    val escapeShell: Boolean = false,
+    /** `./` means the workspace root, as for GitHub Actions `uses: ./…`, not the document folder. */
+    val relativeToWorkspaceRoot: Boolean = false,
 ) {
     val directoryPart: String get() = valueBeforeCursor.substring(0, valueBeforeCursor.lastIndexOf('/') + 1)
     val fragment: String get() = valueBeforeCursor.substring(valueBeforeCursor.lastIndexOf('/') + 1)
@@ -35,7 +47,8 @@ data class PathSuggestion(
 
 /**
  * Workspace path suggestions for HTML path attributes, CSS `url()` and `@import`, relative
- * module specifiers and Markdown links. Values resolve against the document folder, or against
+ * module specifiers, Markdown links, language include directives, and any string or unquoted
+ * value that starts with `./` or `../`. Values resolve against the document folder, or against
  * the workspace root when they start with `/`. Nothing resolves outside the workspace.
  */
 object PathCompletion {
@@ -65,7 +78,29 @@ object PathCompletion {
         "video" to setOf("src", "poster"), "image" to setOf("href", "xlink:href"), "use" to setOf("href", "xlink:href"),
     )
 
+    /** Single quotes are not string delimiters here (lifetimes, primes, quoting) or prose apostrophes. */
+    private val doubleQuoteOnly = setOf("rust", "clojure", "haskell")
+    private val backtickStrings = setOf("javascript", "typescript", "react", "vue", "svelte", "html", "go", "shell")
+    private val noGenericStrings = setOf("plaintext", "markdown", "latex")
+    /** Backslash is a path separator or literal here: `"C:\dir\"` must not keep the string open. */
+    private val noBackslashEscape = setOf("powershell", "batch", "sql", "vim")
+    private val unquotedWordLanguages = setOf("shell", "yaml", "ini", "properties", "dockerfile", "makefile", "cmake", "powershell")
+    private val headers = setOf(".h", ".hh", ".hpp", ".hxx", ".h++", ".inc", ".inl", ".ipp", ".tpp")
+    private const val WORD_STOPS = "\"'`,;|&<>()[]{}#"
+
     private val schemePrefix = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+    private val cInclude = Regex("""^\s*#\s*(?:include|import)\s*"([^"\r\n]*)$""")
+    private val dartDirective = Regex("""^\s*(?:import|export|part(?:\s+of)?)\s+(['"])([^'"\r\n]*)$""")
+    private val rubyRelative = Regex("""\brequire_relative\s*\(?\s*(['"])([^'"\r\n]*)$""")
+    private val rustInclude = Regex("""\binclude(_str|_bytes)?!\s*\(\s*"([^"\r\n]*)$""")
+    private val rustPath = Regex("""#\[\s*path\s*=\s*"([^"\r\n]*)$""")
+    private val phpInclude = Regex("""\b(?:include|require)(?:_once)?\b\s*\(?\s*(__DIR__\s*\.\s*)?(['"])([^'"\r\n]*)$""", RegexOption.IGNORE_CASE)
+    private val latexInclude = Regex("""\\(input|include|includeonly|subfile|includegraphics|includepdf|includesvg|lstinputlisting|verbatiminput|bibliography|addbibresource)\*?(?:\[[^\]\r\n]*])?\{([^{}\r\n]*)$""")
+    private val shellSource = Regex("""(?:^|[;&|(]|\bthen|\bdo|\belse)\s*(?:source|\.)\s+(['"]?)([^\s'";&|<>()]*)$""")
+    private val dockerCopy = Regex("""^\s*(?:COPY|ADD)\s+(?:--\S+\s+)*([^\s"'\[]*)$""", RegexOption.IGNORE_CASE)
+    private val zigEmbed = Regex("""@embedFile\(\s*"([^"\r\n]*)$""")
+    private val makeInclude = Regex("""^\s*-?s?include\s+(?:\S+\s+)*(\S*)$""")
+    private val unquotedRelative = Regex("""(?:^|[\s=:,\[(])(\.\.?/[^\s'"`,;|&<>()\[\]{}#]*)$""")
     private val moduleSpecifier = Regex("""(?:\bfrom|\bimport(?:\s*\()?|\brequire\s*\()\s*(['"`])([^'"`\r\n]*)$""")
     private val cssUrl = Regex("""\burl\(\s*(['"]?)([^'"()\r\n]*)$""", RegexOption.IGNORE_CASE)
     private val cssImport = Regex("""@(?:import|use|forward)\s+(['"])([^'"\r\n]*)$""")
@@ -86,6 +121,20 @@ object PathCompletion {
         before: String,
         after: String,
         documentSample: () -> String = { "" },
+    ): PathCompletionContext? = detectContext(languageId, documentPath, before, after, documentSample)?.ready()?.let { context ->
+        // GitHub resolves `./` in workflow and action files against the repository root.
+        val github = languageId.equals("yaml", ignoreCase = true) &&
+            documentPath.replace('\\', '/').trimStart('/').startsWith(".github/")
+        if (github && context.syntax in setOf(PathCompletionSyntax.STRING, PathCompletionSyntax.WORD))
+            context.copy(relativeToWorkspaceRoot = true) else context
+    }
+
+    private fun detectContext(
+        languageId: String,
+        documentPath: String,
+        before: String,
+        after: String,
+        documentSample: () -> String,
     ): PathCompletionContext? {
         val language = languageId.lowercase()
         val lineBefore = before.substringAfterLast('\n')
@@ -100,7 +149,118 @@ object PathCompletion {
             moduleContext(language, documentPath, lineBefore, lineAfter, documentSample)?.let { return it }
         }
         if (language == "markdown") markdownContext(lineBefore, lineAfter)?.let { return it }
+        includeContext(language, lineBefore, lineAfter)?.let { return it }
+        val string = openString(language, lineBefore)
+        if (string != null) {
+            return if (language in noGenericStrings) null else stringContext(string.first, string.second, lineAfter)
+        }
+        if (language in unquotedWordLanguages) wordContext(language, lineBefore, lineAfter)?.let { return it }
         return null
+    }
+
+    /** A lone `.` or `..` is not a folder yet; VS Code waits for the `/` as well. */
+    private fun PathCompletionContext.ready(): PathCompletionContext? =
+        takeIf { valueBeforeCursor != "." && valueBeforeCursor != ".." }
+
+    /** File references each language resolves against the including file's folder. */
+    private fun includeContext(language: String, lineBefore: String, lineAfter: String): PathCompletionContext? {
+        fun quoted(value: String, quote: Char, preferred: Set<String> = emptySet(), drop: Set<String> = emptySet(),
+                   rootedFromDocument: Boolean = false): PathCompletionContext? =
+            if (!isPlainPath(value)) null else PathCompletionContext(
+                PathCompletionSyntax.INCLUDE, value, valueRest(lineAfter, quote, ""), quote,
+                preferredExtensions = preferred, dropExtensions = drop, rootedFromDocument = rootedFromDocument,
+            ).ready()
+        fun word(value: String, preferred: Set<String> = emptySet(), drop: Set<String> = emptySet(), stops: String = WORD_STOPS,
+                 rootedFromDocument: Boolean = false) =
+            if (!isPlainPath(value)) null else PathCompletionContext(
+                PathCompletionSyntax.INCLUDE, value, lineAfter.takeWhile { !it.isWhitespace() && it !in stops }, null,
+                preferredExtensions = preferred, dropExtensions = drop, escapeShell = language == "shell",
+                rootedFromDocument = rootedFromDocument,
+            ).ready()
+        return when (language) {
+            "c", "cpp", "objectivec" -> cInclude.find(lineBefore)?.let { quoted(it.groupValues[1], '"', headers) }
+            // Until a `/` is typed the Dart analysis server's `package:` suggestions stay in charge.
+            "dart" -> dartDirective.find(lineBefore)?.takeIf { '/' in it.groupValues[2] }
+                ?.let { quoted(it.groupValues[2], it.groupValues[1].first(), setOf(".dart")) }
+            "ruby" -> rubyRelative.find(lineBefore)?.let { quoted(it.groupValues[2], it.groupValues[1].first(), setOf(".rb"), setOf(".rb")) }
+            "rust" -> rustInclude.find(lineBefore)?.let { quoted(it.groupValues[2], '"', if (it.groupValues[1].isEmpty()) setOf(".rs") else emptySet()) }
+                ?: rustPath.find(lineBefore)?.let { quoted(it.groupValues[1], '"', setOf(".rs")) }
+            "php" -> phpInclude.find(lineBefore)?.let {
+                quoted(it.groupValues[3], it.groupValues[2].first(), setOf(".php", ".inc", ".phtml"),
+                    rootedFromDocument = it.groupValues[1].isNotEmpty())
+            }
+            "latex" -> latexInclude.find(lineBefore)?.let { match ->
+                val command = match.groupValues[1]
+                val value = match.groupValues[2].substringAfterLast(',').trimStart()
+                when (command) {
+                    "includegraphics", "includesvg", "includepdf" -> word(value, images + ".pdf" + ".eps", stops = "},")
+                    "bibliography" -> word(value, setOf(".bib"), setOf(".bib"), stops = "},")
+                    "addbibresource" -> word(value, setOf(".bib"), stops = "},")
+                    "lstinputlisting", "verbatiminput" -> word(value, stops = "},")
+                    else -> word(value, setOf(".tex"), setOf(".tex"), stops = "},")
+                }
+            }
+            "shell" -> shellSource.find(lineBefore)?.let { match ->
+                val quote = match.groupValues[1].firstOrNull()
+                if (quote != null) quoted(match.groupValues[2], quote, setOf(".sh", ".bash", ".zsh"))
+                else word(match.groupValues[2], setOf(".sh", ".bash", ".zsh"))
+            }
+            // Sources come from the build context, usually the Dockerfile's folder, where `/` is that folder too.
+            // `--from` copies out of another image or stage, which is not in the workspace.
+            "dockerfile" -> dockerCopy.find(lineBefore)?.takeUnless { Regex("""\s--from[=\s]""", RegexOption.IGNORE_CASE).containsMatchIn(lineBefore) }
+                ?.let { word(it.groupValues[1], rootedFromDocument = true) }
+            "zig" -> zigEmbed.find(lineBefore)?.let { quoted(it.groupValues[1], '"') }
+            "makefile" -> makeInclude.find(lineBefore)?.let { word(it.groupValues[1], setOf(".mk", ".mak")) }
+            else -> null
+        }
+    }
+
+    /** The string the caret is in on this line, as its quote and the text from the quote to the caret. */
+    private fun openString(language: String, lineBefore: String): Pair<Char, String>? {
+        val quotes = when (language) {
+            in doubleQuoteOnly -> "\""
+            in backtickStrings -> "\"'`"
+            else -> "\"'"
+        }
+        var quote: Char? = null
+        var start = 0
+        var index = 0
+        while (index < lineBefore.length) {
+            val c = lineBefore[index]
+            if (quote == null) {
+                if (c in quotes) { quote = c; start = index + 1 }
+            } else if (c == escapeFor(language, quote)) {
+                index++
+            } else if (c == quote) {
+                quote = null
+            }
+            index++
+        }
+        return quote?.let { it to lineBefore.substring(start) }
+    }
+
+    /** The character that escapes the next one inside a [quote] string, or null when none does. */
+    private fun escapeFor(language: String, quote: Char): Char? = when {
+        language == "powershell" -> if (quote == '"') '`' else null
+        language in noBackslashEscape -> null
+        language == "shell" && quote == '\'' -> null
+        else -> '\\'
+    }
+
+    /** Any quoted string that starts with `./` or `../`, as the Path Intellisense extension does. */
+    private fun stringContext(quote: Char, value: String, lineAfter: String): PathCompletionContext? {
+        if (!(value.startsWith("./") || value.startsWith("../")) || !isPlainPath(value)) return null
+        return PathCompletionContext(PathCompletionSyntax.STRING, value, valueRest(lineAfter, quote, ""), quote)
+    }
+
+    /** An unquoted `./` or `../` value or argument in shell scripts and configuration files. */
+    private fun wordContext(language: String, lineBefore: String, lineAfter: String): PathCompletionContext? {
+        val value = unquotedRelative.find(lineBefore)?.groupValues?.get(1) ?: return null
+        if (!isPlainPath(value)) return null
+        return PathCompletionContext(
+            PathCompletionSyntax.WORD, value, lineAfter.takeWhile { !it.isWhitespace() && it !in WORD_STOPS }, null,
+            escapeShell = language == "shell",
+        )
     }
 
     private class OpenAttribute(val tag: String, val attribute: String, val quote: Char?, val valueStart: Int,
@@ -285,6 +445,13 @@ object PathCompletion {
     }
 
     /**
+     * Values outside markup and CSS are often built at run time: `$dir/`, `~/`, `{name}/` or a glob
+     * name no folder in the workspace, so they get no suggestions.
+     */
+    private fun isPlainPath(value: String): Boolean =
+        isWorkspacePath(value) && !value.startsWith("~") && value.none { it in "\$*{}`" }
+
+    /**
      * Follows the style of relative specifiers the document already uses. Without one, plain
      * JavaScript and inline scripts keep file names (valid for browser and Node modules), while
      * TypeScript and component files drop script extensions as bundlers resolve them.
@@ -321,10 +488,12 @@ object PathCompletion {
      */
     fun resolveDirectory(documentPath: String, context: PathCompletionContext): String? {
         val raw = context.directoryPart
-        val part = if (context.syntax == PathCompletionSyntax.MODULE) raw else percentDecode(raw) ?: return null
+        val urlSyntax = context.syntax in setOf(PathCompletionSyntax.HTML_ATTRIBUTE, PathCompletionSyntax.CSS_URL,
+            PathCompletionSyntax.CSS_IMPORT, PathCompletionSyntax.MARKDOWN_LINK)
+        val part = if (urlSyntax) percentDecode(raw) ?: return null else raw
         if ('\u0000' in part || '\\' in part) return null
         val segments = ArrayList<String>()
-        if (!part.startsWith("/")) {
+        if ((!part.startsWith("/") || context.rootedFromDocument) && !context.relativeToWorkspaceRoot) {
             documentPath.replace('\\', '/').trim('/').split('/').dropLast(1).filterTo(segments, String::isNotEmpty)
         }
         for (segment in part.split('/')) {
@@ -351,10 +520,14 @@ object PathCompletion {
     ): List<PathSuggestion> {
         val fragment = context.fragment
         val self = documentPath.replace('\\', '/').trim('/')
+        // Hidden entries appear once the fragment itself starts with a dot, as in `./.github/`.
+        val showHidden = fragment.startsWith('.')
+        val escapes = context.escapeShell || (context.syntax == PathCompletionSyntax.CSS_URL && context.quote == null)
         return entries.asSequence()
-            .filter { it.name.isNotEmpty() && !it.name.startsWith('.') }
+            .filter { it.name.isNotEmpty() && (showHidden || !it.name.startsWith('.')) }
+            .filter { context.quote != null || escapes || it.name.none(Char::isWhitespace) }
             .filter { it.isDirectory || (if (directory.isEmpty()) it.name else "$directory/${it.name}") != self }
-            .filter { entry -> entry.name.none { it == '\n' || it == '\r' || it == context.quote } }
+            .filter { entry -> entry.name.none { it == '\n' || it == '\r' || it == context.quote || (it == '\\' && !context.escapeShell) } }
             .mapNotNull { entry ->
                 val insert = insertText(context, entry)
                 val score = listOf(matchScore(fragment, entry.name), matchScore(fragment, insert.removeSuffix("/")))
@@ -380,7 +553,8 @@ object PathCompletion {
                 if (context.scssPartials && name.startsWith("_") && name.endsWith(".scss", ignoreCase = true) && name.length > 6)
                     name.substring(1, name.length - 5) else name
             PathCompletionSyntax.MODULE -> moduleName(name, context.moduleEnding)
-            else -> name
+            else -> context.dropExtensions.firstOrNull { name.endsWith(it, ignoreCase = true) && name.length > it.length }
+                ?.let { name.dropLast(it.length) } ?: name
         }
         return escape(context, text)
     }
@@ -404,10 +578,13 @@ object PathCompletion {
         }
     }
 
-    /** Unquoted CSS `url()` values escape the characters that would end them. */
-    private fun escape(context: PathCompletionContext, text: String): String =
-        if (context.syntax == PathCompletionSyntax.CSS_URL && context.quote == null)
-            text.replace(Regex("""([\s(),"'])"""), "\\\\$1") else text
+    /** Unquoted CSS `url()` values and shell words escape the characters that would end them. */
+    private fun escape(context: PathCompletionContext, text: String): String = when {
+        context.syntax == PathCompletionSyntax.CSS_URL && context.quote == null ->
+            text.replace(Regex("""([\s(),"'])"""), "\\\\$1")
+        context.escapeShell && context.quote == null -> text.replace(Regex("""([\s'"\\`&;|<>()*?!#~{}\[\]$])"""), "\\\\$1")
+        else -> text
+    }
 
     /** Lower is better; null hides the entry. Mirrors the editor's prefix, word and subsequence matching. */
     private fun matchScore(fragment: String, name: String): Int? {

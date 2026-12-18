@@ -48,7 +48,9 @@ class PathCompletionTest {
         assertNull(detect("html", "<a href=\"mailto:"))
         assertNull(detect("html", "<img src=\"{{ asset }}/"))
         assertNull(detect("html", "<a href=\"x\">text "))
-        assertNull(detect("javascript", "const a = \"./"))
+        assertNull(detect("javascript", "const a = \"hello"))
+        // A plain string that starts with ./ is a path, but not a module specifier.
+        assertEquals(PathCompletionSyntax.STRING, detect("javascript", "const a = \"./")!!.syntax)
     }
 
     @Test fun cssUrlAndImportsIncludingHtmlStyleAttributes() {
@@ -142,5 +144,129 @@ class PathCompletionTest {
         val self = detect("html", "<a href=\"", "\">", document = "index.html")!!
         assertEquals(listOf("about.html"), PathCompletion.suggestions(self, "index.html", "",
             entries("index.html", "about.html")).map { it.label })
+    }
+
+    @Test fun includeDirectivesFollowEachLanguage() {
+        val c = detect("c", "#include \"", "\"", document = "src/main.c")!!
+        assertEquals(PathCompletionSyntax.INCLUDE, c.syntax)
+        assertEquals("src", PathCompletion.resolveDirectory("src/main.c", c))
+        assertTrue(".h" in c.preferredExtensions)
+        assertNull(detect("c", "#include <std", document = "src/main.c"))
+        assertEquals(PathCompletionSyntax.INCLUDE, detect("objectivec", "#import \"Views/", "\"", document = "App/App.m")!!.syntax)
+
+        val dart = detect("dart", "import 'src/", "';", document = "lib/main.dart")!!
+        assertEquals("lib/src", PathCompletion.resolveDirectory("lib/main.dart", dart))
+        assertNull(detect("dart", "import 'package:flutter/", document = "lib/main.dart"))
+        assertNull(detect("dart", "import 'pa", document = "lib/main.dart"))
+
+        val ruby = detect("ruby", "require_relative \"lib/", "\"", document = "app.rb")!!
+        assertEquals(listOf("helper", "README.md"), PathCompletion.suggestions(ruby, "app.rb", "lib",
+            entries("helper.rb", "README.md")).map { it.insertText })
+
+        val rust = detect("rust", "let map = include_str!(\"../assets/", "\");", document = "src/main.rs")!!
+        assertEquals("assets", PathCompletion.resolveDirectory("src/main.rs", rust))
+
+        val rooted = detect("php", "<?php\nrequire_once __DIR__ . '/inc/", "';", document = "public/index.php")!!
+        assertTrue(rooted.rootedFromDocument)
+        assertEquals("public/inc", PathCompletion.resolveDirectory("public/index.php", rooted))
+        val include = detect("php", "<?php include 'partials/", "';", document = "public/index.php")!!
+        assertEquals("public/partials", PathCompletion.resolveDirectory("public/index.php", include))
+
+        val chapter = detect("latex", "\\input{chapters/", "}", document = "thesis/main.tex")!!
+        assertEquals("thesis/chapters", PathCompletion.resolveDirectory("thesis/main.tex", chapter))
+        assertEquals(listOf("intro", "fig.png"), PathCompletion.suggestions(chapter, "thesis/main.tex", "thesis/chapters",
+            entries("intro.tex", "fig.png")).map { it.insertText })
+        val figure = detect("latex", "\\includegraphics[width=\\linewidth]{figures/", "}", document = "thesis/main.tex")!!
+        assertTrue(".png" in figure.preferredExtensions)
+        assertEquals("lit/", detect("latex", "\\bibliography{refs,lit/", "}", document = "main.tex")!!.valueBeforeCursor)
+
+        val zig = detect("zig", "const data = @embedFile(\"assets/", "\");", document = "src/main.zig")!!
+        assertEquals("src/assets", PathCompletion.resolveDirectory("src/main.zig", zig))
+
+        val make = detect("makefile", "include config/", document = "Makefile")!!
+        assertEquals("config", PathCompletion.resolveDirectory("Makefile", make))
+        assertNull(detect("makefile", "-include $(DEPS)/", document = "Makefile"))
+    }
+
+    @Test fun shellAndDockerfileSourcesStayInsideTheWorkspace() {
+        val source = detect("shell", "source ./lib/", document = "scripts/run.sh")!!
+        assertEquals(PathCompletionSyntax.INCLUDE, source.syntax)
+        assertEquals("scripts/lib", PathCompletion.resolveDirectory("scripts/run.sh", source))
+        assertEquals(listOf("my\\ file.sh"), PathCompletion.suggestions(source, "scripts/run.sh", "scripts/lib",
+            entries("my file.sh")).map { it.insertText })
+        assertNull(detect("shell", ". \"\$HOME/", document = "scripts/run.sh"))
+        assertNull(detect("shell", "cp ~/", document = "scripts/run.sh"))
+        assertNull(detect("shell", "rm ./build/*", document = "scripts/run.sh"))
+
+        val copy = detect("dockerfile", "COPY ./app/", " /srv/app", document = "docker/Dockerfile")!!
+        assertEquals("docker/app", PathCompletion.resolveDirectory("docker/Dockerfile", copy))
+        val contextRoot = detect("dockerfile", "ADD /config/", document = "docker/Dockerfile")!!
+        assertEquals("docker/config", PathCompletion.resolveDirectory("docker/Dockerfile", contextRoot))
+        assertNull(detect("dockerfile", "COPY --from=build /out/", document = "Dockerfile"))
+        assertNull(detect("dockerfile", "ADD https://example.com/", document = "Dockerfile"))
+    }
+
+    @Test fun stringsThatStartWithDotSlashAreFilesInEveryLanguage() {
+        val python = detect("python", "with open(\"./data/", "\") as f:", document = "tools/run.py")!!
+        assertEquals(PathCompletionSyntax.STRING, python.syntax)
+        assertEquals('"', python.quote)
+        assertEquals("tools/data", PathCompletion.resolveDirectory("tools/run.py", python))
+        val single = detect("python", "p = Path('../config/", "')", document = "tools/run.py")!!
+        assertEquals("config", PathCompletion.resolveDirectory("tools/run.py", single))
+
+        val json = detect("json", "  \"main\": \"./src/", "\",", document = "package.json")!!
+        assertEquals("src", PathCompletion.resolveDirectory("package.json", json))
+        assertEquals(PathCompletionSyntax.STRING, detect("javascript", "fetch('./api/", "')", document = "web/app.js")!!.syntax)
+
+        // Interpolated, prose and finished strings are not paths.
+        assertNull(detect("kotlin", "val f = File(\"./\$name/", document = "app/A.kt"))
+        assertNull(detect("python", "f\"./{name}/", document = "a.py"))
+        assertNull(detect("plaintext", "see \"./notes/", document = "a.txt"))
+        assertNull(detect("python", "x = \"./a\" + ./", document = "a.py"))
+        assertNull(detect("python", "x = \"data/", document = "a.py"))
+
+        // Escapes and quote rules differ per language.
+        val escaped = detect("c", "puts(\"a\\\"b\"); load(\"./maps/", "\");", document = "game/main.c")!!
+        assertEquals("game/maps", PathCompletion.resolveDirectory("game/main.c", escaped))
+        val windows = detect("powershell", "\$p = \"C:\\temp\\\"; . \"./lib/", document = "scripts/a.ps1")!!
+        assertEquals("scripts/lib", PathCompletion.resolveDirectory("scripts/a.ps1", windows))
+        val lifetimes = detect("rust", "fn f<'a>(x: &'a str) { std::fs::read(\"./data/", "\") }", document = "src/main.rs")!!
+        assertEquals("src/data", PathCompletion.resolveDirectory("src/main.rs", lifetimes))
+        val primes = detect("haskell", "f x' = readFile \"./data/", document = "app/Main.hs")!!
+        assertEquals("app/data", PathCompletion.resolveDirectory("app/Main.hs", primes))
+    }
+
+    @Test fun hiddenEntriesWaitForADotAndALoneDotIsNotAFolderYet() {
+        val plain = detect("python", "open(\"./", "\")", document = "a.py")!!
+        assertEquals(listOf("src/"), PathCompletion.suggestions(plain, "a.py", "",
+            entries(".env", "src/", ".github/")).map { it.label })
+        val dotted = detect("python", "open(\"./.", "\")", document = "a.py")!!
+        assertEquals(listOf(".github/", ".env"), PathCompletion.suggestions(dotted, "a.py", "",
+            entries(".env", "src/", ".github/")).map { it.label })
+        assertNull(detect("html", "<img src=\".", "\">"))
+        assertNull(detect("html", "<img src=\"..", "\">"))
+        assertEquals("../", detect("html", "<img src=\"../", "\">", document = "a/b.html")!!.valueBeforeCursor)
+    }
+
+    @Test fun unquotedWordsInScriptsAndConfiguration() {
+        val compose = detect("yaml", "    build: ./services/", document = "deploy/compose.yml")!!
+        assertEquals(PathCompletionSyntax.WORD, compose.syntax)
+        assertEquals("deploy/services", PathCompletion.resolveDirectory("deploy/compose.yml", compose))
+        // Names with spaces cannot be written in an unquoted YAML word.
+        assertEquals(listOf("ok/"), PathCompletion.suggestions(compose, "deploy/compose.yml", "deploy/services",
+            entries("my dir/", "ok/")).map { it.label })
+
+        val action = detect("yaml", "      - uses: ./.github/actions/", document = ".github/workflows/ci.yml")!!
+        assertEquals(".github/actions", PathCompletion.resolveDirectory(".github/workflows/ci.yml", action))
+        val script = detect("yaml", "        run: bash \"./scripts/", "\"", document = ".github/workflows/ci.yml")!!
+        assertEquals("scripts", PathCompletion.resolveDirectory(".github/workflows/ci.yml", script))
+
+        val ini = detect("ini", "root=./public/", document = "conf/site.ini")!!
+        assertEquals("conf/public", PathCompletion.resolveDirectory("conf/site.ini", ini))
+        val shell = detect("shell", "cp ./assets/", " dist/", document = "build.sh")!!
+        assertEquals(PathCompletionSyntax.WORD, shell.syntax)
+        assertTrue(shell.escapeShell)
+        assertNull(detect("yaml", "name: Build docs", document = "a.yml"))
+        assertNull(detect("python", "path = ./", document = "a.py"))
     }
 }
