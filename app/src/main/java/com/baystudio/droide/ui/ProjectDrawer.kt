@@ -1,13 +1,25 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,15 +27,26 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.R
 import com.baystudio.droide.core.DroideProject
 import com.baystudio.droide.core.GitClonePolicy
 import com.baystudio.droide.core.ProjectManager
 import com.baystudio.droide.core.ProjectTemplateRegistry
+import com.baystudio.droide.core.ThemeFileIcons
 import kotlinx.coroutines.launch
+import java.net.URLDecoder
 
  
 @Composable
@@ -142,155 +165,147 @@ fun ProjectDrawer(
     var removalError by remember { mutableStateOf<String?>(null) }
     var removalNotice by remember { mutableStateOf<Pair<String, DroideProject?>?>(null) }
 
+    val activeProject = (recentProjects + otherProjects).firstOrNull { it.id == active }
+    val recentOthers = recentProjects.filter { it.id != active }
+    val icons = LocalWorkbenchArt.current?.icons
+    fun removeFromRecent(project: DroideProject) {
+        projectMenuId = null
+        error = null
+        scope.launch {
+            runCatching { manager.removeFromRecent(project.id) }
+                .onFailure { error = it.message ?: "Could not remove project from Recent" }
+        }
+    }
+    fun restoreToRecent(project: DroideProject) {
+        projectMenuId = null
+        error = null
+        scope.launch {
+            runCatching { manager.restoreToRecent(project.id) }
+                .onFailure { error = it.message ?: "Could not restore project to Recent" }
+        }
+    }
+    fun removeWorkspace(project: DroideProject) {
+        projectMenuId = null
+        removalError = null
+        pendingRemoval = project
+    }
+    // Default stays registered; the open project is removed only after switching away from it.
+    fun recentActions(project: DroideProject): ProjectMenuActions {
+        val removable = project.id != "default" && project.id != active
+        return ProjectMenuActions(
+            removeRecent = if (removable) ({ removeFromRecent(project) }) else null,
+            removeWorkspace = if (removable) ({ removeWorkspace(project) }) else null,
+            deleteProject = if (project.id != "default") ({ requestDeletion(project) }) else null,
+        )
+    }
+    fun menuToggle(project: DroideProject): (Boolean) -> Unit = { projectMenuId = if (it) project.id else null }
+
     Column(Modifier.fillMaxWidth()) {
         DroidePanelHeader(title = stringResource(R.string.ui_projects), onClose = onDismiss)
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            OutlinedButton(onClick = { showCloneProject = true }) {
-                Icon(Icons.Default.CloudDownload, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.ui_clone_git))
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            activeProject?.let { project ->
+                CurrentProjectHeader(project, recentActions(project), projectMenuId == project.id, menuToggle(project))
+                HorizontalDivider(color = DroideColors.Border)
             }
-            Spacer(Modifier.width(8.dp))
-            FilledTonalButton(onClick = { openOrCreate(false) }, enabled = !creating && !decisionOpen) {
-                Icon(Icons.Default.Add, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.ui_new_project))
+            if (!showNewProject && !decisionOpen) error?.let {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
             }
-            ProjectCatalogRecoveryEntry(manager)
-        }
-        if (!showNewProject && !decisionOpen) error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.ui_recent_projects), style = MaterialTheme.typography.titleSmall)
-            TextButton(
-                enabled = recentProjects.any { it.id != "default" && it.id != active },
-                onClick = {
-                    error = null
-                    scope.launch {
-                        runCatching { manager.clearRecent() }
-                            .onFailure { error = it.message ?: "Could not clear recent projects" }
-                    }
-                },
-            ) { Text(stringResource(R.string.ui_clear_recent)) }
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 420.dp)) {
-            items(recentProjects, key = { "recent:${it.id}" }) { project ->
-                ProjectHistoryRow(
-                    project = project,
-                    active = project.id == active,
-                    menuExpanded = projectMenuId == project.id,
-                    onMenuExpandedChange = { projectMenuId = if (it) project.id else null },
-                    onOpen = { onSwitch(project.id) },
-                    onRemoveRecent = if (project.id != "default" && project.id != active) {{
-                        projectMenuId = null
-                        error = null
-                        scope.launch {
-                            runCatching { manager.removeFromRecent(project.id) }
-                                .onFailure { error = it.message ?: "Could not remove project from Recent" }
-                        }
-                    }} else null,
-                    onRestoreRecent = null,
-                    onDeleteProject = if (project.id != "default") ({ requestDeletion(project) }) else null,
-                    onRemoveWorkspace = if (project.id != "default" && project.id != active) {{
-                        projectMenuId = null
-                        removalError = null
-                        pendingRemoval = project
-                    }} else null,
-                )
-            }
-            if (otherProjects.isNotEmpty()) {
-                item(key = "other-header") {
-                    TextButton(onClick = { showOtherProjects = !showOtherProjects }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(if (showOtherProjects) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(uiString(R.string.ui_other_projects_x, otherProjects.size))
-                    }
-                }
-            }
-            if (showOtherProjects) {
-                items(otherProjects, key = { "other:${it.id}" }) { project ->
-                    ProjectHistoryRow(
-                        project = project,
-                        active = false,
-                        menuExpanded = projectMenuId == project.id,
-                        onMenuExpandedChange = { projectMenuId = if (it) project.id else null },
-                        onOpen = { onSwitch(project.id) },
-                        onRemoveRecent = null,
-                        onDeleteProject = { requestDeletion(project) },
-                        onRestoreRecent = {
-                            projectMenuId = null
+            if (recentOthers.isNotEmpty()) {
+                ProjectSectionHeader(stringResource(R.string.ui_recent_projects), recentOthers.size) {
+                    TextButton(
+                        enabled = recentProjects.any { it.id != "default" && it.id != active },
+                        colors = ButtonDefaults.textButtonColors(contentColor = DroideColors.Muted),
+                        onClick = {
                             error = null
                             scope.launch {
-                                runCatching { manager.restoreToRecent(project.id) }
-                                    .onFailure { error = it.message ?: "Could not restore project to Recent" }
+                                runCatching { manager.clearRecent() }
+                                    .onFailure { error = it.message ?: "Could not clear recent projects" }
                             }
                         },
-                        onRemoveWorkspace = {
-                            projectMenuId = null
-                            removalError = null
-                            pendingRemoval = project
-                        },
-                    )
+                    ) { Text(stringResource(R.string.ui_clear_recent), maxLines = 1) }
                 }
-            }
-            if (storedProjects.isNotEmpty()) {
-                item(key = "stored-header") {
-                    TextButton(onClick = { showStoredProjects = !showStoredProjects }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(if (showStoredProjects) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(uiString(R.string.ui_stored_projects_x, storedProjects.size))
-                    }
-                }
-                if (showStoredProjects) {
-                    items(storedProjects, key = { "stored:${it.id}" }) { project ->
-                        ListItem(
-                            headlineContent = { Text(project.name) },
-                            supportingContent = {
-                                Column {
-                                    Text(project.rootPath.takeLast(56), maxLines = 1)
-                                    restoreError?.takeIf { it.first == project.id }?.let {
-                                        DismissibleNotice(it.second, color = MaterialTheme.colorScheme.error, ownerKey = project.id)
-                                    }
-                                }
-                            },
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(enabled = restoringId == null, onClick = {
-                                        restoringId = project.id
-                                        restoreError = null
-                                        scope.launch {
-                                            runCatching { manager.restoreWorkspace(project.id) }
-                                                .onSuccess { showOtherProjects = true }
-                                                .onFailure { restoreError = project.id to (it.message ?: "Could not restore project") }
-                                            restoringId = null
-                                        }
-                                    }) { Text(if (restoringId == project.id) stringResource(R.string.ui_restoring) else stringResource(R.string.ui_restore)) }
-                                    IconButton(onClick = { requestDeletion(project) }, enabled = restoringId != project.id) {
-                                        Icon(Icons.Default.DeleteOutline, stringResource(R.string.project_delete_action))
-                                    }
-                                }
-                            },
-                        )
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    recentOthers.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { project ->
+                                RecentProjectTile(project, icons, recentActions(project), projectMenuId == project.id,
+                                    menuToggle(project), onOpen = { onSwitch(project.id) }, modifier = Modifier.weight(1f))
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
-            items(pendingFileDeletions.toList(), key = { "delete-pending:${it.first}" }) { (id, name) ->
-                ProjectDeletionRetry(manager, id, name)
+            if (otherProjects.isNotEmpty() || storedProjects.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    if (otherProjects.isNotEmpty()) ProjectGroupToggle(stringResource(R.string.ui_other_projects),
+                        otherProjects.size, showOtherProjects, Modifier.weight(1f)) { showOtherProjects = !showOtherProjects }
+                    if (storedProjects.isNotEmpty()) ProjectGroupToggle(stringResource(R.string.ui_stored_projects),
+                        storedProjects.size, showStoredProjects, Modifier.weight(1f)) { showStoredProjects = !showStoredProjects }
+                }
             }
+            ProjectGroupReveal(showOtherProjects && otherProjects.isNotEmpty()) {
+                ProjectSectionHeader(stringResource(R.string.ui_other_projects), otherProjects.size)
+                otherProjects.forEach { project ->
+                    key("other:${project.id}") {
+                        ProjectListRow(project, icons, onOpen = { onSwitch(project.id) }) {
+                            ProjectMenuButton(
+                                ProjectMenuActions(
+                                    restoreRecent = { restoreToRecent(project) },
+                                    removeWorkspace = { removeWorkspace(project) },
+                                    deleteProject = { requestDeletion(project) },
+                                ),
+                                projectMenuId == project.id, menuToggle(project),
+                            )
+                        }
+                    }
+                }
+            }
+            ProjectGroupReveal(showStoredProjects && storedProjects.isNotEmpty()) {
+                ProjectSectionHeader(stringResource(R.string.ui_stored_projects), storedProjects.size)
+                storedProjects.forEach { project ->
+                    key("stored:${project.id}") {
+                        ProjectListRow(project, icons, onOpen = null,
+                            notice = restoreError?.takeIf { it.first == project.id }?.second) {
+                            TextButton(enabled = restoringId == null, onClick = {
+                                restoringId = project.id
+                                restoreError = null
+                                scope.launch {
+                                    runCatching { manager.restoreWorkspace(project.id) }
+                                        .onSuccess { showOtherProjects = true }
+                                        .onFailure { restoreError = project.id to (it.message ?: "Could not restore project") }
+                                    restoringId = null
+                                }
+                            }) { Text(if (restoringId == project.id) stringResource(R.string.ui_restoring) else stringResource(R.string.ui_restore)) }
+                            IconButton(onClick = { requestDeletion(project) }, enabled = restoringId != project.id) {
+                                Icon(Icons.Default.DeleteOutline, stringResource(R.string.project_delete_action), tint = DroideColors.Muted)
+                            }
+                        }
+                    }
+                }
+            }
+            pendingFileDeletions.toList().forEach { (id, name) ->
+                key("delete-pending:$id") { ProjectDeletionRetry(manager, id, name) }
+            }
+            Box(Modifier.padding(horizontal = 8.dp)) { ProjectCatalogRecoveryEntry(manager) }
+            Spacer(Modifier.height(8.dp))
         }
-        OutlinedButton(onClick = onPickSaf, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.FolderOpen, null)
+        HorizontalDivider(color = DroideColors.Border)
+        Row(
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                ProjectBarAction(Icons.Default.CloudDownload, stringResource(R.string.ui_clone_git)) { showCloneProject = true }
+                ProjectBarAction(Icons.Default.FolderOpen, stringResource(R.string.ui_open_folder), onPickSaf)
+            }
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.ui_open_folder_from_device))
-        }
-        Text(
-            stringResource(R.string.ui_external_folders_open_through_android_s_fold),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            Button(onClick = { openOrCreate(false) }, enabled = !creating && !decisionOpen,
+                contentPadding = PaddingValues(start = 14.dp, end = 18.dp)) {
+                Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.ui_new_project), maxLines = 1)
+            }
         }
     }
 
@@ -530,68 +545,228 @@ internal fun WorkspaceRemovalNotice(name: String, outcome: DroideProject?, onClo
     )
 }
 
+private class ProjectMenuActions(
+    val removeRecent: (() -> Unit)? = null,
+    val restoreRecent: (() -> Unit)? = null,
+    val removeWorkspace: (() -> Unit)? = null,
+    val deleteProject: (() -> Unit)? = null,
+) {
+    val any: Boolean get() = removeRecent != null || restoreRecent != null || removeWorkspace != null || deleteProject != null
+}
+
+private val ProjectTileShape = RoundedCornerShape(12.dp)
+private val ProjectMotionSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+
+/** Expands and collapses a project group with a short, non-bouncy reveal. */
 @Composable
-private fun ProjectHistoryRow(
+private fun ProjectGroupReveal(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(160)),
+        exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut(tween(110)),
+    ) { Column(Modifier.fillMaxWidth(), content = content) }
+}
+
+@Composable
+private fun projectPathStyle(): TextStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+
+/** The picked device folder for external projects; projects created in Droide have no device path to show. */
+internal fun projectDeviceFolder(project: DroideProject): String? = project.treeUri?.let(::deviceFolderLabel)
+
+internal fun deviceFolderLabel(treeUri: String): String? {
+    val authority = treeUri.substringAfter("://", "").substringBefore('/')
+    val encoded = treeUri.substringAfter("/tree/", "").substringBefore('/')
+    if (encoded.isEmpty()) return null
+    val documentId = runCatching { URLDecoder.decode(encoded, Charsets.UTF_8.name()) }.getOrNull() ?: return null
+    if (documentId.startsWith("raw:")) {
+        return documentId.removePrefix("raw:").trim('/').removePrefix("storage/emulated/0/").ifEmpty { null }
+    }
+    if (authority != "com.android.externalstorage.documents") return null
+    val volume = documentId.substringBefore(':', "")
+    val path = documentId.substringAfter(':').trim('/')
+    return when {
+        volume.isEmpty() -> path.ifEmpty { null }
+        volume == "primary" -> path.ifEmpty { "/" }
+        else -> if (path.isEmpty()) volume else "$volume/$path"
+    }
+}
+
+@Composable
+private fun ProjectLocation(project: DroideProject, modifier: Modifier = Modifier) {
+    val device = remember(project.treeUri) { projectDeviceFolder(project) }
+    when {
+        device != null -> Text(device, modifier, style = projectPathStyle(), color = DroideColors.Muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        else -> Text(
+            stringResource(if (project.treeUri != null) R.string.ui_project_device_folder else R.string.ui_project_droide_storage),
+            modifier, style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ProjectMenuButton(actions: ProjectMenuActions, expanded: Boolean, onExpandedChange: (Boolean) -> Unit) {
+    if (!actions.any) return
+    Box {
+        IconButton(onClick = { onExpandedChange(true) }) {
+            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.ui_project_actions), tint = DroideColors.Muted)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
+            actions.removeRecent?.let { action ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.ui_remove_from_recent)) },
+                    leadingIcon = { Icon(Icons.Default.History, null) },
+                    onClick = action,
+                )
+            }
+            actions.restoreRecent?.let { action ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.ui_add_to_recent)) },
+                    leadingIcon = { Icon(Icons.Default.Restore, null) },
+                    onClick = action,
+                )
+            }
+            actions.removeWorkspace?.let { action ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.ui_remove_workspace_3)) },
+                    leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, null) },
+                    onClick = action,
+                )
+            }
+            actions.deleteProject?.let { action ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.project_delete_action), color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
+                    onClick = action,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurrentProjectHeader(
     project: DroideProject,
-    active: Boolean,
+    actions: ProjectMenuActions,
+    menuExpanded: Boolean,
+    onMenuExpandedChange: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 14.dp, end = 4.dp, bottom = 14.dp)) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+            Text(stringResource(R.string.ui_project_open_now), style = MaterialTheme.typography.labelMedium,
+                color = DroideColors.Primary)
+            Text(project.name, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ProjectLocation(project, Modifier.padding(top = 2.dp))
+        }
+        ProjectMenuButton(actions, menuExpanded, onMenuExpandedChange)
+    }
+}
+
+@Composable
+private fun ProjectSectionHeader(title: String, count: Int, action: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge,
+            color = DroideColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(8.dp))
+        Text(count.toString(), style = projectPathStyle(), color = DroideColors.Muted)
+        Spacer(Modifier.weight(1f))
+        action()
+    }
+}
+
+@Composable
+private fun RecentProjectTile(
+    project: DroideProject,
+    icons: ThemeFileIcons?,
+    actions: ProjectMenuActions,
     menuExpanded: Boolean,
     onMenuExpandedChange: (Boolean) -> Unit,
     onOpen: () -> Unit,
-    onRemoveRecent: (() -> Unit)?,
-    onRestoreRecent: (() -> Unit)?,
-    onRemoveWorkspace: (() -> Unit)?,
-    onDeleteProject: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
-    ListItem(
-        headlineContent = { Text(project.name) },
-        supportingContent = {
-            Text(
-                if (onRestoreRecent != null) uiString(R.string.ui_not_in_recent_x, project.rootPath.takeLast(48)) else project.rootPath.takeLast(56),
-                maxLines = 1,
-            )
-        },
-        trailingContent = {
-            Row {
-                if (active) Icon(Icons.Default.Check, contentDescription = stringResource(R.string.ui_active_project))
-                if (onRemoveRecent != null || onRestoreRecent != null || onRemoveWorkspace != null || onDeleteProject != null) {
-                    Box {
-                        IconButton(onClick = { onMenuExpandedChange(true) }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.ui_project_actions))
-                        }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }) {
-                            onRemoveRecent?.let { action ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.ui_remove_from_recent)) },
-                                    leadingIcon = { Icon(Icons.Default.History, null) },
-                                    onClick = action,
-                                )
-                            }
-                            onRestoreRecent?.let { action ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.ui_add_to_recent)) },
-                                    leadingIcon = { Icon(Icons.Default.Restore, null) },
-                                    onClick = action,
-                                )
-                            }
-                            onRemoveWorkspace?.let { action ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.ui_remove_workspace_3)) },
-                                    leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, null) },
-                                    onClick = action,
-                                )
-                            }
-                            onDeleteProject?.let { action ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.project_delete_action), color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = action,
-                                )
-                            }
-                        }
-                    }
-                }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, ProjectMotionSpring, label = "projectTilePress")
+    // A neutral tint keeps tiles visible on every theme's sheet colour.
+    Box(
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(ProjectTileShape).background(DroideColors.Text.copy(alpha = 0.06f))
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onOpen),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 12.dp)) {
+            FolderIconWithPack(project.rootPath, icons, 20.dp)
+            Spacer(Modifier.height(18.dp))
+            Text(project.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ProjectLocation(project, Modifier.padding(top = 2.dp))
+        }
+        Box(Modifier.align(Alignment.TopEnd)) { ProjectMenuButton(actions, menuExpanded, onMenuExpandedChange) }
+    }
+}
+
+@Composable
+private fun ProjectGroupToggle(label: String, count: Int, expanded: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    TextButton(
+        onClick = onToggle,
+        modifier = modifier,
+        colors = ButtonDefaults.textButtonColors(contentColor = DroideColors.Text),
+        contentPadding = PaddingValues(horizontal = 8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(6.dp))
+            Text(count.toString(), style = projectPathStyle(), color = DroideColors.Muted)
+            val turn by animateFloatAsState(if (expanded) 180f else 0f, ProjectMotionSpring, label = "projectGroupChevron")
+            Icon(Icons.Default.ExpandMore, null,
+                Modifier.padding(start = 2.dp).size(18.dp).graphicsLayer { rotationZ = turn }, tint = DroideColors.Muted)
+        }
+    }
+}
+
+@Composable
+private fun ProjectListRow(
+    project: DroideProject,
+    icons: ThemeFileIcons?,
+    onOpen: (() -> Unit)?,
+    notice: String? = null,
+    trailing: @Composable RowScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FolderIconWithPack(project.rootPath, icons, 20.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(project.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ProjectLocation(project, Modifier.padding(top = 2.dp))
             }
-        },
-        modifier = Modifier.clickable(onClick = onOpen),
-    )
+            trailing()
+        }
+        notice?.let {
+            Box(Modifier.padding(start = 50.dp, end = 16.dp, bottom = 8.dp)) {
+                DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = project.id)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectBarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(contentColor = DroideColors.Text),
+        contentPadding = PaddingValues(horizontal = 10.dp),
+    ) {
+        Icon(icon, null, Modifier.size(18.dp), tint = DroideColors.Muted)
+        Spacer(Modifier.width(6.dp))
+        Text(label, maxLines = 1)
+    }
 }

@@ -160,12 +160,12 @@ class WorkspaceRemovalNoticeTest {
                 manager.add("Other") to manager.add("Stored").also { manager.removeWorkspace(it.id) }
             }
             mountDrawer(manager)
-            compose.onNodeWithText("Other projects (1)").performClick()
+            compose.onNodeWithText("Other projects").performClick()
             compose.onNodeWithContentDescription("Project actions").performClick()
             compose.onNodeWithText("Delete Project…").performClick()
             compose.onNodeWithText("Delete “Other”?").assertIsDisplayed()
             compose.onNodeWithText("Cancel").performClick()
-            compose.onNodeWithText("Stored projects (1)").performClick()
+            compose.onNodeWithText("Stored projects").performClick()
             compose.onNodeWithContentDescription("Delete Project…").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodes(hasText("Delete permanently") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -227,12 +227,12 @@ class WorkspaceRemovalNoticeTest {
                     ProjectDrawer(restarted, onPickSaf = {}, onSwitch = { selectedId = it })
                 } }
             }
-            compose.onNodeWithText("Stored projects (1)").performClick()
+            compose.onNodeWithText("Stored projects").performClick()
             compose.onNodeWithText("Saved sample").assertIsDisplayed()
             compose.onNodeWithText("Restore").performClick()
             compose.waitUntil(10_000) { restarted.storedProjects.value.isEmpty() }
             compose.waitForIdle()
-            compose.onNodeWithText("Stored projects (1)").assertDoesNotExist()
+            compose.onNodeWithText("Stored projects").assertDoesNotExist()
             compose.onNodeWithText("Saved sample").performClick()
             compose.runOnIdle { assertEquals(original.id, selectedId) }
             assertEquals(original, restarted.projects.value.single { it.id == original.id })
@@ -249,7 +249,7 @@ class WorkspaceRemovalNoticeTest {
             val held = java.io.File(app, "held-source")
             Files.move(root.toPath(), held.toPath())
             mountDrawer(manager)
-            compose.onNodeWithText("Stored projects (1)").performClick()
+            compose.onNodeWithText("Stored projects").performClick()
             compose.onNodeWithText("Restore").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Stored project folder is unavailable:", substring = true).fetchSemanticsNodes().isNotEmpty()

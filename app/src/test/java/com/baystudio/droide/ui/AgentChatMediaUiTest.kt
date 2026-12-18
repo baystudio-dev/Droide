@@ -306,8 +306,9 @@ class AgentChatMediaUiTest {
                 assertNull("Callback must follow successful durable deletion", runBlocking { agent.sessions.get(deletedId) })
                 resetDeletedAgentConversation(agent, state, deletedId)
             }) }
-            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Delete").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithContentDescription("Delete").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Actions for Selected media session").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Actions for Selected media session").performClick()
+            compose.onNodeWithText("Delete").performClick()
             compose.onNodeWithText("Delete").performClick()
             compose.waitUntil(5_000) { agent.currentSessionId == null }
             assertFalse(state.isCurrentMediaDraft(oldToken))

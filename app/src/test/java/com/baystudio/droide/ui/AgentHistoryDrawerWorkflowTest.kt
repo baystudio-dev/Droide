@@ -67,13 +67,13 @@ class AgentHistoryDrawerWorkflowTest {
         mount()
         waitFor("Builtin conversation")
         compose.onNodeWithText("OpenCode conversation").assertDoesNotExist()
-        click("Plugin History")
+        click("Plugins")
         waitFor("OpenCode conversation")
         compose.onNodeWithText("Builtin conversation").assertDoesNotExist()
         click("OpenCode conversation")
         assertEquals(plugin, picked)
         assertEquals("opencode", pickedBackend)
-        click("Droide History")
+        click("Droide")
         waitFor("Builtin conversation")
         click("Builtin conversation")
         compose.waitUntil(5_000) { picked == builtin.id }
@@ -104,24 +104,39 @@ class AgentHistoryDrawerWorkflowTest {
         waitFor("Saved Codex work")
         compose.onNodeWithText("Saved Codex work").assertIsNotEnabled()
         compose.onNodeWithText("A task is running. You can browse history; finish it or use Stop before opening another conversation.").assertExists()
-        compose.onNodeWithContentDescription("Delete plugin conversation Saved Codex work").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Actions for Saved Codex work").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithText("Continue").assertIsNotEnabled()
+        compose.onNodeWithText("Delete").assertIsNotEnabled()
         assertEquals("", picked)
-        click("Droide History")
-        compose.onNodeWithText("Droide History").assertIsSelected()
+        click("Droide")
+        compose.onNodeWithText("Droide").assertIsSelected()
     }
 
     @Test fun deletingALocalTranscriptRequiresConfirmationAndCancelPreservesIt() {
         val id = seed("opencode", "Keep until reviewed")
         mount("opencode")
         waitFor("Keep until reviewed")
-        compose.onNodeWithContentDescription("Delete plugin conversation Keep until reviewed").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithContentDescription("Actions for Keep until reviewed").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        click("Delete")
         waitFor("Delete saved conversation?")
         click("Cancel")
         assertNotNull(runBlocking { history.load(id) })
-        compose.onNodeWithContentDescription("Delete plugin conversation Keep until reviewed").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithContentDescription("Actions for Keep until reviewed").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        click("Delete")
+        waitFor("Delete saved conversation?")
         click("Delete")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Keep until reviewed").fetchSemanticsNodes().isEmpty() }
         assertNull(runBlocking { history.load(id) })
+    }
+
+    @Test fun continueFromTheRowMenuOpensTheSamePluginConversation() {
+        val id = seed("opencode", "Resume me")
+        mount("opencode")
+        waitFor("Resume me")
+        compose.onNodeWithContentDescription("Actions for Resume me").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        click("Continue")
+        assertEquals(id, picked)
+        assertEquals("opencode", pickedBackend)
     }
 
     @Test fun olderConversationPagesExposeSavedChatsOutsideTheFirstPage() {

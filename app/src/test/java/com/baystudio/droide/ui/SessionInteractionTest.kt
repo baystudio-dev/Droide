@@ -59,6 +59,24 @@ class SessionInteractionTest {
         }
     }
 
+    private fun rowActions() = compose.onAllNodes(hasContentDescription("Actions for ", substring = true))
+
+    @Test fun titleSearchNarrowsTheLoadedListAndExplainsAnEmptyMatch() {
+        runBlocking {
+            manager.create("Fix login form")
+            manager.create("Write release notes")
+        }
+        showDrawer()
+        awaitSessionUi { rowActions().fetchSemanticsNodes().size == 2 }
+        compose.onNode(hasSetTextAction()).performTextInput("release")
+        awaitSessionUi { rowActions().fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("Write release notes").assertIsDisplayed()
+        compose.onNodeWithText("Fix login form").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextReplacement("nothing like this")
+        awaitSessionUi { compose.onAllNodesWithText("No sessions match this search").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(2, runBlocking { manager.count() })
+    }
+
     @Test fun emptyDrawerKeepsAVisibleViewportWhileSessionsLoadAsynchronously() {
         compose.setContent { DroideTheme { SessionDrawer(manager, onPick = {}) } }
         compose.waitForIdle()
@@ -88,13 +106,15 @@ class SessionInteractionTest {
             manager.save(session.copy(messages = messages, apiHistory = history, forkHistory = history))
         }
         showDrawer()
-        awaitSessionUi { compose.onAllNodesWithContentDescription("Fork").fetchSemanticsNodes().size == 1 }
-        compose.onNodeWithContentDescription("Fork").assertIsDisplayed().performClick()
-        awaitSessionUi { compose.onAllNodesWithContentDescription("Delete").fetchSemanticsNodes().size == 2 }
+        awaitSessionUi { rowActions().fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithContentDescription("Actions for Saved session").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Fork").assertIsEnabled().performClick()
+        awaitSessionUi { rowActions().fetchSemanticsNodes().size == 2 }
         assertEquals(2, runBlocking { manager.count() })
-        compose.onAllNodesWithContentDescription("Delete")[0].performClick()
+        rowActions()[0].performClick()
         compose.onNodeWithText("Delete").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Delete").fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitUntil(5_000) { rowActions().fetchSemanticsNodes().size == 1 }
         assertEquals(1, runBlocking { manager.count() })
         compose.onNodeWithContentDescription("Refresh sessions").assertIsEnabled()
     }
@@ -102,15 +122,17 @@ class SessionInteractionTest {
     @Test fun emptySessionForkExplainsWhyAndLeavesDeleteUsable() {
         runBlocking { manager.create("Empty session") }
         showDrawer()
-        awaitSessionUi { compose.onAllNodesWithContentDescription("Fork").fetchSemanticsNodes().size == 1 }
-        compose.onNodeWithContentDescription("Fork").assertIsDisplayed().performClick()
+        awaitSessionUi { rowActions().fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithContentDescription("Actions for Empty session").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Fork").performClick()
         awaitSessionUi {
             compose.onAllNodesWithText("Cannot fork this session. It needs a complete conversation history.").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(1, runBlocking { manager.count() })
-        compose.onNodeWithContentDescription("Delete").assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Actions for Empty session").performClick()
+        compose.onNodeWithText("Delete").assertIsEnabled().performClick()
         compose.onNodeWithText("Delete").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Delete").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { rowActions().fetchSemanticsNodes().isEmpty() }
         assertEquals(0, runBlocking { manager.count() })
         compose.onNodeWithContentDescription("Refresh sessions").assertIsEnabled()
     }
