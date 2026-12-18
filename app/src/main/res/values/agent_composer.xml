@@ -10,6 +10,12 @@
     <string name="agent_composer_cancel_preflight">Cancel provider preflight</string>
     <string name="agent_composer_cancel_compaction">Cancel context compaction</string>
     <string name="agent_composer_open_feature">Open feature</string>
+    <string name="agent_composer_suggestions_loading">Loading skills, plugins and MCP servers…</string>
+    <string name="agent_composer_suggestions_failed">Could not load suggestions. Check /skills, /plugins or /mcp.</string>
+    <string name="agent_composer_suggestions_empty">No matching skill, plugin or MCP server. Use /skills, /plugins or /mcp.</string>
+    <string name="agent_composer_mentions_loading">Loading files, skills, plugins and MCP servers…</string>
+    <string name="agent_composer_mentions_empty">No matching file, folder, skill, plugin or MCP server.</string>
+    <string name="agent_composer_mention_project_root">Project root</string>
     <string name="agent_composer_status_working">Agent working…</string>
     <string name="agent_composer_status_preflight">Checking provider…</string>
     <string name="agent_composer_saved_drafts">Saved drafts (%1$d)</string>

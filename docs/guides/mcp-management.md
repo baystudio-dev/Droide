@@ -14,13 +14,27 @@ not send a message or call a provider. `/compact` uses the built-in agent's exis
 context compaction action; external CLI commands that Droide does not own pass
 through unchanged. A command with attachments is not consumed as local navigation.
 
-Type `@` at a word boundary to search installed plugin and enabled MCP identities.
-Choosing an entry inserts `@plugin/id` or `@mcp/server-name` at the current cursor;
-it does not send the draft, start a server or grant tool permission. The agent
-receives the identity with the message and uses its existing tool/skill catalog.
-Typing in code, an email address or a path does not open the picker. The picker is
-bounded, dismissible and keeps keyboard focus in the input. It introduces no
-permanent chat button or extra toolbar row.
+Type `@` at a word boundary to search installed plugin and enabled MCP identities
+and the project's files and folders. Project entries show the Explorer's file and
+folder icons, including a theme's icon pack, with their folder underneath. A bare
+`@name` lists the matching entries of the project root and also searches the whole
+project by file name, ranked like Quick Open; like Quick Open, that search skips
+dependencies, ignored and sensitive files and Droide's own `.droide` data. `@src/`
+lists that folder, and choosing a folder keeps the mention open so its contents can
+be picked next. Names that start with a dot appear once the typed name does. A path
+with spaces or other separators is quoted, for example `@"docs/My notes.md"`.
+
+Choosing an entry inserts `@plugin/id`, `@mcp/server-name` or the project path at
+the current cursor; it does not send the draft, start a server or grant tool
+permission. A file mention sends only its path, never the file's contents: the
+agent, built-in or an external CLI, reads or lists it with its own tools when the
+request needs it, under its usual permissions. The agent receives plugin and MCP
+identities with the message and uses its existing tool/skill catalog. Typing in
+code, an email address or an `@` inside a word does not open the picker. The picker
+is bounded, dismissible and keeps keyboard focus in the input. Folder reads and the
+project search run off the main thread with time limits, and a newer keystroke
+cancels a search in progress. The picker introduces no permanent chat button or
+extra toolbar row.
 
 MCP settings use a compact list. Connection information and server actions appear
 only when a row is expanded; configuration, permissions and help live in its

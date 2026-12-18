@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -172,6 +173,19 @@ internal fun FileIconWithPack(
             DefaultFileTypeBrandIcon(iconName, contentDescription, size, modifier, fallbackTint)
         }
     } else DefaultFileTypeBrandIcon(iconName, contentDescription, size, modifier, fallbackTint)
+}
+
+/** A folder icon from the theme's icon pack, else the folder glyph in the warning color, as in the Explorer. */
+@Composable
+internal fun FolderIconWithPack(
+    path: String, pack: ThemeFileIcons?, size: Dp, expanded: Boolean = false, contentDescription: String? = null,
+) {
+    val folder = pack?.folderIcon(expanded, path)
+    if (pack != null && folder != null) {
+        ThemeImageIcon(pack.assets, folder, contentDescription, Modifier.size(size), DroideColors.Warning) {
+            Icon(Icons.Default.Folder, contentDescription, Modifier.size(size), tint = DroideColors.Warning)
+        }
+    } else Icon(Icons.Default.Folder, contentDescription, Modifier.size(size), tint = DroideColors.Warning)
 }
 
 @Composable

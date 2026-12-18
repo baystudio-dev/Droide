@@ -1188,6 +1188,8 @@ fun AgentPane(
                                 draftGeneration = uiState.composerInputGeneration,
                                 textReset = uiState.composerTextReset,
                                 trailingControl = {},
+                                // One composer serves the built-in agent and external CLIs: both read the same project.
+                                paths = remember(agent) { AgentWorkspaceComposerPaths(agent) },
                             )
                         }
                         Spacer(Modifier.height(2.dp))

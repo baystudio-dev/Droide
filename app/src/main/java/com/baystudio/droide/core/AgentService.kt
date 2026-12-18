@@ -51,6 +51,16 @@ class AgentService(
         }.getOrNull()
     }
     val skillManagement: SkillManagement by lazy { SkillManagement(files, agentPluginSource, SkillManagement.personalRoot(appContext)) }
+
+    /** One project folder for `@path` mentions in the chat composer, filtered like the Explorer. Read-only. */
+    suspend fun mentionFolder(directory: String): List<PathEntry> =
+        files.listFilesPage(directory, pageSize = MENTION_FOLDER_ENTRIES, options = DirectoryListingOptions.EXPLORER)
+            .entries.map { PathEntry(it.path.substringAfterLast('/'), it.isDir) }
+
+    /** Project files for an `@name` mention: Quick Open's ranking over the same bounded, cancellable walk. */
+    suspend fun mentionFiles(query: String): List<String> =
+        files.findFilesPage(query, maxResults = MENTION_FILE_RESULTS).paths
+
     private val llm = LlmClient(providerConfiguration)
     private val hooks = HookManager(
         workDir, terminal, perms, approvals,
@@ -2837,6 +2847,9 @@ class AgentService(
         const val MAX_AGENT_TURNS = 96
         const val MAX_UI_MESSAGES = 500
         const val MAX_UI_MESSAGE_CHARS = 1_000_000
+        /** The editor's path suggestions read the same number of entries from one folder. */
+        const val MENTION_FOLDER_ENTRIES = 2_000
+        const val MENTION_FILE_RESULTS = 20
         const val FINAL_STEP_INSTRUCTION = """
             FINAL AGENT STEP: Tools are intentionally unavailable on this step. Do not request or imply another tool call.
             Stay within the user's actual intent. For conversation or a question, answer normally; do not invent a project task or work report.

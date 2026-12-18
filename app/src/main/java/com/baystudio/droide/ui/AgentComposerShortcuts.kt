@@ -1,6 +1,7 @@
 package com.baystudio.droide.ui
 
 import com.baystudio.droide.core.AgentMentionTarget
+import com.baystudio.droide.core.PathCompletion
 
 internal enum class AgentComposerCommand(val token: String, val description: String) {
     SKILLS("/skills", "Manage skills"),
@@ -16,37 +17,106 @@ internal data class AgentComposerQuery(val start: Int, val end: Int, val token: 
     val isMention: Boolean get() = token.startsWith('@')
 }
 
-internal data class AgentComposerChoice(val token: String, val title: String, val detail: String, val command: Boolean = false)
+/**
+ * One suggestion. A project [path] shows its file or folder icon; picking a folder keeps the
+ * mention open so its contents can be picked next.
+ */
+internal data class AgentComposerChoice(
+    val token: String,
+    val title: String,
+    val detail: String,
+    val command: Boolean = false,
+    val path: String? = null,
+    val isDirectory: Boolean = false,
+) {
+    val continues: Boolean get() = path != null && isDirectory
+}
+
+/** A suggestion with its match quality: lower [score] first, then lower [group]. */
+internal data class AgentRankedChoice(val score: Int, val group: Int, val choice: AgentComposerChoice)
 
 internal object AgentComposerShortcuts {
+    /** A token longer than this is not a shortcut; project paths fit well within it. */
+    const val MAX_TOKEN_CHARS = 256
+    const val MAX_CATALOG_CHOICES = 8
+    /** File-name characters a mention accepts besides letters, digits and `._-/:`. */
+    private const val MENTION_PATH_CHARACTERS = "+@~#$%&=()[]{}"
+
+    /** True when [char] can appear in an unquoted mention; any other character needs `@"…"`. */
+    fun isMentionChar(char: Char): Boolean =
+        char.isLetterOrDigit() || char in "._-/:" || char in MENTION_PATH_CHARACTERS
+
     fun query(text: String, caret: Int, selectionCollapsed: Boolean = true): AgentComposerQuery? {
         if (!selectionCollapsed || caret !in 1..text.length) return null
         // Editing the middle of an existing identifier must not leave a duplicated suffix.
         if (caret < text.length && !text[caret].isWhitespace()) return null
+        val query = quotedMention(text, caret) ?: plainToken(text, caret) ?: return null
+        // Only a possible shortcut needs the surrounding Markdown context.
+        if (text.lastIndexOf('`', query.start - 1) >= 0) {
+            val prefix = text.substring(0, caret)
+            if (prefix.split("```").size % 2 == 0 || prefix.substringAfterLast('\n').count { it == '`' } % 2 != 0) return null
+        }
+        return query
+    }
+
+    private fun plainToken(text: String, caret: Int): AgentComposerQuery? {
         var start = caret
         while (start > 0 && !text[start - 1].isWhitespace()) {
             start--
-            if (caret - start > 160) return null
+            if (caret - start > MAX_TOKEN_CHARS) return null
         }
         if (start == caret || (text[start] != '/' && text[start] != '@')) return null
         if (text[start] == '/' && (start != 0 || caret != text.length)) return null
+        val mention = text[start] == '@'
         for (i in start + 1 until caret) {
-            if (!text[i].isLetterOrDigit() && text[i] !in "._-/:") return null
-        }
-        // Only a possible shortcut needs the surrounding Markdown context.
-        if (text.lastIndexOf('`', start - 1) >= 0) {
-            val prefix = text.substring(0, caret)
-            if (prefix.split("```").size % 2 == 0 || prefix.substringAfterLast('\n').count { it == '`' } % 2 != 0) return null
+            val char = text[i]
+            if (if (mention) !isMentionChar(char) else !char.isLetterOrDigit() && char !in "._-/:") return null
         }
         return AgentComposerQuery(start, caret, text.substring(start, caret))
     }
 
-    fun choices(query: AgentComposerQuery, commands: List<AgentComposerCommand>, mentions: List<AgentMentionTarget>): List<AgentComposerChoice> {
+    /** `@"…` before its closing quote: a project path with spaces, still being typed on this line. */
+    private fun quotedMention(text: String, caret: Int): AgentComposerQuery? {
+        val stop = maxOf(0, caret - MAX_TOKEN_CHARS - 2)
+        var index = caret - 1
+        while (index >= stop) {
+            when (text[index]) {
+                '\n', '\r' -> return null
+                '"' -> {
+                    val at = index - 1
+                    if (at < 0 || text[at] != '@' || (at > 0 && !text[at - 1].isWhitespace())) return null
+                    return AgentComposerQuery(at, caret, text.substring(at, caret))
+                }
+            }
+            index--
+        }
+        return null
+    }
+
+    /**
+     * Commands for `/`, and skills, plugins and MCP servers for `@`, in catalog order. [paths] are
+     * project files and folders for an `@` mention: they join the catalog by match quality.
+     */
+    fun choices(
+        query: AgentComposerQuery,
+        commands: List<AgentComposerCommand>,
+        mentions: List<AgentMentionTarget>,
+        paths: List<AgentRankedChoice> = emptyList(),
+    ): List<AgentComposerChoice> {
         val candidates = if (query.isMention) mentions.map { AgentComposerChoice(it.token, it.title, it.detail) }
         else commands.map { AgentComposerChoice(it.token, it.token, it.description, command = true) } +
             mentions.filter { it.token.startsWith("@skill/") }.map { AgentComposerChoice(it.token.replaceFirst('@', '/'), it.title, it.detail) }
         val filter = query.token.drop(1)
-        return candidates.filter { it.token.drop(1).contains(filter, true) || it.title.contains(filter, true) }.take(8)
+        val catalog = candidates.filter { it.token.drop(1).contains(filter, true) || it.title.contains(filter, true) }
+            .take(MAX_CATALOG_CHOICES)
+        if (paths.isEmpty()) return catalog
+        val ranked = catalog.map { choice ->
+            val score = listOfNotNull(PathCompletion.matchScore(filter, choice.token.drop(1)),
+                PathCompletion.matchScore(filter, choice.title)).minOrNull() ?: AgentPathMentions.WEAK_MATCH
+            AgentRankedChoice(score, AgentPathMentions.GROUP_CATALOG, choice)
+        }
+        // Stable: each group keeps its own order among equally good matches.
+        return (paths + ranked).sortedWith(compareBy<AgentRankedChoice>({ it.score }, { it.group })).map { it.choice }
     }
 
     fun command(
@@ -59,7 +129,8 @@ internal object AgentComposerShortcuts {
         require(query.start in 0..query.end && query.end <= text.length && text.substring(query.start, query.end) == query.token) {
             "The draft changed. Select the suggestion again."
         }
-        val suffix = if (query.end == text.length || !text[query.end].isWhitespace()) " " else ""
+        // A folder stays open for its contents; anything else ends the mention with a space.
+        val suffix = if (!choice.continues && (query.end == text.length || !text[query.end].isWhitespace())) " " else ""
         val replacement = choice.token + suffix
         return text.replaceRange(query.start, query.end, replacement) to (query.start + replacement.length)
     }

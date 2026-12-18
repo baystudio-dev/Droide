@@ -14,7 +14,7 @@ Use Extensions to install/update, authenticate in the shared Ubuntu terminal, th
 
 ## Reopening a CLI session
 
-Each ordinary ACP prompt carries the current message and its selected attachments. The CLI owns conversation history. Droide sends short scope guidance on the first ordinary prompt of a connection and after a native command or an interrupted turn. Advertised slash commands are delivered verbatim. Reconnecting with `session/load` or `session/resume` uses the existing native session ID.
+Each ordinary ACP prompt carries the current message and its selected attachments. The CLI owns conversation history. Droide sends short scope guidance on the first ordinary prompt of a connection and after a native command or an interrupted turn. A file or folder picked with `@` in the composer stays text in the prompt, such as `@src/app.ts` or `@"docs/My notes.md"`, relative to the CLI's working directory. Droide sends only the path, never the file's contents; the CLI reads it with its own tools. Advertised slash commands are delivered verbatim. Reconnecting with `session/load` or `session/resume` uses the existing native session ID.
 
 When a CLI accepts embedded text resources, Droide sends each verified file excerpt in its typed resource and removes the matching composer preview from the outgoing text. Saved chat messages retain their original text and attachment references. A CLI using the local attachment bridge can read the original with the current turn's lease. If a stored preview differs from the file, Droide preserves both for comparison.
 

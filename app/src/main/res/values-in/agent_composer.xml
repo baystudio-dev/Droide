@@ -10,6 +10,12 @@
     <string name="agent_composer_cancel_preflight">Batalkan pemeriksaan penyedia</string>
     <string name="agent_composer_cancel_compaction">Batalkan pemadatan konteks</string>
     <string name="agent_composer_open_feature">Buka fitur</string>
+    <string name="agent_composer_suggestions_loading">Memuat skill, plugin, dan server MCP…</string>
+    <string name="agent_composer_suggestions_failed">Saran tidak dapat dimuat. Periksa /skills, /plugins, atau /mcp.</string>
+    <string name="agent_composer_suggestions_empty">Tidak ada skill, plugin, atau server MCP yang cocok. Gunakan /skills, /plugins, atau /mcp.</string>
+    <string name="agent_composer_mentions_loading">Memuat file, skill, plugin, dan server MCP…</string>
+    <string name="agent_composer_mentions_empty">Tidak ada file, folder, skill, plugin, atau server MCP yang cocok.</string>
+    <string name="agent_composer_mention_project_root">Akar proyek</string>
     <string name="agent_composer_status_working">Agen bekerja…</string>
     <string name="agent_composer_status_preflight">Memeriksa penyedia…</string>
     <string name="agent_composer_saved_drafts">Draf tersimpan (%1$d)</string>

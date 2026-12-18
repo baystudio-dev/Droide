@@ -42,7 +42,7 @@ class AgentComposerShortcutsTest {
 
     @Test fun mentionLengthAndMarkdownAreCheckedAtTheCaretInALongDraft() {
         val prefix = "ordinary word ".repeat(2_000) + "```\ncode\n```\n"
-        val token = "@" + "x".repeat(159)
+        val token = "@" + "x".repeat(AgentComposerShortcuts.MAX_TOKEN_CHARS - 1)
         val end = prefix.length + token.length
         assertEquals(AgentComposerQuery(prefix.length, end, token),
             AgentComposerShortcuts.query(prefix + token + "\u2003suffix `", end))
@@ -100,5 +100,42 @@ class AgentComposerShortcutsTest {
             assertNull(AgentComposerShortcuts.command(inserted, false))
         }
         assertEquals(AgentComposerCommand.SKILLS, AgentComposerShortcuts.command("/skills", false))
+    }
+
+    @Test fun mentionsAcceptProjectFileNamesButProseStillClosesThem() {
+        for (token in listOf("@icon@2x.png", "@app/[id]/page.tsx", "@routes/\$id.tsx", "@(marketing)/page.tsx",
+            "@src/c++/main.cc", "@a~b#c%d&e=f{g}")) {
+            assertEquals(token, AgentComposerShortcuts.query("See $token", "See $token".length)?.token)
+        }
+        for (text in listOf("@john,", "@it's", "@what?", "@done!", "/a+b")) {
+            assertNull(text, AgentComposerShortcuts.query(text, text.length))
+        }
+    }
+
+    @Test fun quotedMentionKeepsSpacesUntilItsClosingQuote() {
+        val text = "Read @\"My Folder/no"
+        assertEquals(AgentComposerQuery(5, text.length, "@\"My Folder/no"), AgentComposerShortcuts.query(text, text.length))
+        assertEquals("@\"", AgentComposerShortcuts.query("@\"", 2)?.token)
+        for (closed in listOf("Read @\"My Folder/notes.txt\"", "Read @\"\"", "x@\"My Folder", "@\"line\nnext")) {
+            assertNull(closed, AgentComposerShortcuts.query(closed, closed.length))
+        }
+        // Inside a closed quote the rest of the path follows the caret: completing there would duplicate it.
+        assertNull(AgentComposerShortcuts.query("@\"My Folder\" ", 11))
+        val code = "`@\"My Folder"
+        assertNull(AgentComposerShortcuts.query(code, code.length))
+    }
+
+    @Test fun folderChoiceStaysOpenWhileAFileOrCatalogChoiceEndsTheMention() {
+        val folder = AgentComposerChoice("@src/", "src/", "", path = "src", isDirectory = true)
+        val file = AgentComposerChoice("@src/main.kt", "main.kt", "src", path = "src/main.kt")
+        val query = requireNotNull(AgentComposerShortcuts.query("Fix @sr", 7))
+        val (opened, caret) = AgentComposerShortcuts.insert("Fix @sr", query, folder)
+        assertEquals("Fix @src/" to 9, opened to caret)
+        val next = requireNotNull(AgentComposerShortcuts.query(opened, caret))
+        assertEquals("@src/", next.token)
+        assertEquals("Fix @src/main.kt " to 17, AgentComposerShortcuts.insert(opened, next, file))
+        val middle = "Fix @ma now"
+        val inside = requireNotNull(AgentComposerShortcuts.query(middle, 7))
+        assertEquals("Fix @src/main.kt now" to 16, AgentComposerShortcuts.insert(middle, inside, file))
     }
 }

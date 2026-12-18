@@ -617,8 +617,11 @@ object PathCompletion {
         else -> text
     }
 
-    /** Lower is better; null hides the entry. Mirrors the editor's prefix, word and subsequence matching. */
-    private fun matchScore(fragment: String, name: String): Int? {
+    /**
+     * Lower is better; null hides the entry. Mirrors the editor's prefix, word and subsequence
+     * matching. The chat composer's `@path` mentions rank names the same way.
+     */
+    internal fun matchScore(fragment: String, name: String): Int? {
         if (fragment.isEmpty()) return 0
         return when {
             name.startsWith(fragment) -> 0

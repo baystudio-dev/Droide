@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -64,13 +63,7 @@ internal fun ExplorerEntryRow(
         if (entry.isDir) {
             Icon(if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
                 if (expanded) stringResource(R.string.ui_collapse) else stringResource(R.string.ui_expand), Modifier.size(style.chevronSize), tint = DroideColors.Muted)
-            val pack = style.icons
-            val folder = pack?.folderIcon(expanded, entry.path)
-            if (pack != null && folder != null) {
-                ThemeImageIcon(pack.assets, folder, null, Modifier.size(style.iconSize), DroideColors.Warning) {
-                    Icon(Icons.Default.Folder, null, Modifier.size(style.iconSize), tint = DroideColors.Warning)
-                }
-            } else Icon(Icons.Default.Folder, null, Modifier.size(style.iconSize), tint = DroideColors.Warning)
+            FolderIconWithPack(entry.path, style.icons, style.iconSize, expanded)
         } else {
             Spacer(Modifier.width(style.chevronSize))
             FileIconWithPack(entry.path, style.icons, style.iconSize)
