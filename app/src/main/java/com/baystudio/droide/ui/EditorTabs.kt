@@ -5,7 +5,7 @@ import com.baystudio.droide.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -38,6 +38,7 @@ internal fun DroideEditorTabs(
 ) {
     if (openFiles.isEmpty()) return
     val selected = openFiles.indexOf(activeFile).coerceAtLeast(0)
+    val tabHeight = workbenchTabHeight()
     ScrollableTabRow(
         selectedTabIndex = selected,
         edgePadding = 0.dp,
@@ -56,7 +57,7 @@ internal fun DroideEditorTabs(
             val dirty = isDirty(path)
             Box(
                 Modifier
-                    .heightIn(min = DroideDimensions.EditorTabBar)
+                    .height(tabHeight)
                     .selectable(
                         selected = path == activeFile,
                         onClick = { onSelect(path) },
