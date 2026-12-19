@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.baystudio.droide.core.*
 import kotlinx.coroutines.delay
 
@@ -85,16 +86,25 @@ internal fun TerminalSessionHeader(
         } },
     )
     val header: @Composable () -> Unit = {
-        val verticalPadding = if (droidePhysicalPortrait()) 0.dp else 2.dp
+        val portrait = droidePhysicalPortrait()
+        val verticalPadding = if (portrait) 0.dp else 2.dp
+        val typography = MaterialTheme.typography
+        val infoStyle = if (portrait) typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp)
+            else typography.labelSmall
+        val commandStyle = if (portrait) typography.labelMedium else typography.labelLarge
+        val actionHeight = textControlHeight(
+            typography.labelLarge,
+            minimum = if (portrait) 32.dp else 48.dp,
+            verticalPadding = 8.dp,
+        )
         Column(Modifier.fillMaxWidth().testTag("terminal-session-header").padding(horizontal = 8.dp, vertical = verticalPadding)) {
-            // Actions and session context share one row. Details remain available in Commands,
-            // rather than permanently taking several lines from the terminal's screen.
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Constrain only the actions so the directory and status can grow with the system font.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     SelectionContainer {
                         Text(if (session is TerminalSession) stringResource(R.string.ui_command_mode_no_pty) else
                             directory?.let(TerminalPromptPresentation::displayDirectory) ?: guide.label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = infoStyle,
                             fontFamily = if (directory != null && session !is TerminalSession) FontFamily.Monospace else null,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -102,21 +112,28 @@ internal fun TerminalSessionHeader(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             feedback.forEach { (label, failed) ->
                                 Text(label, Modifier.weight(if (label == commandFeedback) 2f else 1f),
-                                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = infoStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
-                if (profile == TerminalManager.Profile.LOCAL_LINUX_ARM64) {
-                    UbuntuDnsIndicator { showDns = true }
+                Row(Modifier.height(actionHeight), verticalAlignment = Alignment.CenterVertically) {
+                    if (profile == TerminalManager.Profile.LOCAL_LINUX_ARM64) {
+                        UbuntuDnsIndicator { showDns = true }
+                    }
+                    TextButton(
+                        onClick = { showGuide = true },
+                        modifier = Modifier.fillMaxHeight(),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.ui_commands), style = commandStyle, maxLines = 1)
+                    }
+                    IconButton(onClick = { runAction { session.interrupt() } }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Stop, controlAction.label)
+                    }
+                    accessoryHandle?.invoke()
                 }
-                TextButton(onClick = { showGuide = true }, modifier = Modifier.heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text(stringResource(R.string.ui_commands), maxLines = 1) }
-                IconButton(onClick = { runAction { session.interrupt() } }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Stop, controlAction.label)
-                }
-                accessoryHandle?.invoke()
             }
             actionError?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = session) }
         }
