@@ -11,11 +11,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.core.*
 import java.nio.file.Files
@@ -106,6 +111,34 @@ class EditorPaneInteractionTest {
         }
     }
 
+
+    @Test @Config(qualifiers = "w540dp-h760dp-port-mdpi")
+    fun compactMarkdownActionsFitAboveTheEditorAndKeepUnsavedChanges() {
+        // The file picker in this fixture occupies 180 dp, leaving a 360 dp editor.
+        mount()
+        compose.onNodeWithText("README.md").performClick()
+        settleEditorLayout()
+        val editor = editors().single()
+        compose.runOnIdle {
+            editor.setSelection(0, 0)
+            editor.commitText("draft ", false)
+        }
+        val buttons = listOf("Enable Review Mode", "Edit actions", "Navigate code", "Code actions")
+        for (label in buttons) {
+            compose.onNodeWithContentDescription(label).assertIsDisplayed()
+                .assertWidthIsEqualTo(42.dp).assertHeightIsEqualTo(36.dp)
+        }
+        compose.onNodeWithContentDescription("Enable Review Mode").performTouchInput { click(center) }
+        compose.runOnIdle { assertFalse(editor.isEditable) }
+        compose.onNodeWithContentDescription("Disable Review Mode").performTouchInput { click(center) }
+        compose.onNodeWithContentDescription("Edit actions").performTouchInput { click(center) }
+        compose.onNodeWithText("Find / Replace").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(editor.isEditable)
+            assertTrue(editor.text.toString().startsWith("draft "))
+            assertTrue(state.document("README.md").dirty)
+        }
+    }
 
     @Test @Config(qualifiers = "w360dp-h640dp")
     fun findNextVisitsTheCaretThenTheNextNonOverlappingMatchAndWrapsOnAPhone() {
