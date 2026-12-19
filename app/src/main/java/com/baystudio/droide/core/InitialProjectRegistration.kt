@@ -133,6 +133,24 @@ internal class InitialProjectRegistration(
         Prepared(intent.id, owned)
     }
 
+    /** A completed setup is only history. This path must never call prepare, resume or publish. */
+    internal suspend fun verifyRestoredCatalog(history: CanonicalFileOperationJournal.RecoveryMetadata,
+                                               bindings: InitialRegistrationHistory) = serialized { context ->
+        check(history.pending == null)
+        val intent = history.completed.single()
+        requireInitialIntent(intent)
+        check(intent.phase == CanonicalFileOperationJournal.Phase.PUBLICATION_COMPLETED)
+        val original = directory.inspectFinishedInitial(projectRoot, DEFAULT_ID, context, bindings)
+        check(original.bindingId == binding(intent)) { "Project directory belongs to another registration" }
+        val snapshot = store.loadCatalog()
+        val registered = snapshot.projects.singleOrNull { it.id == DEFAULT_ID }
+        check(snapshot.revision.existed && registered != null && !registered.workspaceRemoved &&
+            registered.rootPath == projectRoot.path) { "Registered Default project is missing or redirected" }
+        ProjectWorkspacePolicy.requireDistinctRoots(projects, snapshot.projects)
+        check(directory.inspectFinishedInitial(projectRoot, DEFAULT_ID, context, bindings) == original)
+        context.ensureActive()
+    }
+
     suspend fun resume(): ProjectCatalogSnapshot = serialized { context ->
         val appIdentity = WorkspaceDirectoryIdentity(app)
         val journal = journal()

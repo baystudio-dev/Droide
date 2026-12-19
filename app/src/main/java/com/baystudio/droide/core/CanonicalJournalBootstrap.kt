@@ -312,18 +312,24 @@ internal class CanonicalJournalBootstrap(
             guardedMembershipBootstrap(verify).recoverGeneration(root, projectId, witness.generation, context)
         }
 
+    // Only the first check can report a stale installation. A change during inspection
+    // is a live race and must never be interpreted as an upgrade.
+    internal class StaleInitialMembership(val history: InitialRegistrationHistory) : IllegalStateException(
+        "The saved registration belongs to a different storage identity. Existing projects were preserved."
+    )
+
     private fun <T> withExistingMembership(root: File, projectId: String, membership: File, context: CoroutineContext,
                                            action: (Membership, () -> Unit) -> T): T =
         membershipPins(root, projectId, membership, context) { workspace, slots, members ->
             val witness = decode<Membership>(read(members, membership.name))
-            fun verify() {
+            fun verify(opening: Boolean = false) {
                 check(members.kind(pendingMembership(membership)) == AnchoredWorkspaceFiles.Kind.ABSENT) {
                     "Enrollment membership has incomplete or competing publication; all evidence was preserved"
                 }
-                requireMembership(root, projectId, membership, workspace, slots, members, witness, membership.name, context)
+                requireMembership(root, projectId, membership, workspace, slots, members, witness, membership.name, context, opening)
             }
-            verify()
-            action(witness, ::verify).also { verify() }
+            verify(opening = true)
+            action(witness) { verify() }.also { verify() }
         }
 
     private fun guardedMembershipBootstrap(verify: () -> Unit) = CanonicalJournalBootstrap(slot, maxBytes) { point ->
@@ -349,15 +355,72 @@ internal class CanonicalJournalBootstrap(
 
     private fun requireMembership(root: File, projectId: String, membership: File, workspace: AnchoredWorkspaceFiles,
                                   slots: AnchoredWorkspaceFiles, members: AnchoredWorkspaceFiles, witness: Membership,
-                                  name: String, context: CoroutineContext) {
+                                  name: String, context: CoroutineContext, opening: Boolean = false) {
         context.ensureActive()
+        requireMembershipRecord(root, projectId, membership, witness)
+        val rootKey = workspace.directoryKey()
+        val parentKey = slots.directoryKey()
+        val memberKey = fileKey(members, name)
+        val sameStorage = witness.rootKey == rootKey && witness.slotParentKey == parentKey &&
+            witness.membershipParentKey == members.directoryKey() && witness.membershipKey == memberKey
+        val text = read(members, name)
+        check(decode<Membership>(text) == witness) { "Enrollment membership changed during inspection" }
+        if (!sameStorage && opening && projectId == InitialProjectRegistration.AUTHORITY_ID &&
+            membership.parentFile == slot.parentFile && witness.slotParentKey == witness.membershipParentKey) {
+            val history = InitialRegistrationHistory(text)
+            history.observeMembership(witness.rootKey, rootKey, witness.slotParentKey, parentKey, witness.membershipKey, memberKey)
+            throw StaleInitialMembership(history)
+        }
+        check(sameStorage) { "Enrollment membership is missing, foreign or changed; no replacement authority was admitted" }
+    }
+
+    private fun requireMembershipRecord(root: File, projectId: String, membership: File, witness: Membership) {
         check(witness.version == 1 && witness.projectId == projectId && witness.rootPath == root.path &&
-            witness.rootKey == workspace.directoryKey() && witness.slotPath == slot.path &&
-            witness.slotParentKey == slots.directoryKey() && witness.membershipPath == membership.path &&
-            witness.membershipParentKey == members.directoryKey() && witness.membershipKey == fileKey(members, name) &&
-            witness.generation == UUID.fromString(witness.generation).toString() &&
-            decode<Membership>(read(members, name)) == witness) {
+            witness.slotPath == slot.path && witness.membershipPath == membership.path &&
+            witness.generation == UUID.fromString(witness.generation).toString()) {
             "Enrollment membership is missing, foreign or changed; no replacement authority was admitted"
+        }
+    }
+
+    /** Only the application default route can inspect a finished first registration after
+     * private storage has been remounted or copied. Never enroll, repair, or resume here. */
+    internal fun inspectRestoredInitial(root: File, membership: File, context: CoroutineContext,
+                                        bindings: InitialRegistrationHistory): Inspection {
+        val id = InitialProjectRegistration.AUTHORITY_ID
+        return membershipPins(root, id, membership, context) { workspace, slots, members ->
+            val witness = decode<Membership>(bindings.witness)
+            requireMembershipRecord(root, id, membership, witness)
+            check(membership.parentFile == slot.parentFile && witness.slotParentKey == witness.membershipParentKey)
+            slots.openDirectory(slot.name).use { owner ->
+                val intent = read(owner, "intent.json")
+                val receipt = read(owner, "enrollment.json")
+                val original = decode<Reservation>(intent)
+                val saved = decode<Receipt>(receipt)
+                val enrollment = saved.enrollment
+                check(original.version == 1 && original.projectId == id && original.rootPath == root.path &&
+                    original.rootKey == witness.rootKey && original.slotPath == slot.path &&
+                    original.parentKey == witness.slotParentKey && original.generation == witness.generation)
+                check(saved.version == 1 && saved.reservationHash == digest(intent) &&
+                    enrollment.projectId == id && enrollment.rootPath == root.path &&
+                    enrollment.rootKey == witness.rootKey && enrollment.generation == witness.generation &&
+                    enrollment.authorityPath == authority.path && enrollment.authorityParentKey == original.slotKey)
+                fun verify() {
+                    context.ensureActive()
+                    check(members.kind(pendingMembership(membership)) == AnchoredWorkspaceFiles.Kind.ABSENT)
+                    check(read(members, membership.name) == bindings.witness &&
+                        read(owner, "intent.json") == intent && read(owner, "enrollment.json") == receipt)
+                    bindings.observeMembership(witness.rootKey, workspace.directoryKey(),
+                        witness.slotParentKey, slots.directoryKey(), witness.membershipKey, fileKey(members, membership.name))
+                    check(members.directoryKey() == slots.directoryKey() && owner.directoryKey() == slots.directoryKey(slot.name))
+                    bindings.requireKey(original.slotKey, owner.directoryKey())
+                }
+                verify()
+                val journal = CanonicalFileOperationJournal(root, authority, enrollment, maxBytes)
+                val history = journal.inspectFinishedInitial(bindings, context)
+                checkpoint("restored-initial-inspected")
+                verify()
+                Inspection(enrollment, history)
+            }
         }
     }
 

@@ -139,9 +139,20 @@ internal class ProjectDirectoryRegistration(
         writeRecord(owner, COMPLETED, json.encodeToString(completion), context)
     }
 
+    internal fun inspectFinishedInitial(root: File, projectId: String, context: CoroutineContext,
+                                        bindings: InitialRegistrationHistory): Inspection = serialized(root, projectId, context) {
+        withParents(root) { parent, slots ->
+            slots.openDirectory(slot.name).use { owner ->
+                readEvidence(root, projectId, parent, slots, owner, context, bindings).inspection.also {
+                    check(it.state == State.PUBLISHED && it.bindingId != null)
+                }
+            }
+        }
+    }
+
     private fun readEvidence(root: File, projectId: String, parent: AnchoredWorkspaceFiles,
                              slots: AnchoredWorkspaceFiles, owner: AnchoredWorkspaceFiles,
-                             context: CoroutineContext): Evidence {
+                             context: CoroutineContext, history: InitialRegistrationHistory? = null): Evidence {
         context.ensureActive()
         val names = mutableSetOf<String>()
         owner.forEachChild { name ->
@@ -155,7 +166,7 @@ internal class ProjectDirectoryRegistration(
             intent.version == 2 && intent.bindingId?.let(BINDING::matches) == true
         check(supported && intent.projectId == projectId && intent.rootPath == root.path &&
             intent.operation == UUID.fromString(intent.operation).toString()) { "Registration intent is foreign or unsupported" }
-        requireLocation(parent, slots, owner, intent)
+        requireLocation(parent, slots, owner, intent, history)
         val prepared = decode<Prepared>(records.getValue(PREPARED).text)
         check(prepared.intentHash == digest(records.getValue(INTENT).text) && prepared.rootKey.isNotBlank()) { "Directory ownership evidence changed" }
         val publication = records[PUBLICATION]
@@ -176,13 +187,14 @@ internal class ProjectDirectoryRegistration(
             check(parent.kind(root.name) == AnchoredWorkspaceFiles.Kind.ABSENT) { "Project destination conflicts with the retained staged directory" }
             if (publication == null) State.PREPARED else State.PUBLICATION_PENDING
         } else {
-            check(publication != null && outcome?.published != false && parent.directoryKey(root.name) == prepared.rootKey) {
+            check(publication != null && outcome?.published != false &&
+                matches(history, prepared.rootKey, parent.directoryKey(root.name))) {
                 "Published project directory is missing or has changed; evidence was preserved"
             }
             if (completion == null) State.PUBLISHED_NEEDS_RECOVERY else State.PUBLISHED
         }
         requireRecords(owner, records)
-        requireLocation(parent, slots, owner, intent)
+        requireLocation(parent, slots, owner, intent, history)
         context.ensureActive()
         return Evidence(intent, prepared, records, Inspection(state, root.path, prepared.rootKey,
             outcome?.let { AnchoredWorkspaceFiles.MoveReceipt(it.published, it.error) }, intent.bindingId))
@@ -224,11 +236,14 @@ internal class ProjectDirectoryRegistration(
         } finally { lock.unlock() }
     }
 
+    private fun matches(history: InitialRegistrationHistory?, recorded: String, current: String) =
+        history?.matches(recorded, current) ?: (recorded == current)
+
     private fun requireLocation(parent: AnchoredWorkspaceFiles, slots: AnchoredWorkspaceFiles,
-                                owner: AnchoredWorkspaceFiles, intent: Intent) {
-        check(intent.slotPath == slot.path && parent.directoryKey() == intent.parentKey &&
-            slots.directoryKey() == intent.slotParentKey && slots.directoryKey(slot.name) == intent.slotKey &&
-            owner.directoryKey() == intent.slotKey) { "Registration or project parent identity changed; evidence was preserved" }
+                                owner: AnchoredWorkspaceFiles, intent: Intent, history: InitialRegistrationHistory? = null) {
+        check(intent.slotPath == slot.path && matches(history, intent.parentKey, parent.directoryKey()) &&
+            matches(history, intent.slotParentKey, slots.directoryKey()) && matches(history, intent.slotKey, slots.directoryKey(slot.name)) &&
+            matches(history, intent.slotKey, owner.directoryKey())) { "Registration or project parent identity changed; evidence was preserved" }
     }
 
     private fun forceEvidence(owner: AnchoredWorkspaceFiles, evidence: Evidence, context: CoroutineContext) {

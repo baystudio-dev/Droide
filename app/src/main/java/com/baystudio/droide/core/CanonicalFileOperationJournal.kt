@@ -165,6 +165,40 @@ internal class CanonicalFileOperationJournal(
         }
     }
 
+    /** Verify an already finished initial registration. Pin the files at their current
+     * locations for read-only SQLite access, but validate every stored hash against
+     * the ORIGINAL enrollment. No live enrollment is published or returned. */
+    internal fun inspectFinishedInitial(bindings: InitialRegistrationHistory, context: CoroutineContext): RecoveryMetadata {
+        check(enrollment.projectId == InitialProjectRegistration.AUTHORITY_ID)
+        context.ensureActive()
+        val live = AnchoredWorkspaceFiles(requireNotNull(authority.parentFile)).use { parent ->
+            parent.openDirectory(authority.name).use { files ->
+                val dbKey = files.openRead(database.name).use { checkNotNull(it.observe().attributes.fileKey()).toString() }
+                enrollment.copy(
+                    authorityParentKey = bindings.requireKey(enrollment.authorityParentKey, parent.directoryKey()),
+                    authorityKey = bindings.requireKey(enrollment.authorityKey, files.directoryKey()),
+                    custodyKey = bindings.requireKey(enrollment.custodyKey, files.directoryKey("custody")),
+                    databaseKey = bindings.requireKey(enrollment.databaseKey, dbKey),
+                )
+            }
+        }
+        val reader = CanonicalFileOperationJournal(root, authority, live, maxBytes)
+        return reader.authorityPins { store, verify ->
+            reader.accessDatabase(verify, readOnly = true) { db ->
+                val retained = checkNotNull(readRetention(db))
+                check(readStoredIntent(db, store, retained) == null) { "Unfinished initial registration requires review" }
+                val intent = retained.intents.single()
+                check(intent.phase == Phase.PUBLICATION_COMPLETED && intent.kind == OperationKind.CREATE)
+                val recorded = checkNotNull(intent.proposalCopy)
+                val observed = snapshotter.inspect(store, intent.proposalName, context)
+                bindings.requireKey(recorded.identity, observed.identity)
+                check(observed == recorded.copy(identity = observed.identity)) { "Initial project proposal changed" }
+                context.ensureActive()
+                RecoveryMetadata(null, retained.intents, retained.state.usage)
+            }
+        }
+    }
+
     fun inspectRecoveryMetadata(): RecoveryMetadata = authorityPins { store, verify ->
         accessDatabase(verify, readOnly = true) { db ->
             val retention = readRetention(db)

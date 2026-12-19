@@ -49,6 +49,13 @@ internal class DefaultProjectStartup(
                 }
                 // Do not enroll or migrate a pre-existing installation merely by opening it.
                 if (!existing && files.kind(".droide/projects.json") != AnchoredWorkspaceFiles.Kind.ABSENT) return@withRoot
+                if (existing && (files.kind(storage.name + "/" + membership.name) != AnchoredWorkspaceFiles.Kind.ABSENT ||
+                        files.kind(storage.name + "/" + slot.name) != AnchoredWorkspaceFiles.Kind.ABSENT)) {
+                    check(files.kind(".droide") == AnchoredWorkspaceFiles.Kind.DIRECTORY &&
+                        files.kind("projects") == AnchoredWorkspaceFiles.Kind.DIRECTORY) {
+                        "Registered workspace storage is missing. Existing records were preserved."
+                    }
+                }
                 ensureDirectory(files, ".droide")
                 ensureDirectory(files, "projects")
                 if (!existing) {
@@ -88,7 +95,25 @@ internal class DefaultProjectStartup(
                 }
             }
             val inspection = if (hasEvidence) {
-                bootstrap.inspectWithMembership(metadata, InitialProjectRegistration.AUTHORITY_ID, membership, context)
+                try {
+                    bootstrap.inspectWithMembership(metadata, InitialProjectRegistration.AUTHORITY_ID, membership, context)
+                } catch (changed: CanonicalJournalBootstrap.StaleInitialMembership) {
+                    // A completed, default-mode install can survive an Android storage remount
+                    // or a file-preserving data copy. Never resume pending work with new keys.
+                    if (witnessOnly || emptySetupGeneration != null) throw changed
+                    val bindings = changed.history
+                    checkedCheckpoint("reopen-before-review")
+                    val saved = bootstrap.inspectRestoredInitial(metadata, membership, context, bindings)
+                    val registration = InitialProjectRegistration(app, saved.enrollment, MAX_CATALOG_BYTES)
+                    registration.verifyRestoredCatalog(saved.history, bindings)
+                    checkedCheckpoint("reopen-after-review")
+                    check(bootstrap.inspectRestoredInitial(metadata, membership, context, bindings) == saved)
+                    registration.verifyRestoredCatalog(saved.history, bindings)
+                    requireDefaultMode()
+                    context.ensureActive()
+                    guard.requireRoot(app)
+                    return@withRoot
+                }
             } else {
                 bootstrap.createWithMembership(metadata, InitialProjectRegistration.AUTHORITY_ID, membership, context)
                 bootstrap.inspectWithMembership(metadata, InitialProjectRegistration.AUTHORITY_ID, membership, context)
