@@ -1,0 +1,55 @@
+name: Verify the signed Droide 1.03.15 upgrade
+on:
+  push:
+    branches: ['verify/android-upgrade-1.03.15-d371dbd07c34']
+permissions:
+  contents: read
+jobs:
+  signed-upgrade:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: 29
+            image: 'system-images;android-29;default;x86_64'
+          - sdk: 36
+            image: 'system-images;android-36;google_apis;x86_64'
+    env:
+      SDK: ${{ matrix.sdk }}
+      IMAGE: ${{ matrix.image }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Set up the Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "$IMAGE"
+          printf 'no\n' | avdmanager create avd --name droide_10315 --package "$IMAGE"
+          sudo chown "$USER" /dev/kvm
+      - name: Install 1.03.14, update to 1.03.15 and check the original data
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 'https://github.com/baystudio-dev/Droide/releases/download/v1.03.14/Droide-1.03.14-release.apk' -o previous.apk
+          "$ANDROID_HOME/emulator/emulator" -avd droide_10315 -port 5588 -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect -accel on -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb -s emulator-5588 emu kill >/dev/null 2>&1 || true' EXIT
+          if ! python3 -B verify_upgrade.py; then
+            tail -n 50 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
+          python3 -B -c 'import json; print("::notice title=android-update.json::" + json.dumps(json.load(open("android-update.json")), separators=(",", ":")))'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: verified-signed-upgrade-${{ matrix.sdk }}
+          path: android-update.json
+          if-no-files-found: error
+          retention-days: 14
