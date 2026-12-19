@@ -96,7 +96,7 @@ class AlpineReviewedGuestEnvironment(
     override suspend fun execute(argv: List<String>, maxOutputBytes: Int): ExecResult = delegate.execute(argv, maxOutputBytes)
 }
 
-private object FoundryUbuntuGuestMutationGate {
+internal object FoundryUbuntuGuestMutationGate {
     val mutex = Mutex()
 }
 
@@ -243,7 +243,10 @@ class FoundryUbuntuGuestEnvironmentManager(
         requireArm64()
         attempt?.require(checkCancelled)?.launcher ?: PackagedLinuxEngine.requireReady(appContext)
         // Every Terminal/Extensions/STDIO caller shares this gate and process-local cache.
-        if (readinessCache.mayReuse(readinessSeal(attempt = attempt, checkCancelled = checkCancelled))) return finalRoot
+        if (readinessCache.mayReuse(readinessSeal(attempt = attempt, checkCancelled = checkCancelled))) {
+            UbuntuDnsRecovery.onAdmission(appContext, File("$finalRoot/rootfs/etc"), checkCancelled)
+            return finalRoot
+        }
         readinessCache.invalidate()
         reconcileInterruptedBootstrap()
         if (setupProgress != null) {
@@ -317,7 +320,7 @@ class FoundryUbuntuGuestEnvironmentManager(
 
             val dns = LocalExecutionSubstrate.shell(
                 "set -eu; mkdir -p ${q("$stage/rootfs/etc")}; " +
-                    "printf '%s\\n' 'nameserver 1.1.1.1' 'nameserver 8.8.8.8' > ${q("$stage/rootfs/etc/resolv.conf")}",
+                    "printf '%s' ${q(UbuntuGuestDns.DEFAULTS)} > ${q("$stage/rootfs/etc/resolv.conf")}",
             )
             check(dns.exitCode == 0) { "Could not prepare Ubuntu guest DNS configuration: ${dns.output}" }
 
@@ -372,6 +375,7 @@ class FoundryUbuntuGuestEnvironmentManager(
 
     private suspend fun admitHealthyGuest(attempt: PackagedNativeAdmissionAttempt?, checkCancelled: () -> Unit) {
         repairGuestLoopbackHostsUnlocked(checkCancelled)
+        UbuntuDnsRecovery.onAdmission(appContext, File("$finalRoot/rootfs/etc"), checkCancelled)
         repairGuestGroupNamesUnlocked(checkCancelled)
         installGuestDefaults()
         val archive = FoundryUbuntuGuestEnvironmentSpec.rootfsArtifact
@@ -604,6 +608,22 @@ class FoundryUbuntuGuestEnvironmentManager(
     override suspend fun execute(argv: List<String>, maxOutputBytes: Int): ExecResult = withContext(Dispatchers.IO) {
         ensureInstalled()
         executeUnlocked(argv, maxOutputBytes)
+    }
+
+    /** Explicit diagnostics only. Use an independent bounded guest command, never the user's PTY. */
+    internal suspend fun testDnsLookup(): Boolean = withContext(Dispatchers.IO) {
+        val epoch = ApplicationWorkAdmission.requireOpen()
+        LocalExecutionSubstrate.requireContextRoot(root)
+        val rootfs = File(finalRoot, "rootfs")
+        check(rootfs.isDirectory && rootfs.canonicalFile == rootfs && File(finalRoot, "BOOTSTRAP_LOCK.txt").isFile)
+        // Use this APK's launcher with the session's guest path, as in verifyExistingForSetup.
+        val args = listOf("-c", launcherScript(), launcher, "/usr/bin/getent", "ahosts", "example.com")
+        check(ApplicationWorkAdmission.isCurrentOpen(epoch))
+        val result = LocalExecutionSubstrate.shellBounded(
+            "/system/bin/sh " + args.joinToString(" ", transform = ::q),
+            maxOutputBytes = 2_048, timeoutMs = 6_000,
+        )
+        result.exitCode == 0 && !result.timedOut && result.output.isNotBlank()
     }
 
     internal suspend fun verifyCommands(commands: Map<String, List<String>>, progress: (String) -> Unit = {}) = withContext(Dispatchers.IO) {

@@ -631,6 +631,9 @@ class LocalLinuxProcessHost(
                 ) { createPrepared() }
             }
         }
+        if (storagePurpose == com.baystudio.droide.core.storage.StorageLaunchPurpose.AGENT_CLI) {
+            process.watchUbuntuDns()
+        }
         return ExitHostedProcessRegistry.admit(process, epoch)
     }
 
@@ -756,6 +759,10 @@ internal class LocalHostedProcess(
     override val stderr get() = process.errorStream
     override val isAlive get() = process.isAlive
     override val exitCode get() = code
+    internal fun watchUbuntuDns() {
+        val observer = LocalExecutionSubstrate.watchUbuntuDns(scope) ?: return
+        waiter.invokeOnCompletion { observer.cancel() }
+    }
     override suspend fun awaitExit(): Int {
         try { return completed.await() }
         finally {

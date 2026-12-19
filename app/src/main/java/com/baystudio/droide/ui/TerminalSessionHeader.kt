@@ -60,6 +60,7 @@ internal fun TerminalSessionHeader(
     val controlAction = TerminalControlAction.forSession(session)
     var showHistory by remember(session) { mutableStateOf(false) }
     var showGuide by remember(session) { mutableStateOf(false) }
+    var showDns by remember(session) { mutableStateOf(false) }
     var actionError by remember(session) { mutableStateOf<String?>(null) }
     fun runAction(block: () -> Unit) {
         runUiCatching(onError = { actionError = it.message ?: "Terminal action failed" }) { block(); actionError = null }
@@ -107,6 +108,9 @@ internal fun TerminalSessionHeader(
                         }
                     }
                 }
+                if (profile == TerminalManager.Profile.LOCAL_LINUX_ARM64) {
+                    UbuntuDnsIndicator { showDns = true }
+                }
                 TextButton(onClick = { showGuide = true }, modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)) { Text(stringResource(R.string.ui_commands), maxLines = 1) }
                 IconButton(onClick = { runAction { session.interrupt() } }, modifier = Modifier.size(48.dp)) {
@@ -132,6 +136,7 @@ internal fun TerminalSessionHeader(
         }
     } else header()
     if (showHistory) TerminalHistoryDialog(session) { showHistory = false }
+    if (showDns) UbuntuDnsDialog { showDns = false }
     if (showDetails && session is TerminalDiagnosticsSession) TerminalExecutionDetails(session) { showDetails = false }
     if (showGuide) {
         AlertDialog(
@@ -140,6 +145,11 @@ internal fun TerminalSessionHeader(
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(guide.summary)
+                    if (profile == TerminalManager.Profile.LOCAL_LINUX_ARM64) {
+                        TextButton(onClick = { showGuide = false; showDns = true }) {
+                            Text(stringResource(R.string.ubuntu_dns_title))
+                        }
+                    }
                     if (session is TerminalDiagnosticsSession) TextButton(onClick = { showGuide = false; showDetails = true }) { Text(stringResource(R.string.ui_execution_details_record_output)) }
                     Text(stringResource(R.string.ui_ctrl_c_interrupts_the_foreground_terminal_pr), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { showGuide = false; showHistory = true }) { Text(stringResource(R.string.ui_find_export_retained_history)) }
