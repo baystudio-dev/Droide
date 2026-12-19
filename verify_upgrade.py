@@ -9,7 +9,7 @@ import time
 
 PACKAGE = "com.baystudio.droide"
 ACTIVITY = PACKAGE + "/.MainActivity"
-marker_path = "/data/user/0/" + PACKAGE + "/files/release-update-fixture.txt"
+marker_path = "/data/user/0/" + PACKAGE + "/files/projects/default/upgrade-62.txt"
 identity = json.loads(Path("identity.json").read_text())
 
 def command(*args, timeout=90):
@@ -68,7 +68,7 @@ wait(lambda: shell("id","-u")=="0",80,"disposable AOSP shell")
 assert "Success" in adb("install","--no-streaming","-g","previous.apk",timeout=300)
 before=installed()
 assert (before["version"],before["code"])==("1.03.14","61") and installed_hash()==identity["oldSha256"]
-def workspace():
+def workspace(updated=False):
     from xml.etree import ElementTree
     def taplabel(xml,label):
         for node in ElementTree.fromstring(xml).iter("node"):
@@ -83,7 +83,7 @@ def workspace():
     def ready():
         shell("uiautomator", "dump", "/sdcard/screen.xml")
         xml=shell("cat","/sdcard/screen.xml")
-        labels=list(dict.fromkeys(v[:72] for v in re.findall(r'(?:text|content-desc)="([^"]+)"',xml)))[:18]
+        labels=list(dict.fromkeys(v[:72] for v in re.findall(r'(?:text|content-desc)="([^"]+)"',xml)))[:44]
         if tuple(labels) not in seen:
             print("Fresh emulator screen",labels,flush=True)
             seen.add(tuple(labels))
@@ -97,7 +97,13 @@ def workspace():
             shell("input","keyevent","KEYCODE_BACK")
             return False
         assert not any(x in xml for x in ("Enrollment membership", "Retry normal startup", "Cannot initialize workspace", "Temporary built-in startup", "Open temporarily with built-ins")), "Workspace failure or recovery UI"
-        return PACKAGE in xml and any(x in xml for x in ("README.md", "Project root", "Search files"))
+        if PACKAGE not in xml:
+            return False
+        if "Project root" in xml or "Search files" in xml:
+            return "README.md" in xml and (not updated or "upgrade-62.txt" in xml)
+        if "README.md" in xml:
+            taplabel(xml,"Files")
+        return False
     wait(ready,120,"the normal project explorer")
     assert "Welcome to Droide" in shell("cat", "/data/user/0/"+PACKAGE+"/files/projects/default/README.md")
 launch()
@@ -115,8 +121,8 @@ assert (after["version"],after["code"])==("1.03.15","62") and installed_hash()==
 assert before["uid"]==after["uid"] and before["firstInstall"]==after["firstInstall"]
 assert shell("cat",marker_path)==value
 launch()
-workspace()
+workspace(updated=True)
 assert shell("cat",marker_path)==value
-report={"normalExplorerBeforeAndAfter":True,"readmeRetained":True,"commit":identity["commit"],"apkSha256":identity["apkSha256"],"previousApkSha256":identity["oldSha256"],"api":int(os.environ["SDK"]),"architecture":shell("getprop","ro.product.cpu.abi"),"from":before["version"],"to":after["version"],"versionCodes":[61,62],"originalInstallTimePreserved":True,"uidPreserved":True,"privateFileContentsPreserved":True,"installedApkDigestsVerified":True,"oldAndNewActivityStarted":True}
+report={"projectFileShownInExplorerAfterUpdate":True,"normalExplorerBeforeAndAfter":True,"readmeRetained":True,"commit":identity["commit"],"apkSha256":identity["apkSha256"],"previousApkSha256":identity["oldSha256"],"api":int(os.environ["SDK"]),"architecture":shell("getprop","ro.product.cpu.abi"),"from":before["version"],"to":after["version"],"versionCodes":[61,62],"originalInstallTimePreserved":True,"uidPreserved":True,"privateFileContentsPreserved":True,"installedApkDigestsVerified":True,"oldAndNewActivityStarted":True}
 Path("android-update.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
