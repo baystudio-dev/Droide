@@ -163,8 +163,9 @@ class TerminalCompactChromeTest {
         val path = "/workspace/" + "long-project-directory/".repeat(3) + "src"
         session.workingDirectory.value = path
         var keys = 0
+        var fontScale by mutableStateOf(1f)
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 DroideTheme {
                     Box(Modifier.width(360.dp)) {
                         TerminalSessionHeader(session, TerminalManager.Profile.LOCAL_LINUX_ARM64, false, null,
@@ -173,13 +174,17 @@ class TerminalCompactChromeTest {
                 }
             }
         }
-        compose.onNodeWithTag("terminal-session-header").assertHeightIsEqualTo(48.dp)
+        val header = compose.onNodeWithTag("terminal-session-header")
+        header.assertHeightIsEqualTo(32.dp)
+        compose.onNodeWithText(path).assertIsDisplayed()
         compose.onNodeWithText("Shell ready").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Send Ctrl+C").assertHeightIsEqualTo(48.dp).performClick()
-        compose.onNodeWithTag("header-keys").assertHeightIsEqualTo(48.dp).performClick()
+        compose.onNodeWithContentDescription("Send Ctrl+C").assertWidthIsEqualTo(48.dp)
+            .assertHeightIsEqualTo(32.dp).performTouchInput { click(center) }
+        compose.onNodeWithTag("header-keys").assertWidthIsEqualTo(48.dp)
+            .assertHeightIsEqualTo(32.dp).performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(1, session.interrupts); assertEquals(1, keys); assertEquals(0, session.clears) }
         compose.onNodeWithContentDescription("Clear terminal output").assertDoesNotExist()
-        compose.onNodeWithText("Commands").assertHeightIsEqualTo(48.dp).performClick()
+        compose.onNodeWithText("Commands").assertHeightIsEqualTo(32.dp).performTouchInput { click(center) }
         compose.onNodeWithText("Copy directory").performScrollTo().performClick()
         compose.runOnIdle {
             val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -189,6 +194,13 @@ class TerminalCompactChromeTest {
         compose.onNodeWithContentDescription("Clear terminal output").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, session.clears) }
         compose.onNodeWithText("Copy directory").assertDoesNotExist()
+        compose.runOnIdle { fontScale = 2f }
+        header.assertHeightIsAtLeast(48.dp)
+        val directory = compose.onNodeWithText(path).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val status = compose.onNodeWithText("Shell ready").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(directory.bottom <= status.top)
+        assertTrue(status.bottom <= header.fetchSemanticsNode().boundsInRoot.bottom)
+        compose.onNodeWithText("Commands").assertIsDisplayed()
     }
 
     @Test
