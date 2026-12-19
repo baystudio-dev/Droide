@@ -116,6 +116,7 @@ class TerminalManager private constructor(
     private val _ubuntuPreparation = MutableStateFlow(UbuntuPreparationState())
     val ubuntuPreparation: StateFlow<UbuntuPreparationState> = _ubuntuPreparation
     private var initialUbuntuJob: Job? = null
+    private var dnsWatch: Job? = null
     private var ownershipVersion: Any = Any() // guarded by manager monitor
     private val retiredSessions = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<ITerminalSession, Boolean>())
     private class StopAttempt {
@@ -556,6 +557,14 @@ class TerminalManager private constructor(
         _tabs.value = tabs
         _active.value = active
         _snapshot.value = Snapshot(tabs, active)
+        if (context != null && linuxLaunchSpecFactory == null) {
+            if (tabs.none { it.profile == Profile.LOCAL_LINUX_ARM64 }) {
+                dnsWatch?.cancel()
+                dnsWatch = null
+            } else if (dnsWatch == null) {
+                dnsWatch = UbuntuDnsRecovery.watchSessions(context.applicationContext, scope)
+            }
+        }
     }
 
     private fun isHostedLocal(tab: Tab): Boolean = tab.profile == Profile.LOCAL &&

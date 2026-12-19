@@ -33,6 +33,19 @@ class TerminalCommandStatusHeaderTest {
         override suspend fun execOnce(cmd: String, timeoutMs: Long) = ExecResult(0, "", false)
         override suspend fun execArgv(argv: List<String>, timeoutMs: Long) = ExecResult(0, "", false)
     }
+    @Test fun ubuntuDiagnosticsAreAccessibleWithoutRunningATerminalCommand() {
+        val session = Session()
+        compose.setContent { MaterialTheme {
+            TerminalSessionHeader(session, TerminalManager.Profile.LOCAL_LINUX_ARM64, false, null)
+        } }
+        compose.onNodeWithText("Repair DNS").assertDoesNotExist()
+        compose.onNodeWithText("Commands").performClick()
+        compose.onNodeWithText("Ubuntu DNS diagnostics").performScrollTo().performClick()
+        compose.onNodeWithText("Look up example.com in Ubuntu").assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithText("Shell ready").assertIsDisplayed()
+    }
+
     @Test fun mobileHeaderShowsActualQuietCommandStatusWhileKeyboardFocusModeIsActive() {
         val session = Session()
         compose.setContent { MaterialTheme {

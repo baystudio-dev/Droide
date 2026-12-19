@@ -39,4 +39,24 @@
     <string name="environment_setup_megabytes">%1$s MB</string>
     <string name="environment_setup_repair">Periksa dan pulihkan</string>
     <string name="environment_setup_repair_description">Droide menemukan penyiapan Ubuntu yang belum selesai. Periksa lingkungan yang ada dan pulihkan jika memungkinkan. File Anda tetap tersimpan.</string>
+    <string name="ubuntu_dns_title">Diagnostik DNS Ubuntu</string>
+    <string name="ubuntu_dns_repair">Perbaiki DNS</string>
+    <string name="ubuntu_dns_details">Cek DNS</string>
+    <string name="ubuntu_dns_refresh">Periksa lagi</string>
+    <string name="ubuntu_dns_checking">Memeriksa DNS Ubuntu…</string>
+    <string name="ubuntu_dns_default">Ubuntu memakai DNS bawaan Droide, 1.1.1.1 dan 8.8.8.8.</string>
+    <string name="ubuntu_dns_custom">Ubuntu memakai pengaturan DNS khusus. Kamu bisa mengujinya di sini.</string>
+    <string name="ubuntu_dns_restored">Pengaturan DNS Ubuntu sudah dipulihkan. Coba ulangi perintahmu.</string>
+    <string name="ubuntu_dns_missing">Pengaturan DNS Ubuntu hilang atau belum lengkap. Perbaikan akan memulihkan 1.1.1.1 dan 8.8.8.8.</string>
+    <string name="ubuntu_dns_unknown">Pengaturan sebelumnya mungkin memakai DNS khusus. Perbaikan akan memakai 1.1.1.1 dan 8.8.8.8.</string>
+    <string name="ubuntu_dns_link">Aplikasi lain mungkin mengelola /etc/resolv.conf lewat tautan simbolis. Periksa tujuan tautan di Ubuntu.</string>
+    <string name="ubuntu_dns_broken_link">File tujuan tautan /etc/resolv.conf hilang di Ubuntu. Pulihkan file itu lewat aplikasi yang mengelola DNS.</string>
+    <string name="ubuntu_dns_unsafe">Periksa jenis file dan izin akses /etc/resolv.conf di Ubuntu.</string>
+    <string name="ubuntu_dns_protected">VPN atau DNS Pribadi mungkin mengatur koneksi ini. Pemulihan DNS otomatis dijeda.</string>
+    <string name="ubuntu_dns_offline">Menunggu Android memastikan akses internet. Droide akan mencoba lagi selama sesi ini terbuka.</string>
+    <string name="ubuntu_dns_busy">Ubuntu sedang memperbarui file. Coba periksa lagi sebentar.</string>
+    <string name="ubuntu_dns_failed">Pemeriksaan belum berhasil. Periksa ruang penyimpanan dan akses ke /etc/resolv.conf.</string>
+    <string name="ubuntu_dns_test">Uji alamat example.com di Ubuntu</string>
+    <string name="ubuntu_dns_resolved">Ubuntu berhasil menemukan alamat example.com.</string>
+    <string name="ubuntu_dns_unresolved">Ubuntu gagal menemukan alamat example.com. Periksa koneksi dan pengaturan DNS.</string>
 </resources>

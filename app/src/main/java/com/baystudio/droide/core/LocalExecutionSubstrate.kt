@@ -72,6 +72,9 @@ object LocalExecutionSubstrate {
 
     private fun ubuntuGuestRoot(): File = File(filesDir, "guest/${FoundryUbuntuGuestEnvironmentSpec.ROOT_DIR}")
 
+    internal fun watchUbuntuDns(scope: kotlinx.coroutines.CoroutineScope): kotlinx.coroutines.Job? =
+        if (::appContext.isInitialized) UbuntuDnsRecovery.watchSessions(appContext, scope) else null
+
     // Reconciles command-only leases left by an older app process. Native PTY leases
     // remain unresolved; numeric legacy cleanup has no native identity guarantee.
     suspend fun reconcileStaleLocalProcesses(): Int = withContext(Dispatchers.IO) {
