@@ -69,9 +69,20 @@ assert "Success" in adb("install","--no-streaming","-g","previous.apk",timeout=3
 before=installed()
 assert (before["version"],before["code"])==("1.03.14","61") and installed_hash()==identity["oldSha256"]
 def workspace():
+    seen=set()
     def ready():
         shell("uiautomator", "dump", "/sdcard/screen.xml")
         xml=shell("cat","/sdcard/screen.xml")
+        labels=list(dict.fromkeys(v[:72] for v in re.findall(r'(?:text|content-desc)="([^"]+)"',xml)))[:18]
+        if tuple(labels) not in seen:
+            print("Fresh emulator screen",labels,flush=True)
+            seen.add(tuple(labels))
+        if "Not now" in xml and ("Install environment" in xml or "Your workspace starts here" in xml or "Ubuntu" in xml):
+            shell("input","keyevent","KEYCODE_BACK")
+            return False
+        if "permissioncontroller" in xml and "notifications" in xml.lower():
+            shell("input","keyevent","KEYCODE_BACK")
+            return False
         assert not any(x in xml for x in ("Enrollment membership", "Retry normal startup", "Cannot initialize workspace", "Temporary built-in startup", "Open temporarily with built-ins")), "Workspace failure or recovery UI"
         return PACKAGE in xml and any(x in xml for x in ("README.md", "Project root", "Search files"))
     wait(ready,120,"the normal project explorer")
