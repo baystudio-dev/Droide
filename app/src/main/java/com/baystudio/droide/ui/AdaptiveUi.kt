@@ -1,5 +1,6 @@
 package com.baystudio.droide.ui
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -11,6 +12,12 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun textControlHeight(style: TextStyle, minimum: Dp, verticalPadding: Dp = 4.dp): Dp =
     with(LocalDensity.current) { maxOf(minimum, style.lineHeight.toDp() + verticalPadding) }
+
+@Composable
+internal fun workbenchTabHeight(): Dp = textControlHeight(
+    MaterialTheme.typography.labelLarge,
+    minimum = if (droidePhysicalPortrait()) 32.dp else DroideDimensions.EditorTabBar,
+)
 
 /** Preserve room for a filename and its actions even far down a nested tree. */
 internal fun explorerIndent(depth: Int, availableWidth: Dp, reservedWidth: Dp): Dp =
