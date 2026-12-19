@@ -52,7 +52,7 @@ def installed_hash():
 def launch():
     shell("input","keyevent","KEYCODE_WAKEUP")
     shell("wm","dismiss-keyguard")
-    result=adb("shell","am","start","-W","-n",ACTIVITY,timeout=150)
+    result=adb("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",ACTIVITY,timeout=150)
     assert "Error:" not in result and "Exception" not in result, result
     def foreground():
         text=shell("dumpsys","activity","activities")
@@ -69,6 +69,16 @@ assert "Success" in adb("install","--no-streaming","-g","previous.apk",timeout=3
 before=installed()
 assert (before["version"],before["code"])==("1.03.14","61") and installed_hash()==identity["oldSha256"]
 def workspace():
+    from xml.etree import ElementTree
+    def taplabel(xml,label):
+        for node in ElementTree.fromstring(xml).iter("node"):
+            if label not in (node.get("text"),node.get("content-desc")):
+                continue
+            x,y,right,bottom=map(int,re.findall("[0-9]+",node.get("bounds")))
+            if right>x and bottom>y:
+                shell("input","tap",str((x+right)//2),str((y+bottom)//2))
+                return True
+        return False
     seen=set()
     def ready():
         shell("uiautomator", "dump", "/sdcard/screen.xml")
@@ -77,8 +87,11 @@ def workspace():
         if tuple(labels) not in seen:
             print("Fresh emulator screen",labels,flush=True)
             seen.add(tuple(labels))
+        if PACKAGE in xml and "Open Droide" in xml and "WORKSPACE / PAUSED" in xml and taplabel(xml,"Open Droide"):
+            return False
         if "Not now" in xml and ("Install environment" in xml or "Your workspace starts here" in xml or "Ubuntu" in xml):
-            shell("input","keyevent","KEYCODE_BACK")
+            if not taplabel(xml,"Not now"):
+                shell("input","keyevent","KEYCODE_BACK")
             return False
         if "permissioncontroller" in xml and "notifications" in xml.lower():
             shell("input","keyevent","KEYCODE_BACK")
