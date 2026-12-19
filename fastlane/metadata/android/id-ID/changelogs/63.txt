@@ -1,0 +1,1 @@
+Droide dapat memulihkan konfigurasi DNS bawaan Ubuntu yang hilang saat sesi dibuka atau sedang berjalan. Pengaturan DNS kustom tetap terjaga. Tab editor dan baris kontrol yang lebih ringkas memberi lebih banyak ruang untuk kode dan terminal dalam mode potret.
