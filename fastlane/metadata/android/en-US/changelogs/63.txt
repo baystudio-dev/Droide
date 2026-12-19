@@ -1,0 +1,1 @@
+Droide can restore missing Ubuntu DNS settings at startup and during active sessions. Custom DNS settings are preserved. Shorter editor tabs and more compact controls give you more room to edit and use the terminal in portrait.
