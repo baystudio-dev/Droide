@@ -34,10 +34,7 @@ internal fun TerminalTabs(
     createEnabled: Boolean = true,
 ) {
     if (snapshot.tabs.isEmpty() && onCreate == null) return
-    val tabHeight = textControlHeight(
-        MaterialTheme.typography.labelLarge,
-        minimum = if (droidePhysicalPortrait()) 32.dp else DroideDimensions.EditorTabBar,
-    )
+    val tabHeight = workbenchTabHeight()
     Column(Modifier.fillMaxWidth().testTag("terminal-tab-strip").background(DroideColors.Surface).safeAreaBand(DroideColors.Surface).themeBackdrop("terminalTabs")) {
         // One row keeps creation within reach without taking another terminal line.
         // Fixed bounds avoid intrinsic measurements and indicator indices while tabs change.

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.baystudio.droide.core.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
@@ -93,6 +94,39 @@ class TerminalCompactChromeTest {
         terminalTab("Build").assertIsSelected()
         compose.runOnIdle { fontScale = 2f }
         compose.onNodeWithTag("terminal-tab-strip").assertHeightIsAtLeast(33.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-port")
+    fun portraitEditorMatchesTerminalAndKeepsCloseSeparateFromSelection() {
+        var active by mutableStateOf("a.kt")
+        var closed: String? = null
+        var fontScale by mutableStateOf(1f)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                DroideTheme { Column {
+                    Box(Modifier.testTag("editor-strip")) {
+                        DroideEditorTabs(listOf("a.kt", "b.kt"), active, { it == "b.kt" },
+                            onSelect = { active = it }, onClose = { closed = it })
+                    }
+                    TerminalTabs(TerminalManager.Snapshot(listOf(tab("one", "Ubuntu")), "one"), {}, {})
+                } }
+            }
+        }
+        val editor = compose.onNodeWithTag("editor-strip")
+        val terminal = compose.onNodeWithTag("terminal-tab-strip")
+        editor.assertHeightIsEqualTo(32.dp)
+        terminal.assertHeightIsEqualTo(32.dp)
+        compose.onNodeWithContentDescription("Unsaved", useUnmergedTree = true).assertIsDisplayed()
+        val second = compose.onNode(hasText("b.kt") and isSelectable())
+        second.assertHeightIsEqualTo(32.dp).performTouchInput { click(center) }
+        second.assertIsSelected()
+        compose.onNodeWithContentDescription("Close a.kt").assertWidthIsEqualTo(DroideDimensions.EditorTabBar)
+            .assertHeightIsEqualTo(32.dp).performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals("a.kt", closed); assertEquals("b.kt", active); fontScale = 2f }
+        terminal.assertHeightIsAtLeast(33.dp)
+        editor.assertHeightIsEqualTo(terminal.getUnclippedBoundsInRoot().height)
+        second.assertIsSelected().assertIsDisplayed()
     }
 
     @Test fun emptyTerminalStillExposesCreationAndBusyStateDoesNotLaunchAnotherSession() {
