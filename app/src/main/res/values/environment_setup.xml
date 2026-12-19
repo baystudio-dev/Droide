@@ -39,4 +39,24 @@
     <string name="environment_setup_megabytes">%1$s MB</string>
     <string name="environment_setup_repair">Check and repair</string>
     <string name="environment_setup_repair_description">Droide found an unfinished Ubuntu setup. Check the existing environment and recover it where possible. Your files are kept.</string>
+    <string name="ubuntu_dns_title">Ubuntu DNS diagnostics</string>
+    <string name="ubuntu_dns_repair">Repair DNS</string>
+    <string name="ubuntu_dns_details">Check DNS</string>
+    <string name="ubuntu_dns_refresh">Check again</string>
+    <string name="ubuntu_dns_checking">Checking Ubuntu DNS…</string>
+    <string name="ubuntu_dns_default">Ubuntu uses the Droide defaults, 1.1.1.1 and 8.8.8.8.</string>
+    <string name="ubuntu_dns_custom">Ubuntu has a custom DNS configuration. You can test it here.</string>
+    <string name="ubuntu_dns_restored">Ubuntu DNS settings restored. Retry your command.</string>
+    <string name="ubuntu_dns_missing">Ubuntu DNS settings are missing or incomplete. Repair restores 1.1.1.1 and 8.8.8.8.</string>
+    <string name="ubuntu_dns_unknown">The previous DNS settings may have been custom. Repair creates a configuration with 1.1.1.1 and 8.8.8.8.</string>
+    <string name="ubuntu_dns_link">Another tool may manage /etc/resolv.conf through a symbolic link. Check its target in Ubuntu.</string>
+    <string name="ubuntu_dns_broken_link">The symbolic link at /etc/resolv.conf points to a missing file in Ubuntu. Restore its target using the tool that manages DNS.</string>
+    <string name="ubuntu_dns_unsafe">Check the file type and permissions of /etc/resolv.conf in Ubuntu.</string>
+    <string name="ubuntu_dns_protected">A VPN or Private DNS may control this connection. Automatic DNS repair is paused.</string>
+    <string name="ubuntu_dns_offline">Waiting for Android to confirm internet access. Repair will retry while this session is open.</string>
+    <string name="ubuntu_dns_busy">Ubuntu is updating files. Check again in a moment.</string>
+    <string name="ubuntu_dns_failed">Could not complete the check. Check available storage and access to /etc/resolv.conf.</string>
+    <string name="ubuntu_dns_test">Look up example.com in Ubuntu</string>
+    <string name="ubuntu_dns_resolved">Ubuntu found an address for example.com.</string>
+    <string name="ubuntu_dns_unresolved">Ubuntu could not find an address for example.com. Check your connection and DNS settings.</string>
 </resources>
