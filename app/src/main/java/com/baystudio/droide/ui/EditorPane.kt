@@ -902,8 +902,10 @@ internal fun EditorPane(
         onInsertSnippet = ::insertAccessorySnippet,
         onKeyCode = ::sendAccessoryKey,
     ) {
+        // Keep the button width and let the status label grow the row at larger font scales.
+        val actionButtonSize = Modifier.size(width = 42.dp, height = 36.dp)
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
@@ -925,7 +927,7 @@ internal fun EditorPane(
                     accessoryInputFocus.clearIf(accessoryFocusOwner)
                 },
                 enabled = document.editable,
-                modifier = Modifier.size(42.dp),
+                modifier = actionButtonSize,
             ) {
                 Icon(
                     if (document.reviewMode) Icons.Default.Lock else Icons.Default.LockOpen,
@@ -934,7 +936,7 @@ internal fun EditorPane(
                 )
             }
             Box {
-                IconButton(onClick = { editMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.Edit, stringResource(R.string.ui_edit_actions)) }
+                IconButton(onClick = { editMenu = true }, modifier = actionButtonSize) { Icon(Icons.Default.Edit, stringResource(R.string.ui_edit_actions)) }
                 DropdownMenu(expanded = editMenu, onDismissRequest = { editMenu = false }) {
                     DropdownMenuItem({ Text(stringResource(R.string.ui_find_replace)) }, { editMenu = false; showFind = true }, leadingIcon = { Icon(Icons.Default.FindReplace, null) })
                     DropdownMenuItem({ Text(stringResource(R.string.ui_undo)) }, { editMenu = false; runCatching { editorRef?.undo() } }, enabled = document.canEdit, leadingIcon = { Icon(Icons.Default.Undo, null) })
@@ -947,7 +949,7 @@ internal fun EditorPane(
                 }
             }
             Box {
-                IconButton(onClick = { navigateMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.Explore, stringResource(R.string.ui_navigate_code)) }
+                IconButton(onClick = { navigateMenu = true }, modifier = actionButtonSize) { Icon(Icons.Default.Explore, stringResource(R.string.ui_navigate_code)) }
                 DropdownMenu(expanded = navigateMenu, onDismissRequest = { navigateMenu = false }) {
                     DropdownMenuItem({ Text(stringResource(R.string.ui_hover)) }, { navigateMenu = false; runLspOperation("hover", "Hover") }, enabled = document.fullIntelligence)
                     if (lsp.completionPolicy(path) != com.baystudio.droide.core.LspCompletionPolicy.GRAPHQL_NATIVE)
@@ -964,7 +966,7 @@ internal fun EditorPane(
                 }
             }
             Box {
-                IconButton(onClick = { lspMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.AutoFixHigh, stringResource(R.string.ui_code_actions)) }
+                IconButton(onClick = { lspMenu = true }, modifier = actionButtonSize) { Icon(Icons.Default.AutoFixHigh, stringResource(R.string.ui_code_actions)) }
                 DropdownMenu(expanded = lspMenu, onDismissRequest = { lspMenu = false }) {
                     if (csharpSelectionStatus != null) DropdownMenuItem({ Text(stringResource(R.string.ui_select_c_root_solution)) }, {
                         lspMenu = false
