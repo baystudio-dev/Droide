@@ -23,11 +23,11 @@ internal class BrowserResourcePolicy {
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
 
     fun requireScreenshotAllowed(fullPage: Boolean, now: Long) {
-        check(now >= screenshotBlockedUntil) {
-            "Browser screenshot deferred after Android reported memory pressure. Use a text read or retry later."
+        if (now < screenshotBlockedUntil) {
+            throw BrowserCaptureException("Browser screenshot deferred after Android reported memory pressure. Use a text read or retry later.")
         }
-        check(!fullPage || now >= fullPageBlockedUntil) {
-            "Full-page screenshot deferred after Android reported memory pressure. Use a text read or viewport screenshot, or retry later."
+        if (fullPage && now < fullPageBlockedUntil) {
+            throw BrowserCaptureException("Full-page screenshot deferred after Android reported memory pressure. Use a text read or viewport screenshot, or retry later.")
         }
     }
 

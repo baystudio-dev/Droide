@@ -1315,8 +1315,7 @@ object AgentTools {
                 bindBrowserSiteGrant(c, effectiveUrl)
             }
             c.browserPublication.capture {
-                if (!c.browserRequestCurrent() || browserPermissionDenial(requiredPermissions, c) != null ||
-                    outputConsent?.validForDispatch() == false)
+                if (!c.browserRequestCurrent() || browserPermissionDenial(requiredPermissions, c) != null)
                     "DENIED (policy or request changed): Browser output was withheld; do not replay the action automatically."
                 else null
             }
@@ -1329,6 +1328,11 @@ object AgentTools {
                 expectedDialog = reviewedDialog,
                 validateAuthority = {
                     c.browserPublication.denial()?.let { throw BrowserPublicationRevokedException(it) }
+                    // A failed capture invalidates its consent. Keep that check at
+                    // dispatch so invalidation cannot mask a renderer error afterward.
+                    if (outputConsent?.validForDispatch() == false) {
+                        throw BrowserPublicationRevokedException(BrowserOutputConsent.WITHHELD)
+                    }
                 },
                 target = target,
                 text = input,
@@ -1346,6 +1350,7 @@ object AgentTools {
                 frozenConsole = frozenConsole,
                 reviewedLoopbackOrigin = BrowserSessionApprovalScope.canonicalOrigin(effectiveUrl).takeIf { loopback },
                 mediaOwnerId = c.sessionId,
+                capturePresentedViewport = c.acpBrowserOwner != null && op == "screenshot",
             ) } } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (changed: BrowserReviewChangedException) {
@@ -1357,6 +1362,8 @@ object AgentTools {
                 return revoked.message.orEmpty()
             } catch (notReady: BrowserDomNotReadyException) {
                 return "ERROR: the browser DOM is not ready. Call read again once the page is visible."
+            } catch (captureFailure: BrowserCaptureException) {
+                return "ERROR: ${captureFailure.message}"
             } catch (failure: Exception) {
                 // Renderer/JavaScript exception strings may contain unreviewed page
                 // data. Diagnostics stay generic until a separately authorized read.

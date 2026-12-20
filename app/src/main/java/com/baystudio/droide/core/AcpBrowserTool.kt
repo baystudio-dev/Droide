@@ -149,8 +149,10 @@ internal object AcpBrowserScreenshot {
                 ExternalIdeToolResult(described, image)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (failure: Exception) {
-                ExternalIdeToolResult(text + "\n[The screenshot was captured but its image could not be attached: ${failure.message?.take(160)}]")
+            } catch (_: OutOfMemoryError) {
+                ExternalIdeToolResult("ERROR: Not enough memory to attach the browser screenshot. Use a smaller viewport or inspect the page with read.")
+            } catch (_: Exception) {
+                ExternalIdeToolResult("ERROR: The browser screenshot could not be attached. Inspect the page or retry with a smaller viewport.")
             } finally {
                 withContext(NonCancellable) { runCatching { store.release(owner, media) } }
             }
