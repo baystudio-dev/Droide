@@ -119,7 +119,7 @@ object ReasoningSupport {
         ProviderWireProtocol.ANTHROPIC_MESSAGES -> anthropicWire(providerId, model, effort, catalogAdvertised = true)
         ProviderWireProtocol.GOOGLE_GENERATE_CONTENT -> googleNativeWire(model, effort)
         ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS, ProviderWireProtocol.OPENAI_RESPONSES -> {
-            if (protocol == ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS && providerId.equals("openrouter", ignoreCase = true)) ReasoningWire.OpenRouter(effort.wireValue)
+            if (protocol == ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS && (providerId.equals("openrouter", ignoreCase = true) || providerId == OpenRouterFree.ID)) ReasoningWire.OpenRouter(effort.wireValue)
             else ReasoningWire.OpenAiCompatible(effort.wireValue)
         }
     }
@@ -135,7 +135,7 @@ object ReasoningSupport {
         ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS, ProviderWireProtocol.OPENAI_RESPONSES -> {
             val allowed = openAiCompatibleFallbackEfforts(providerId, model)
             if (effort.wireValue !in allowed) null
-            else if (protocol == ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS && providerId.equals("openrouter", ignoreCase = true)) ReasoningWire.OpenRouter(effort.wireValue)
+            else if (protocol == ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS && (providerId.equals("openrouter", ignoreCase = true) || providerId == OpenRouterFree.ID)) ReasoningWire.OpenRouter(effort.wireValue)
             else ReasoningWire.OpenAiCompatible(effort.wireValue)
         }
     }

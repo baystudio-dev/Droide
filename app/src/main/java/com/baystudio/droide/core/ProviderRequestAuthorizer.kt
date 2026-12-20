@@ -59,6 +59,11 @@ internal object ProviderRequestAuthorizer {
     }
 
     suspend fun authorize(request: Request, provider: AiProvider, secret: String): Request {
+        if (provider.id == OpenRouterFree.ID) {
+            require(request.method == "POST" && request.url.toString() == "${OpenRouterFree.API}/chat/completions") {
+                "OpenRouter Free supports Agent chat only."
+            }
+        }
         if (provider.authScheme in LEGACY_SCHEMES) return request
         require(secret.toByteArray(Charsets.UTF_8).size <= MAX_SECRET_BYTES) { "Provider credential bundle is too large" }
         return when (provider.authScheme) {

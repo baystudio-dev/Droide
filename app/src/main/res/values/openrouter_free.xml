@@ -1,0 +1,23 @@
+<resources>
+    <string name="or_use">Use free AI</string>
+    <string name="or_description">Sign in with your own account. Droide selects a free model with Agent tools and never switches to paid models.</string>
+    <string name="or_privacy">Prompts and relevant project context go to OpenRouter and the model provider. One task can use several requests from your daily quota.</string>
+    <string name="or_sign_in">Continue with OpenRouter</string>
+    <string name="or_sign_in_code">Use a one-time code instead</string>
+    <string name="or_code">One-time code</string>
+    <string name="or_copy_code">Paste the code shown by OpenRouter after you approve access.</string>
+    <string name="or_waiting">Finish signing in through the browser. If the browser stays open, return to Droide.</string>
+    <string name="or_expired">Sign-in expired. Try again.</string>
+    <string name="or_denied">Sign-in was declined.</string>
+    <string name="or_code_error">The code is invalid or has expired. Start a new sign-in.</string>
+    <string name="or_retry">Could not connect to OpenRouter. Check the network and try again.</string>
+    <string name="or_browser_error">OpenRouter needs a web browser to sign in.</string>
+    <string name="or_reconnect">Access has expired. Disconnect and sign in again.</string>
+    <string name="or_access">Check your account permissions and limits on OpenRouter.</string>
+    <string name="or_limit">OpenRouter has reached a request limit. Wait before trying again.</string>
+    <string name="or_unavailable">Free models with Agent tools are unavailable. Try again later.</string>
+    <string name="or_automatic">Automatic · Free models with tools</string>
+    <string name="or_quota">%1$d of %2$d daily requests remaining at last check</string>
+    <string name="or_manage">Manage keys on OpenRouter</string>
+    <string name="or_manage_account">OpenRouter Free · Account and quota</string>
+</resources>

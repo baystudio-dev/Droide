@@ -207,6 +207,10 @@ class LocalLlamaAgentModelController(
         if (providerId.equals(LocalLlamaServerPolicy.PROVIDER_ID, true)) {
             return ensureReady(modelId, reasoningEffort = null)
         }
+        // Live certificates are process-local. Restore this selection on its first use after a restart.
+        if (providerId == OpenRouterFree.ID && !ProviderModelCertificationRegistry.isCertified(providerId, modelId)) {
+            providerBackend.revalidate(providerId).getOrThrow()
+        }
         val provider = ProviderModelCertificationRegistry.requireCertified(providerId, modelId)
         check(providerBackend.snapshot(provider.id).status == ProviderConnectionBackend.Status.CONNECTED) {
             "${provider.name} is not live-connected"

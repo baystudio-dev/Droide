@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.BuildConfig
+import com.baystudio.droide.core.OpenRouterFree
 import com.baystudio.droide.core.ProviderAuthMethodDescriptor
 import com.baystudio.droide.core.ProviderAuthMethodKind
 import com.baystudio.droide.core.ProviderConnectionBackend
@@ -158,7 +159,9 @@ fun ConnectSheet(
         }
     }
 
-    val providers = remember(query, backendRevision, catalogRevision, userRevision) {
+    val showingFree = selectedProviderId == OpenRouterFree.ID
+    val providers = remember(query, backendRevision, catalogRevision, userRevision, showingFree) {
+        if (showingFree) return@remember emptyList()
         ProviderRegistry.all
             .filter { query.isBlank() || it.name.contains(query, true) || it.id.contains(query, true) }
             .sortedWith(compareByDescending<com.baystudio.droide.core.AiProvider> {
@@ -179,7 +182,7 @@ fun ConnectSheet(
         }
     }
     val snapshot = remember(selectedProviderId, backendRevision, userRevision) {
-        selectedProviderId?.let(connectionBackend::snapshot)
+        if (showingFree) null else selectedProviderId?.let(connectionBackend::snapshot)
     }
     val visibleModels = remember(validatedModels, modelQuery) {
         if (modelQuery.isBlank()) validatedModels else validatedModels.filter { it.contains(modelQuery, ignoreCase = true) }
@@ -343,6 +346,22 @@ fun ConnectSheet(
                 if (requestFence.isCurrent(ticket, selectedProviderId, selectedMethodId)) busy = false
             }
         }
+    }
+
+    if (showingFree) {
+        OpenRouterFreePanel(
+            backend = connectionBackend,
+            modifier = modifier,
+            onUse = { model -> onConnected(OpenRouterFree.ID, model); onDismiss() },
+            onDisconnected = onDisconnected,
+            onBack = {
+                clearTransient()
+                selectedMethodId = null
+                selectedProviderId = null
+            },
+            onClose = onDismiss,
+        )
+        return
     }
 
     val setupRouter = selectedProviderId == NineRouterProvider.ID && connectionBackend.customProvider(NineRouterProvider.ID) == null

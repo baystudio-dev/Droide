@@ -159,7 +159,7 @@ fun AgentPane(
     var sessionMessageCount by remember(agent.currentSessionId) { mutableStateOf<Int?>(null) }
     var showSessionSwitcher by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
-    var showConnect by remember { mutableStateOf(false) }
+    var showConnect by rememberSaveable { mutableStateOf(false) }
     var connectProviderId by rememberSaveable { mutableStateOf("pollinations") }
     var showModeMenu by remember { mutableStateOf(false) }
     var showReasoningMenu by remember { mutableStateOf(false) }
@@ -724,6 +724,16 @@ fun AgentPane(
                                 Column(Modifier.fillMaxWidth().padding(top = if (compactTranscript) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text((selectedPlugin?.spec?.displayName ?: "DROIDE AGENT").uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DroideColors.Muted)
                                     Text(stringResource(R.string.ui_ask_about_the_project_edit_files_or_run_tool), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted)
+                                    if (!usingExternalAgent && preferenceRead.state.ready && !configured && !busy) {
+                                        OutlinedButton(onClick = {
+                                            connectProviderId = OpenRouterFree.ID
+                                            showConnect = true
+                                        }) {
+                                            ProviderBrandMark(OpenRouterFree.ID, null, 16.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.or_use))
+                                        }
+                                    }
                                 }
                             }
                         }

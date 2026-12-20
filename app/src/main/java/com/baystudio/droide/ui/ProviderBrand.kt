@@ -32,7 +32,7 @@ fun providerLogoResource(providerId: String): Int {
     "openai" -> R.drawable.provider_openai
     "gemini" -> R.drawable.provider_gemini
     "groq" -> R.drawable.provider_groq
-    "openrouter" -> R.drawable.provider_openrouter
+    "openrouter", com.baystudio.droide.core.OpenRouterFree.ID -> R.drawable.provider_openrouter
     "deepseek" -> R.drawable.provider_deepseek
     "together" -> R.drawable.provider_together
     "fireworks" -> R.drawable.provider_fireworks

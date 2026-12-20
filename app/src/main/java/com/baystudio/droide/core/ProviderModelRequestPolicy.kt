@@ -4,7 +4,7 @@ package com.baystudio.droide.core
 internal object ProviderModelRequestPolicy {
     fun protocol(provider: AiProvider, modelId: String?): ProviderWireProtocol {
         if (provider.wireProtocol != ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS || modelId == null) return provider.wireProtocol
-        if (provider.id == NineRouterProvider.ID) return provider.wireProtocol
+        if (provider.id == NineRouterProvider.ID || provider.id == OpenRouterFree.ID) return provider.wireProtocol
         val endpoints = ModelCapabilityRegistry.resolve(provider.id, modelId)?.supportedEndpoints.orEmpty().map(::endpoint).toSet()
         if ("responses" in endpoints) return ProviderWireProtocol.OPENAI_RESPONSES
         if (endpoints.isNotEmpty()) return provider.wireProtocol
@@ -15,6 +15,7 @@ internal object ProviderModelRequestPolicy {
     fun isConversational(provider: AiProvider, modelId: String): Boolean {
         // Google lists speech models under generateContent too. That action alone does not
         // establish text chat or function-calling support, even when discovery omits modalities.
+        if (provider.id == OpenRouterFree.ID && !OpenRouterFree.allows(modelId)) return false
         if (isGoogleSpeechModel(modelId)) return false
         val capability = ModelCapabilityRegistry.resolve(provider.id, modelId)
         if (capability?.transportCompatible == false) return false
