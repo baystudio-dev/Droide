@@ -118,7 +118,12 @@ class AgentService(
                         media?.let { withContext(NonCancellable + Dispatchers.IO) { runCatching { ChatMediaStore(workDir).release(turn.owner, it) } } }
                         ExternalIdeToolResult(denial)
                     }
-                    media != null -> AcpBrowserScreenshot.result(workDir, turn.owner, result, media)
+                    media != null -> {
+                        val attached = AcpBrowserScreenshot.result(workDir, turn.owner, result, media)
+                        // Encoding suspends. Check the captured page, approval and ACP turn
+                        // again before sending the image to the CLI.
+                        ctx.browserPublication.denial()?.let { ExternalIdeToolResult(it) } ?: attached
+                    }
                     else -> ExternalIdeToolResult(result)
                 }
             }

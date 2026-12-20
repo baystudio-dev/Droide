@@ -66,7 +66,7 @@ internal object ExternalIdeProtocol {
                     val failed = AgentToolResultSemantics.parseAnnotation(value.text)?.isFailure == true
                     val full = toolResult(value.text, failed, value.image)
                     if (value.image == null || fits(id, full)) full
-                    else toolResult(value.text + "\n[The image exceeded the MCP response limit and was omitted. Retry the screenshot.]", failed)
+                    else toolResult("The image exceeded the MCP response limit. Retry with a smaller browser viewport.", true)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) { toolResult(failure.message?.take(400) ?: "IDE tool failed", true) }
                 return response(id, result, browser = name == AcpBrowserTool.NAME)

@@ -31,6 +31,7 @@ internal object AgentBrowserCapture {
     const val MAX_BITMAP_BYTES = 16L * 1024 * 1024
     const val MAX_PIXELS = MAX_BITMAP_BYTES / 4
     const val MAX_OUTPUT_WIDTH = 1600
+    const val MAX_VIEWPORT_EDGE = 1600
     const val MAX_OUTPUT_HEIGHT = 8192
     const val MAX_SOURCE_HEIGHT = 32768
     const val MAX_TILES = 24
@@ -95,7 +96,12 @@ internal object AgentBrowserCapture {
     )
 
     /** Pure allocation/coverage plan. Quality floor limits tall-page capture instead of producing an unreadably thin image. */
-    fun plan(geometry: Geometry, fullPage: Boolean, cssViewport: AgentBrowserViewport? = null): Plan {
+    fun plan(
+        geometry: Geometry,
+        fullPage: Boolean,
+        cssViewport: AgentBrowserViewport? = null,
+        maxViewportEdge: Int = MAX_VIEWPORT_EDGE,
+    ): Plan {
         val width = geometry.viewportWidth
         val height = geometry.viewportHeight
         require(width > 0 && height > 0) { "Browser viewport is not laid out" }
@@ -110,7 +116,8 @@ internal object AgentBrowserCapture {
             // Downsample large viewports, but never invent extra pixels on a small
             // mobile surface: 2x upscaling quadruples raster/encoder work.
             rasterScale = minOf(1.0, width.toDouble() / logicalWidth, height.toDouble() / logicalHeight,
-                1600.0 / maxOf(logicalWidth, logicalHeight), sqrt(2_000_000.0 / (logicalWidth.toDouble() * logicalHeight)))
+                maxViewportEdge.toDouble() / maxOf(logicalWidth, logicalHeight),
+                sqrt(2_000_000.0 / (logicalWidth.toDouble() * logicalHeight)))
         } else {
             if (validScale(geometry.scale) == null) reasons += "scale_unavailable"
             else if (sourceHeight == null) reasons += "document_height_unavailable"
@@ -147,6 +154,8 @@ internal object AgentBrowserCapture {
         scaleOnMain: () -> Double?,
         checkRestoreIdentity: () -> Unit = checkLease,
         cssViewport: AgentBrowserViewport? = null,
+        waitForViewportFrame: Boolean = cssViewport != null,
+        maxViewportEdge: Int = MAX_VIEWPORT_EDGE,
         clock: () -> Long = SystemClock::elapsedRealtime,
         allocateBitmap: (Int, Int) -> Bitmap = { width, height -> Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) },
         block: suspend (Captured) -> T,
@@ -184,8 +193,8 @@ internal object AgentBrowserCapture {
                     geometry(view, scaleOnMain)
                 }
                 initial = first
-                if (cssViewport != null && !fullPage) visualState(view, sourceUrl, checkLease, 1_500L)
-                val plan = plan(first, fullPage, cssViewport)
+                if (waitForViewportFrame && !fullPage) visualState(view, sourceUrl, checkLease, 1_500L)
+                val plan = plan(first, fullPage, cssViewport, maxViewportEdge)
                 withContext(Dispatchers.Main.immediate) {
                     page(view, sourceUrl, checkLease)
                     geometryUnchanged(first, geometry(view, scaleOnMain), fullPage)
@@ -314,8 +323,8 @@ internal object AgentBrowserCapture {
     private suspend fun visualState(view: WebView, sourceUrl: String, checkLease: () -> Unit, timeout: Long) = withTimeout(timeout) {
         withContext(Dispatchers.Main.immediate) {
             page(view, sourceUrl, checkLease)
-            require(view.isAttachedToWindow && view.isVisible && view.isShown) {
-                "Full-page capture requires the visible browser surface"
+            if (!view.isAttachedToWindow || !view.isVisible || !view.isShown) {
+                throw BrowserCaptureException("Browser capture needs a visible tab. Open it in Web and retry.")
             }
             suspendCancellableCoroutine<Unit> { continuation ->
                 val request = visualRequestIds.incrementAndGet()

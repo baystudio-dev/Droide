@@ -100,7 +100,9 @@ class BrowserScreenshotPreviewTest {
 
         val missing = AcpBrowserScreenshot.result(root, owner, text, media)
         assertNull(missing.image)
+        assertTrue(missing.text.startsWith("ERROR:"))
         assertTrue(missing.text.contains("could not be attached"))
+        assertFalse(missing.text.contains(media.path))
     }
 
     @Test fun mcpResultsCarryImagesAndOmitOversizedOnes() {
@@ -124,7 +126,7 @@ class BrowserScreenshotPreviewTest {
             assertEquals(1_000, content[1].getValue("data").jsonPrimitive.content.length)
             size = 70_000
             val oversized = call()
-            assertEquals(JsonPrimitive(false), oversized["isError"])
+            assertEquals(JsonPrimitive(true), oversized["isError"])
             val only = oversized.getValue("content").jsonArray.single().jsonObject
             assertTrue(only.getValue("text").jsonPrimitive.content.contains("exceeded the MCP response limit"))
             assertEquals("Text-only CLI calls are unchanged", "text only", runBlocking {

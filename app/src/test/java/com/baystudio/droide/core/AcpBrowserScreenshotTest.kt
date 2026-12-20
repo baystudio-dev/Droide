@@ -28,7 +28,7 @@ import org.robolectric.annotation.LooperMode
 
 /** droide_browser screenshots reach an ACP client as images, from the agent tab and from a shared user tab. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [29, 35], application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AcpBrowserScreenshotTest {
@@ -36,7 +36,7 @@ class AcpBrowserScreenshotTest {
     private val root = Files.createTempDirectory("acp-screenshot-").toFile()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val session = AcpBrowserSession(scope.coroutineContext.job)
-    private val agentTab = AgentBrowserController(root)
+    private val agentTab = AgentBrowserController(root, initialViewport = AgentBrowserViewport.Desktop)
     private val userTab = AgentBrowserController(root)
     private val tabs = WorkspaceBrowserTabs(agentTab, userTab)
     private val service = AgentService(FileRepository(root), AgentWorkflowTerminal(), GitManager(root),
@@ -44,11 +44,13 @@ class AcpBrowserScreenshotTest {
     private val agentPage = PageView(app, Color.MAGENTA)
     private val userPage = PageView(app, Color.CYAN)
     private val activities = mutableListOf<ActivityController<Activity>>()
+    private lateinit var agentBinding: AgentBrowserController.Binding
     private lateinit var base: ExternalIdeToolRegistry.Binding
     private lateinit var connection: ExternalIdeToolRegistry.Binding
 
     private class PageView(context: Context, private val color: Int) : WebView(context) {
         var page = "about:blank"
+        var viewportMetrics = "[1280,800,1280,800,1]"
         var draws = 0
         override fun getUrl() = page
         override fun getContentHeight() = 100
@@ -59,23 +61,38 @@ class AcpBrowserScreenshotTest {
             Handler(Looper.getMainLooper()).post { callback.onComplete(requestId) }
         }
         override fun draw(canvas: Canvas) { draws++; canvas.drawColor(color) }
-        override fun evaluateJavascript(script: String, resultCallback: ValueCallback<String>?) = Unit
+        override fun evaluateJavascript(script: String, resultCallback: ValueCallback<String>?) {
+            if (script == BrowserCssViewport.PROBE) resultCallback?.onReceiveValue(viewportMetrics)
+        }
     }
 
-    private fun show(controller: AgentBrowserController, view: PageView, name: String) {
+    private fun show(controller: AgentBrowserController, view: PageView, name: String): AgentBrowserController.Binding {
         controller.bindOpenRequest {}
-        controller.configure(view); controller.attach(view)
+        controller.configure(view)
+        val binding = controller.attach(view)
         controller.setKeepActive(true)
         activities += mountBrowserTestSurface(view)
+        controller.viewport.value?.let { profile ->
+            val density = view.resources.displayMetrics.density
+            val width = profile.pixels(profile.width, density)
+            val height = profile.pixels(profile.height, density)
+            view.layoutParams = view.layoutParams.apply { this.width = width; this.height = height }
+            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, width, height)
+            view.right = width
+            view.bottom = height
+        }
         root.resolve(name).writeText("<html><body>$name</body></html>")
         view.page = controller.htmlPreviewUrl(name)
         view.webViewClient.onPageStarted(view, view.page, null)
         view.webViewClient.onPageFinished(view, view.page)
+        return binding
     }
 
     @Before fun setup() {
         ApplicationWorkAdmission.initialize(app); ApplicationWorkAdmission.reopenFromUser()
-        show(agentTab, agentPage, "agent.html")
+        agentBinding = show(agentTab, agentPage, "agent.html")
         show(userTab, userPage, "user.html")
         base = ExternalIdeToolRegistry.bind("acp-screenshot-test", root, service.externalIdeTools())
         connection = ExternalIdeToolRegistry.forAcp(base, session)
@@ -146,5 +163,43 @@ class AcpBrowserScreenshotTest {
         val (user, userReviews) = call("operation" to "screenshot", "tab" to "user")
         assertImageOf(user, userReviews, Color.CYAN)
         assertTrue(userPage.draws > 0)
+    }
+
+    @Test fun screenshotFromChatUsesTheVisibleViewportEvenWhenPageMetricsDiffer() {
+        agentPage.viewportMetrics = "[1280,800,1024,640,1]"
+        agentPage.visibility = View.INVISIBLE
+        agentTab.setSurfacePresented(agentBinding, agentPage, false)
+        var reveals = 0
+        agentTab.bindOpenRequest {
+            reveals++
+            Handler(Looper.getMainLooper()).post {
+                agentPage.visibility = View.VISIBLE
+                agentTab.setSurfacePresented(agentBinding, agentPage, true)
+            }
+        }
+
+        val (result, reviews) = call("operation" to "screenshot")
+
+        assertEquals(1, reveals)
+        assertImageOf(result, reviews, Color.MAGENTA)
+        assertEquals(0, userPage.draws)
+    }
+
+    @Test fun screenshotWaitsForTheWholeBrowserSurfaceBeforeDrawing() {
+        agentTab.setSurfacePresented(agentBinding, agentPage, presented = true, captureReady = false)
+        val drawsBefore = agentPage.draws
+        var reveals = 0
+        agentTab.bindOpenRequest { reveals++ }
+
+        val (result, reviews) = call("operation" to "screenshot")
+
+        assertEquals(1, reveals)
+        assertTrue("browser_unverified_output" in reviews)
+        assertEquals(JsonPrimitive(true), result["isError"])
+        val content = result.getValue("content").jsonArray
+        assertEquals(1, content.size)
+        val error = content.single().jsonObject.getValue("text").jsonPrimitive.content
+        assertTrue(error, error.contains("did not become fully visible"))
+        assertEquals(drawsBefore, agentPage.draws)
     }
 }
