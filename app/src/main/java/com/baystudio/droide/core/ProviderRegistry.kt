@@ -80,6 +80,8 @@ object ProviderRegistry {
             authScheme = ProviderAuthScheme.GOOGLE_API_KEY),
         AiProvider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "", true, true,
             "https://openrouter.ai/keys", "OpenAI-compatible multi-model routing."),
+        AiProvider(OpenRouterFree.ID, "OpenRouter Free", OpenRouterFree.API, OpenRouterFree.AUTO, true, true,
+            "https://openrouter.ai/keys", "Sign in to use free models with Agent tools."),
         AiProvider("deepseek", "DeepSeek", "https://api.deepseek.com", "", false, true,
             "https://platform.deepseek.com/api_keys", "OpenAI-compatible chat API."),
         AiProvider("together", "Together AI", "https://api.together.xyz/v1", "", false, true,

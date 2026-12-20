@@ -1,0 +1,23 @@
+<resources>
+    <string name="or_use">Gunakan AI gratis</string>
+    <string name="or_description">Masuk dengan akunmu. Droide memilih model gratis yang bisa memakai alat Agent dan tidak akan beralih ke model berbayar.</string>
+    <string name="or_privacy">Pesan dan konteks proyek yang relevan dikirim ke OpenRouter dan penyedia model. Satu tugas bisa memakai beberapa permintaan dari kuota harianmu.</string>
+    <string name="or_sign_in">Lanjutkan dengan OpenRouter</string>
+    <string name="or_sign_in_code">Masuk dengan kode sekali pakai</string>
+    <string name="or_code">Kode sekali pakai</string>
+    <string name="or_copy_code">Tempel kode yang ditampilkan OpenRouter setelah kamu menyetujui akses.</string>
+    <string name="or_waiting">Selesaikan proses masuk di browser. Jika browser tetap terbuka, kembali ke Droide.</string>
+    <string name="or_expired">Waktu masuk habis. Silakan coba lagi.</string>
+    <string name="or_denied">Permintaan masuk ditolak.</string>
+    <string name="or_code_error">Kode keliru atau kedaluwarsa. Silakan masuk lagi.</string>
+    <string name="or_retry">Gagal terhubung ke OpenRouter. Periksa jaringan lalu coba lagi.</string>
+    <string name="or_browser_error">OpenRouter memerlukan browser untuk masuk.</string>
+    <string name="or_reconnect">Akses berakhir. Putuskan koneksi lalu masuk lagi.</string>
+    <string name="or_access">Periksa izin dan batas akun di OpenRouter.</string>
+    <string name="or_limit">Batas permintaan OpenRouter tercapai. Tunggu sebelum mencoba lagi.</string>
+    <string name="or_unavailable">Model gratis yang mendukung alat Agent sedang tidak tersedia. Coba lagi nanti.</string>
+    <string name="or_automatic">Otomatis · Model gratis dengan alat</string>
+    <string name="or_quota">Sisa %1$d dari %2$d permintaan harian saat terakhir diperiksa</string>
+    <string name="or_manage">Kelola kunci di OpenRouter</string>
+    <string name="or_manage_account">OpenRouter Free · Akun dan kuota</string>
+</resources>

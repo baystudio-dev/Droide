@@ -18,6 +18,9 @@ object ProviderAuthManager {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun validate(provider: AiProvider, apiKey: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (provider.id == OpenRouterFree.ID) {
+            return@withContext Result.failure(IllegalArgumentException("Use OpenRouter sign-in to validate free models."))
+        }
         if (provider.needsKey && apiKey.isBlank()) {
             if (!ProviderAuthMethods.canResolveWithoutStoredSecret(provider))
                 return@withContext Result.failure(Exception("API key is empty"))

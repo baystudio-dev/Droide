@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.core.AiProvider
+import com.baystudio.droide.core.OpenRouterFree
 import com.baystudio.droide.core.LocalLlamaAgentModelController
 import com.baystudio.droide.core.LocalLlamaServerPolicy
 import com.baystudio.droide.core.ModelCapabilityRegistry
@@ -339,6 +340,12 @@ fun AgentModelPickerMenu(
             )
         } else {
             DropdownMenuItem(
+                text = { Text(stringResource(if (connectedProviders[OpenRouterFree.ID] == true)
+                    R.string.or_manage_account else R.string.or_use)) },
+                leadingIcon = { ProviderBrandMark(OpenRouterFree.ID, null, 18.dp) },
+                onClick = { onConnectProvider(OpenRouterFree.ID) },
+            )
+            if (selectedProvider.id != OpenRouterFree.ID) DropdownMenuItem(
                 text = { Text(stringResource(R.string.ui_connect_provider)) },
                 leadingIcon = { Icon(Icons.Default.AddLink, null) },
                 onClick = { onConnectProvider(selectedProvider.id) },

@@ -29,7 +29,9 @@ object ProviderAuthMethods {
             method("github-token", "GitHub OAuth token", ProviderAuthMethodKind.OAUTH, true),
             method("device-oauth", "GitHub device login", ProviderAuthMethodKind.OAUTH, true),
         )
-        else -> listOf(method("api-key", "API key", ProviderAuthMethodKind.API_KEY, true))
+        else -> if (provider.id == OpenRouterFree.ID) {
+            listOf(method(OpenRouterFree.METHOD, "OpenRouter", ProviderAuthMethodKind.OAUTH, true))
+        } else listOf(method("api-key", "API key", ProviderAuthMethodKind.API_KEY, true))
     }
 
     fun canResolveWithoutStoredSecret(provider: AiProvider): Boolean = when (provider.authScheme) {
