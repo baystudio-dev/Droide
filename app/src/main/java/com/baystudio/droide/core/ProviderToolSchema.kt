@@ -58,7 +58,7 @@ internal object ProviderToolSchema {
     fun openAiRequest(body: String, json: Json, provider: AiProvider?): String {
         val root = json.parseToJsonElement(body) as? JsonObject
             ?: throw IllegalArgumentException("LLM request body must be a JSON object")
-        val normalized = normalizeRequest(root)
+        val normalized = normalizeRequest(if (provider?.id == OpenRouterFree.ID) OpenRouterFree.constrain(root) else root)
         val messages = normalized["messages"] as? JsonArray ?: return normalized.toString()
         val model = (normalized["model"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val cleaned = JsonArray(messages.map { raw ->

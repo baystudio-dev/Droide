@@ -40,6 +40,7 @@ Generated build output, backup archives and signing credentials are not reposito
 - [Workflows and session results](guides/agent-workflows.md)
 - [Editor saves and external-session recovery](guides/agent-persistence.md)
 - [Provider protocols and output limits](guides/provider-protocols.md)
+- [OpenRouter Free](guides/openrouter-free.md)
 - [Custom providers](guides/custom-providers.md)
 - [Streaming heartbeat handling](guides/provider-streaming.md)
 - [MCP settings and chat shortcuts](guides/mcp-management.md)

@@ -71,6 +71,26 @@ class ProviderConnectionBackend(context: Context) {
         private set
     private val oauthSessions = ConcurrentHashMap<String, PendingOAuth>()
     private val random = SecureRandom()
+    private val freeApi by lazy { OpenRouterApi() }
+    internal val openRouterLogin by lazy {
+        OpenRouterLogin(
+            lock = lockFor(OpenRouterFree.ID),
+            read = { secrets.get(OpenRouterLogin.SLOT) },
+            write = { secrets.putDurable(OpenRouterLogin.SLOT, it) },
+            exchange = { code, verifier ->
+                // Fail before issuing an account key if no tools-capable free route is available.
+                freeApi.models(provider(OpenRouterFree.ID))
+                freeApi.exchange(code, verifier)
+            },
+            commit = { key, guard ->
+                connectLocked(provider(OpenRouterFree.ID), OpenRouterFree.METHOD, key, guard).getOrThrow()
+            },
+        )
+    }
+
+    @Volatile internal var freeQuota: OpenRouterApi.Quota? = null
+        private set
+
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision.asStateFlow()
     private val transaction = ProviderConnectionTransaction(
@@ -143,6 +163,7 @@ class ProviderConnectionBackend(context: Context) {
 
     suspend fun connect(providerId: String, authMethodId: String, credentialMaterial: String = ""): Result<Connected> {
         val provider = runCatching { provider(providerId) }.getOrElse { return Result.failure(it) }
+        if (provider.id == OpenRouterFree.ID) return Result.failure(IllegalArgumentException("Use OpenRouter sign-in."))
         // This tombstone must win even if an old poll is in flight.
 
         invalidateOAuthSessionsForProvider(provider.id)
@@ -154,7 +175,13 @@ class ProviderConnectionBackend(context: Context) {
     }
 
     // Revalidates the durable selected method without changing credential identity on failure.
-    suspend fun revalidate(providerId: String): Result<Connected> {
+    suspend fun revalidate(providerId: String): Result<Connected> =
+        if (providerId == OpenRouterFree.ID) withContext(Dispatchers.IO) { revalidate(providerId, refresh = false) }
+        else revalidate(providerId, refresh = false)
+
+    internal suspend fun refreshFreeModels(): Result<Connected> = revalidate(OpenRouterFree.ID, refresh = true)
+
+    private suspend fun revalidate(providerId: String, refresh: Boolean): Result<Connected> {
         val provider = runCatching { provider(providerId) }.getOrElse { return Result.failure(it) }
         return lockFor(provider.id).withLock {
             if (ProviderRegistry.findById(provider.id) != provider) return@withLock Result.failure(
@@ -172,7 +199,7 @@ class ProviderConnectionBackend(context: Context) {
             if (method.storesSecret && secret.isBlank()) {
                 return@withLock Result.failure(IllegalStateException("Stored provider credential is missing"))
             }
-            val models = validateOnly(provider, method, secret).getOrElse { failure ->
+            val models = validateOnly(provider, method, secret, refresh).getOrElse { failure ->
                 if (ProviderModelCertificationRegistry.revoke(provider.id)) bumpRevision()
                 return@withLock Result.failure(failure)
             }
@@ -203,6 +230,10 @@ class ProviderConnectionBackend(context: Context) {
         return lockFor(id).withLock {
             runCatching {
                 invalidateOAuthSessionsForProvider(id)
+                if (id == OpenRouterFree.ID) {
+                    check(secrets.removeDurable(OpenRouterLogin.SLOT))
+                    freeQuota = null
+                }
                 transaction.disconnect(id)
                 ProviderModelCertificationRegistry.revoke(id)
                 ProviderRequestAuthorizer.invalidateProvider(id)
@@ -331,8 +362,15 @@ class ProviderConnectionBackend(context: Context) {
         } catch (t: Throwable) {
             return Result.failure(t)
         }
-        val models = validateOnly(provider, selected, candidate).getOrElse { return Result.failure(it) }
-        val certifiedModels = runCatching { ProviderModelCertificationRegistry.validatedModels(models, provider.id) }
+        val models = if (provider.id == OpenRouterFree.ID) {
+            // Only the PKCE exchange calls this branch. The server just issued the key and the
+            // catalog is ready. A second account request here could strand a newly issued key.
+            check(authMethodId == OpenRouterFree.METHOD && commitGuard != null)
+            freeQuota = null
+            runSuspendCatching { freeApi.models(provider) }
+        } else validateOnly(provider, selected, candidate)
+        val verifiedModels = models.getOrElse { return Result.failure(it) }
+        val certifiedModels = runCatching { ProviderModelCertificationRegistry.validatedModels(verifiedModels, provider.id) }
             .getOrElse { return Result.failure(it) }
 
         // OAuth callers additionally claim their exact still-current attempt immediately before durable writes.
@@ -365,7 +403,13 @@ class ProviderConnectionBackend(context: Context) {
         provider: AiProvider,
         method: ProviderAuthMethodDescriptor,
         candidate: String,
+        refresh: Boolean = false,
     ): Result<List<String>> {
+        if (provider.id == OpenRouterFree.ID) return runSuspendCatching {
+            freeQuota = null
+            val quota = freeApi.quota(candidate)
+            freeApi.models(provider, refresh).also { freeQuota = quota }
+        }
         if (method.kind == ProviderAuthMethodKind.DEFAULT_CHAIN || method.kind == ProviderAuthMethodKind.NONE) {
             require(candidate.isEmpty()) { "Default/no-auth methods cannot persist credential material" }
         }

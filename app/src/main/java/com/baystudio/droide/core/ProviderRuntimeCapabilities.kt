@@ -20,7 +20,7 @@ internal object ProviderRuntimeCapabilities {
                 ?: (metadata["name"] as? JsonPrimitive)?.contentOrNull ?: entry.id).take(160),
             attachment = bool(metadata, "attachment") ?: bool(capabilities, "attachment"),
             reasoning = bool(metadata, "reasoning") ?: bool(metadata, "thinking") ?: bool(capabilities, "reasoning")
-                ?: true.takeIf { provider.id.equals("openrouter", true) && metadata["reasoning"] is JsonObject }
+                ?: true.takeIf { (provider.id.equals("openrouter", true) || provider.id == OpenRouterFree.ID) && metadata["reasoning"] is JsonObject }
                 ?: parameters?.any { it in setOf("reasoning", "reasoning_effort", "thinking") },
             toolCall = bool(metadata, "tool_call") ?: bool(metadata, "toolCall") ?: bool(capabilities, "tool_call")
                 ?: bool(capabilities, "tools") ?: parameters?.contains("tools"),
@@ -50,7 +50,7 @@ internal object ProviderRuntimeCapabilities {
     )
 
     private fun reasoningOptions(provider: AiProvider, metadata: JsonObject): ReasoningOptions {
-        val gateway = (metadata["reasoning"] as? JsonObject)?.takeIf { provider.id.equals("openrouter", true) }
+        val gateway = (metadata["reasoning"] as? JsonObject)?.takeIf { (provider.id.equals("openrouter", true) || provider.id == OpenRouterFree.ID) }
         if (gateway != null) {
             val efforts = when (val declared = gateway["supported_efforts"]) {
                 JsonNull -> setOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
