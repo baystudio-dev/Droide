@@ -14,7 +14,8 @@ import kotlin.math.roundToInt
  */
 internal object BrowserScreenshotPreview {
     const val MAX_BYTES = 42_000
-    private val EDGES = listOf(1280, 1024, 880, 760, 640, 540, 460)
+    const val MAX_EDGE = 1280
+    private val EDGES = listOf(MAX_EDGE, 1024, 880, 760, 640, 540, 460, 380, 320)
     private val QUALITIES = listOf(80, 66, 54, 42)
 
     class Encoded(val bytes: ByteArray, val width: Int, val height: Int, val quality: Int)

@@ -1241,12 +1241,14 @@ class AgentBrowserController internal constructor(
         outputConsent: BrowserOutputConsent? = null,
         frozenConsole: FrozenConsoleSnapshot? = null,
         nativeNavigationOnly: Boolean = false,
+        capturePresentedViewport: Boolean = false,
     ): Observation {
         if (validateAuthority != null) return withContext(DispatchAuthority(validateAuthority)) {
             executeObserved(operation, url, target, text, submit, waitMs, allowLoopback, expectedCurrentUrl,
                 start, count, query, elementStart, elementCount, dialogText, fullPage, reviewedLoopbackOrigin,
                 mediaOwnerId, expectedDocument, initialBinding, stageMediaForReview, expectedDialog,
-                outputConsent = outputConsent, frozenConsole = frozenConsole, nativeNavigationOnly = nativeNavigationOnly)
+                outputConsent = outputConsent, frozenConsole = frozenConsole, nativeNavigationOnly = nativeNavigationOnly,
+                capturePresentedViewport = capturePresentedViewport)
         }
         currentCoroutineContext()[DispatchAuthority]?.check?.invoke()
         // Status is a cached observation: it must not mount a renderer, wait behind a
@@ -1292,11 +1294,15 @@ class AgentBrowserController internal constructor(
                     }
                 }
                 val capture = operation == "screenshot" || operation in setOf("click", "check", "key", "hover", "swipe", "drag", "double_click", "hold", "upload") || submit
+                // ACP asks for the current visible frame. The page's zoom or CSS layout
+                // can differ from the configured desktop profile after the tab is revealed.
+                val usePresentedViewport = capturePresentedViewport && operation == "screenshot" &&
+                    !fullPage && outputConsent != null
                 val requestedLease = requestSurface(admissionEpoch, requirePresented = capture)
                 val lease = awaitView(admissionEpoch, expectedLease = requestedLease.takeIf { capture })
                 requireAdmission(admissionEpoch)
                 withLease(lease) {
-                    if (capture || operation in setOf("open", "navigate")) awaitAgentViewport(lease)
+                    if ((capture && !usePresentedViewport) || operation in setOf("open", "navigate")) awaitAgentViewport(lease)
                     onMain(lease) { applicationTimers?.requireForegroundReady(lease.view) }
                     val view = lease.view
                     val initialize = onMainResult(lease) {
@@ -1402,7 +1408,8 @@ class AgentBrowserController internal constructor(
                             "wait" -> {
                                 delay(waitMs.coerceIn(50, 10_000)); readPage(lease)
                             }
-                            "screenshot" -> screenshot(lease, fullPage, mediaOwnerId, approvedPageIdentity, stageMediaForReview, outputConsent)
+                            "screenshot" -> screenshot(lease, fullPage, mediaOwnerId, approvedPageIdentity,
+                                stageMediaForReview, outputConsent, usePresentedViewport)
                             else -> Observation("ERROR: unsupported browser operation: $operation", emptyList())
                         }
                     }
@@ -1520,7 +1527,7 @@ class AgentBrowserController internal constructor(
             previousSize = size
             delay(50)
         }
-        error("Browser capture requires a visible, laid-out browser surface; open Web and retry")
+        throw BrowserCaptureException("The browser tab did not become fully visible. Open it in Web and retry.")
     }
 
     private suspend fun interactionActions(lease: ViewLease, page: PageIdentity): AgentBrowserActions {
@@ -1705,7 +1712,7 @@ class AgentBrowserController internal constructor(
     }
 
     private suspend fun screenshot(lease: ViewLease, fullPage: Boolean, mediaOwnerId: String?, expectedPage: PageIdentity?,
-        stageForReview: Boolean, outputConsent: BrowserOutputConsent? = null): Observation {
+        stageForReview: Boolean, outputConsent: BrowserOutputConsent?, usePresentedViewport: Boolean): Observation {
         val view = lease.view
         val identity = onMainResult(lease) {
             synchronized(lock) {
@@ -1718,7 +1725,9 @@ class AgentBrowserController internal constructor(
         }
         val source = identity.first
         val sourceUrl = source.url
-        val css = verifyRenderedViewport(lease, PageIdentity(source.pageGeneration, sourceUrl), fresh = true, exact = true)
+        val css = if (usePresentedViewport) null else
+            verifyRenderedViewport(lease, PageIdentity(source.pageGeneration, sourceUrl), fresh = true, exact = true)
+        val viewportProfile = desiredViewport.value.takeUnless { usePresentedViewport }
         val dispatchAuthority = currentCoroutineContext()[DispatchAuthority]
         fun requireCaptureIdentity() = synchronized(lock) {
             dispatchAuthority?.check?.invoke()
@@ -1753,7 +1762,9 @@ class AgentBrowserController internal constructor(
                 checkLease = ::requireCaptureIdentity,
                 scaleOnMain = { synchronized(lock) { browserScale?.toDouble() } },
                 checkRestoreIdentity = ::requireRestoreIdentity,
-                cssViewport = desiredViewport.value,
+                cssViewport = viewportProfile,
+                waitForViewportFrame = usePresentedViewport || viewportProfile != null,
+                maxViewportEdge = if (usePresentedViewport) BrowserScreenshotPreview.MAX_EDGE else AgentBrowserCapture.MAX_VIEWPORT_EDGE,
             ) { capture ->
                 val bitmap = capture.bitmap
                 withContext(Dispatchers.IO) {
