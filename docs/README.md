@@ -84,6 +84,7 @@ Generated build output, backup archives and signing credentials are not reposito
 
 ## Release assets and evidence
 
+- [Droide 1.03.17 OpenRouter Free and browser screenshots for ACP](releases/1.03.17.md)
 - [Droide 1.03.16 Ubuntu DNS recovery and more space in portrait](releases/1.03.16.md)
 - [Droide 1.03.15 path suggestions, @ mentions and agent-managed themes](releases/1.03.15.md)
 - [Droide 1.03.14 browser uploads, ACP screenshots and theme import](releases/1.03.14.md)
