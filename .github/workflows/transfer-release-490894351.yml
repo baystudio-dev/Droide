@@ -1,0 +1,72 @@
+name: Transfer verified Droide 1.03.17 draft assets
+
+on:
+  push:
+    branches:
+      - 'transfer/droide-v1.03.17-draft-490894351-1d68e023d8'
+
+permissions: {}
+
+concurrency:
+  group: release-assets-v1.03.17
+  cancel-in-progress: false
+
+jobs:
+  transfer:
+    if: github.repository == 'baystudio-dev/Droide' && github.ref == 'refs/heads/transfer/droide-v1.03.17-draft-490894351-1d68e023d8' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Read this transfer's public assets
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: staged
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /release/
+      - name: Read the publisher from the verified release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fa46c9d122a2ac033bbe208a93d0c28887a46af2
+          path: pinned
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/upload_release_assets.py
+      - name: Verify all six files and upload to draft 490894351
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: baystudio-dev/Droide
+          RELEASE_ID: '490894351'
+          RELEASE_TAG: v1.03.17
+          RELEASE_COMMIT: fa46c9d122a2ac033bbe208a93d0c28887a46af2
+        shell: python3 -I -B {0}
+        run: |
+          import base64
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+
+          expected = {'Droide-1.03.17-Official-Source.zip': (26440951, 'c0ba4d1c7507a8a149e7888583064d5139799ed7fc051728662e59683ff6b463'), 'Droide-1.03.17-Verification.zip': (12643, '6aac7e39a087204a6a435fad9fd78470a670f79acad470c2251e258fa70e9d5a'), 'Droide-1.03.17-release.apk': (26050322, '1d68e023d80192db4a2fecd6909d12dfc81a3a8d6962a34a068a5cf3b337cfb5'), 'SHA256SUMS': (481, '312b0c45a48347a5eeec2fe4eab10433f988b3fca7f097cf434b21c9bf74bbdd'), 'VERIFICATION-SUMMARY.json': (5215, 'fb4d3c5186f3b06be4385721980944c57565ba8404a934212392d469f4041c3c'), 'droide-release-certificate.pem': (1781, 'c559a66daa4c4c97d26805a7f905ad8f142f23bc0555a6511fa00a7d151d8ef1')}
+          source = Path("staged/release")
+          publisher = Path("pinned/.github/scripts/upload_release_assets.py")
+          if hashlib.sha256(publisher.read_bytes()).hexdigest() != "bd7a285b3aeaaf061782791b0bd2b19ef1081ae38901c80e2c7824e78ac75d83":
+              raise SystemExit("Publisher identity changed")
+          if {f.name for f in source.iterdir()} != set(expected):
+              raise SystemExit("Unexpected or missing public artifact")
+          rows = []
+          for name, (size, sha256) in expected.items():
+              path = source / name
+              if not path.is_file() or path.is_symlink() or path.stat().st_size != size:
+                  raise SystemExit("Artifact size or path changed: " + name)
+              data = path.read_bytes()
+              if hashlib.sha256(data).hexdigest() != sha256:
+                  raise SystemExit("Artifact hash changed: " + name)
+              rows.append(dict(name=name, bytes=size, sha256=sha256, base64=base64.b64encode(data).decode("ascii")))
+          os.environ["RELEASE_ASSETS"] = json.dumps(rows, separators=(",", ":"))
+          del data, rows
+          runpy.run_path(str(publisher), run_name="__main__")

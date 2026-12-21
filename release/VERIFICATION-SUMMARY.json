@@ -1,0 +1,158 @@
+{
+  "package": "com.baystudio.droide",
+  "versionName": "1.03.17",
+  "versionCode": 64,
+  "minimumSdk": 29,
+  "targetSdk": 36,
+  "commit": "fa46c9d122a2ac033bbe208a93d0c28887a46af2",
+  "sourceTree": "e390abb8256c278a22bfaeedec3ba998b1a7f8f6",
+  "sourceFilesVerified": 6153,
+  "sourceZipSha256": "c0ba4d1c7507a8a149e7888583064d5139799ed7fc051728662e59683ff6b463",
+  "productionApkSha256": "1d68e023d80192db4a2fecd6909d12dfc81a3a8d6962a34a068a5cf3b337cfb5",
+  "productionApkBytes": 26050322,
+  "certificateSha256": "0cc1c5885fea5c5779eb4b3ddcce2a8518b7c207cab7dd7606e94c4d27ccb7ac",
+  "verifiedSchemes": [
+    "v1",
+    "v2",
+    "v3"
+  ],
+  "apksignerSdkLevels": [
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36
+  ],
+  "independentUnsignedRawApksByteIdentical": true,
+  "rawUnsignedSha256": "9a0a18811687a58da525b1372dc0cb5607c9daec42b7c5360589c75d3987957c",
+  "normalizedUnsignedSha256": "0b1657de44b31e2c0d7e9bbba4f4cf54e78d6c921070e769f8658930b5a6d288",
+  "signedReconstructionByteIdentical": true,
+  "rebuiltFromBackup": true,
+  "ubuntuRootfsInApk": false,
+  "samePermissionsAs10316": true,
+  "nativeLibrariesVerified": 8,
+  "nativeLibraryEntriesMatching10316": 20,
+  "localLint": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 205,
+    "Information": 0,
+    "Hint": 2
+  },
+  "localTests": {
+    "update": {
+      "commit": "fa46c9d122a2ac033bbe208a93d0c28887a46af2",
+      "suites": 46,
+      "tests": 340,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "sync": {
+      "commit": "fa46c9d122a2ac033bbe208a93d0c28887a46af2",
+      "suites": 55,
+      "tests": 552,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "githubBuild": {
+    "runId": 50722224952,
+    "url": "https://github.com/baystudio-dev/Droide/actions/runs/50722224952",
+    "attempt": 1,
+    "workflow": ".github/workflows/android-ci.yml",
+    "event": "push",
+    "branch": "main",
+    "commit": "fa46c9d122a2ac033bbe208a93d0c28887a46af2",
+    "startedAt": "2026-12-21T03:35:36Z",
+    "completedAt": "2026-12-21T05:05:31Z",
+    "conclusion": "success",
+    "jobs": {
+      "jvm-regressions": "success",
+      "release": "success"
+    },
+    "artifactDigests": {
+      "droide-fdroid-source-release": "sha256:27b698d2127c7e70479ca60c19af4372485d027c795aff9a8b5a13f6184463f7",
+      "droide-fdroid-build-diagnostics": "sha256:86c133359c6ce614d8334985c3db45ae1902775e892a8a3222a997651bb82c8b",
+      "droide-host-regression-reports": "sha256:4c7456988b376125b1f071bddf58e9493ba81a081f4e360b787be9e7f69ba897"
+    },
+    "suites": 17,
+    "hostTests": {
+      "tests": 136,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "unsignedSha256": "9a0a18811687a58da525b1372dc0cb5607c9daec42b7c5360589c75d3987957c",
+    "nativeLibrariesVerified": 8
+  },
+  "androidEmulators": {
+    "runId": 50725168301,
+    "url": "https://github.com/baystudio-dev/Droide/actions/runs/50725168301",
+    "attempt": 1,
+    "workflow": ".github/workflows/android-upgrade.yml",
+    "event": "push",
+    "branch": "verify/android-upgrade-1.03.17-1d68e023d801",
+    "commit": "920bec6b959df6468ed8524d44a953e5540be36e",
+    "startedAt": "2026-12-21T04:02:05Z",
+    "completedAt": "2026-12-21T04:04:31Z",
+    "conclusion": "success",
+    "jobs": {
+      "signed-upgrade (29, system-images;android-29;default;x86_64)": "success",
+      "signed-upgrade (36, system-images;android-36;google_apis;x86_64)": "success"
+    },
+    "artifactDigests": {
+      "verified-signed-upgrade-36": "sha256:b6837d717d6c9ec1efb483d8568c10dc832d5c9edb8f1a15eedeeb7be7e0a908",
+      "verified-signed-upgrade-29": "sha256:1f734e48b349e67e561bb1c74547887bc48d1fffc95d6cf7344a002e8c7a85ff"
+    }
+  },
+  "upgradeTests": [
+    {
+      "projectFileShownInExplorerAfterUpdate": true,
+      "normalExplorerBeforeAndAfter": true,
+      "readmeRetained": true,
+      "commit": "fa46c9d122a2ac033bbe208a93d0c28887a46af2",
+      "apkSha256": "1d68e023d80192db4a2fecd6909d12dfc81a3a8d6962a34a068a5cf3b337cfb5",
+      "previousApkSha256": "61cb25e23031e5aefdc88988f3980f5c5a3bc5375a36c1c0bceffde7a9cc1253",
+      "api": 29,
+      "architecture": "x86_64",
+      "from": "1.03.16",
+      "to": "1.03.17",
+      "versionCodes": [
+        63,
+        64
+      ],
+      "originalInstallTimePreserved": true,
+      "uidPreserved": true,
+      "privateFileContentsPreserved": true,
+      "installedApkDigestsVerified": true,
+      "oldAndNewActivityStarted": true
+    },
+    {
+      "projectFileShownInExplorerAfterUpdate": true,
+      "normalExplorerBeforeAndAfter": true,
+      "readmeRetained": true,
+      "commit": "fa46c9d122a2ac033bbe208a93d0c28887a46af2",
+      "apkSha256": "1d68e023d80192db4a2fecd6909d12dfc81a3a8d6962a34a068a5cf3b337cfb5",
+      "previousApkSha256": "61cb25e23031e5aefdc88988f3980f5c5a3bc5375a36c1c0bceffde7a9cc1253",
+      "api": 36,
+      "architecture": "x86_64",
+      "from": "1.03.16",
+      "to": "1.03.17",
+      "versionCodes": [
+        63,
+        64
+      ],
+      "originalInstallTimePreserved": true,
+      "uidPreserved": true,
+      "privateFileContentsPreserved": true,
+      "installedApkDigestsVerified": true,
+      "oldAndNewActivityStarted": true
+    }
+  ],
+  "fdroidAccepted": false
+}
