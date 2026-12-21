@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** One selector per active listener, two fixed buffers per client. No HTTP rewriting or DNS.
  * The caller owns cancellation. Interrupting select closes the listener AND established streams. */
 internal object LanForwarder {
-    private const val CLIENT_LIMIT = 12
+    private const val CLIENT_LIMIT = 32
     private const val BUFFER = 8192
     private const val CONNECT_MS = 4000L
     private const val IDLE_MS = 300_000L
@@ -181,8 +181,7 @@ internal object LanForwarder {
                                         try {
                                             client.start(selector, destination)
                                             clients += client
-                                        } catch (lost: java.net.ConnectException) { throw lost }
-                                        catch (_: IOException) { /* A disconnected client cannot stop the listener. */ }
+                                        } catch (_: IOException) { /* A lost client or reloading server cannot stop the listener. */ }
                                     }
                                 } finally {
                                     if (client !in clients) client.close()
@@ -191,8 +190,7 @@ internal object LanForwarder {
                                 val client = key.attachment() as Client
                                 val keep = try {
                                     if (testPath == null) client.pump(key) else client.answer(testPath, onPeer)
-                                } catch (lost: java.net.ConnectException) { throw lost }
-                                catch (_: IOException) { false }
+                                } catch (_: IOException) { false }
                                 if (!keep) {
                                     client.close()
                                     clients.remove(client)

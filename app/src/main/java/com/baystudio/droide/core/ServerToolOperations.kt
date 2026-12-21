@@ -77,7 +77,7 @@ internal object ServerToolOperations {
     }
 
     suspend fun execute(
-        args: JsonObject, access: ServerAccess, mode: AgentMode, permissions: PermissionEngine,
+        args: JsonObject, access: ServerAccess, root: File, mode: AgentMode, permissions: PermissionEngine,
         approvals: ApprovalManager, scope: String, provenance: AgentRequestProvenance,
         documents: WorkspaceDocumentAuthority?, current: () -> Boolean,
     ): String = withContext(Dispatchers.IO) {
@@ -132,10 +132,13 @@ internal object ServerToolOperations {
             val localPort = if (manual) port("port", 1) else null
             val action = if (acts) "shell" else "read"
             val resource = request?.command ?: "server:$op:" + (localPort?.toString() ?: run ?: "workspace")
-            val policy = permissions.decide(action, resource, scope)
+            // The same checks as run_command, reviewed together in one approval.
+            val checks = listOf(action to resource) + request?.let { containment(it, root) }.orEmpty()
+            fun decide() = checks.maxOf { (kind, target) -> permissions.decide(kind, target, scope) }
+            val policy = decide()
             fun validOwner(): Boolean {
                 if (!active()) return false
-                val livePolicy = permissions.decide(action, resource, scope)
+                val livePolicy = decide()
                 if (livePolicy == PermEffect.DENY || policy == PermEffect.ALLOW && livePolicy == PermEffect.ASK) return false
                 if (tab == null) return true
                 val live = tab.manager.state.value
@@ -181,6 +184,7 @@ internal object ServerToolOperations {
                 check(validOwner()) { STALE }
                 return@withContext probe.toString()
             }
+            if (request != null) AgentEditPersistence.commandBlocker(documents)?.let { return@withContext it }
             val disk = if (request != null) AgentDiskExecutionState.capture(documents) else null
             // Serialize each state transition with the UI. Never hold this monitor across suspension.
             fun <T> pinned(block: () -> T): T = synchronized(server) {
@@ -263,7 +267,7 @@ internal object ServerToolOperations {
                 else -> snapshot(tab, pinned { server.state.value }).toString()
             }
             job.ensureActive()
-            check(active() && tab.current() && permissions.decide(action, resource, scope) != PermEffect.DENY) {
+            check(active() && tab.current() && decide() != PermEffect.DENY) {
                 "Server request ended. Inspect status before retrying."
             }
             response
@@ -276,6 +280,17 @@ internal object ServerToolOperations {
         } catch (failure: IllegalStateException) {
             "ERROR: " + (failure.message ?: "Server request expired")
         }
+    }
+
+    private val supplied = Regex("""\$(?:(?:HOST|PORT)\b|\{(?:HOST|PORT)\})""")
+
+    /** Droide sets HOST and PORT, so using them is not dynamic. A command naming them elsewhere is checked as written. */
+    private fun containment(request: TerminalServers.Request, root: File): List<Pair<String, String>> {
+        val known = supplied.replace(request.command) { if ("HOST" in it.value) "127.0.0.1" else request.port.toString() }
+        val renamed = known.filterNot { it in "'\"\\" }.let { "HOST" in it || "PORT" in it }
+        val result = ShellContainmentPreflight.analyze(if (renamed) request.command else known, root, root)
+        return result.externalDirectories.map { "external_directory" to it } + if (result.requiresShellEscape)
+            listOf("shell_escape" to ShellContainmentPreflight.shellEscapeResource(request.command)) else emptyList()
     }
 
     private suspend fun settle(server: TerminalServers, run: String,

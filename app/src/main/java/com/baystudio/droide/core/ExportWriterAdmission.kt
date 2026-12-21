@@ -16,6 +16,8 @@ internal interface ExportCaptureParticipant {
 /** Small, non-waiting fence for mapped application writers not covered by the repository mutex. Nested writers
  * are counted, not locked; SAF/repository publication keeps its existing receipts and lock order. */
 internal object ExportWriterAdmission {
+    /** Like a command typed in the terminal, this writer does not hold back a confirmed folder export. */
+    const val TERMINAL_SERVER = "Ubuntu server"
     private class ManagedWriter(val label: String, val participant: ExportCaptureParticipant)
     private data class State(var capturing: Boolean = false, val writers: MutableMap<String, Int> = mutableMapOf(),
         val managed: MutableSet<ManagedWriter> = linkedSetOf(), var captureDone: CompletableDeferred<Unit>? = null,
@@ -129,7 +131,7 @@ internal object ExportWriterAdmission {
                 states.forEach { (path, state) ->
                     if (overlaps(path, key)) {
                         if (state.capturing) add("Another ${state.captureLabel.lowercase()} is capturing this workspace")
-                        addAll(state.writers.keys)
+                        addAll(state.writers.keys.filterNot { prepareManagedWriters && it == TERMINAL_SERVER })
                         if (!prepareManagedWriters) addAll(state.managed.map { it.label })
                     }
                 }
@@ -188,7 +190,7 @@ internal object ExportWriterAdmission {
         val participants = synchronized(states) {
             check(states.none { (path, value) -> value.capturing && overlaps(path, key) }) { "Another export is capturing this workspace" }
             val matching = states.filterKeys { overlaps(it, key) }.values
-            val active = matching.flatMap { it.writers.keys }.distinct().sorted()
+            val active = matching.flatMap { it.writers.keys }.filterNot { it == TERMINAL_SERVER }.distinct().sorted()
             check(active.isEmpty()) { "Source is not quiescent: ${active.joinToString()}" }
             val owned = matching.flatMap { it.managed }.map { it.participant }
             reserveCaptureLocked(key, label)

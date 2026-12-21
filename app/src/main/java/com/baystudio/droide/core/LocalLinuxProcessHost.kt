@@ -10,7 +10,7 @@ class LocalLinuxProcessHost(
     private val scope: CoroutineScope,
     private val workingDirectory: File = root,
     private val toolchainWorkspaceRoot: File = root,
-    private val storagePurpose: com.baystudio.droide.core.storage.StorageLaunchPurpose = com.baystudio.droide.core.storage.StorageLaunchPurpose.PRIVATE,
+    internal val storagePurpose: com.baystudio.droide.core.storage.StorageLaunchPurpose = com.baystudio.droide.core.storage.StorageLaunchPurpose.PRIVATE,
 ) : StdioProcessHost {
     private val directoryIdentity = WorkspaceDirectoryIdentity(root)
     private val workingDirectoryIdentity = if (workingDirectory == root) directoryIdentity else WorkspaceDirectoryIdentity(workingDirectory)
@@ -628,6 +628,8 @@ class LocalLinuxProcessHost(
                         requireStartContext()
                         (createPrepared as? PreparedLocalNativeProcess)?.validateBeforeStart()
                     },
+                    label = if (storagePurpose == com.baystudio.droide.core.storage.StorageLaunchPurpose.USER_TERMINAL)
+                        ExportWriterAdmission.TERMINAL_SERVER else WorkspaceProcessWriteAdmission.PROCESS,
                 ) { createPrepared() }
             }
         }

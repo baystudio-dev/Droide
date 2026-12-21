@@ -29,8 +29,12 @@ internal object TerminalPorts {
         return found.values.toList().asReversed()
     }
 
-    fun invalidBind(output: String): Boolean = output.contains("EADDRNOTAVAIL", ignoreCase = true) ||
-        output.contains("Cannot assign requested address", ignoreCase = true)
+    private val unavailable = Regex("(?i)EADDRNOTAVAIL|Cannot assign requested address")
+    // Node and npm repeat the bare error code on a separate line, for outgoing connections too.
+    private val outgoing = Regex("(?i)\\b(?:connect|dial|code\\b)")
+
+    fun invalidBind(output: String): Boolean =
+        output.lineSequence().any { unavailable.containsMatchIn(it) && !outgoing.containsMatchIn(it) }
 
     enum class Probe { OPEN, REFUSED, UNAVAILABLE }
 

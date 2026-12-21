@@ -28,6 +28,13 @@ suites=(
     ui.SearchTextStateSaverTest
     ui.AgentExitDraftRecoveryR64Test
     ui.ExternalPendingRecoveryTest
+    core.LanForwarderTest
+    core.ServerAccessTest
+    core.ServerToolOperationsTest
+    core.ServerWifiTest
+    core.TerminalPortsTest
+    core.TerminalServersTest
+    ui.TerminalPortsUiTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.
 # The release gate must run them even on a freshly provisioned runner.

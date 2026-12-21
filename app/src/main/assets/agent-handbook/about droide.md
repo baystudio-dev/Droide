@@ -226,6 +226,9 @@ Open **Commands** for command guidance and terminal controls, including **Access
 
 Use **Commands → Find / Export retained history** to inspect a frozen snapshot of retained output. **Find literal text** searches within that snapshot. **Export snapshot…** exports the retained snapshot, not merely matching lines and not every byte ever printed by the process. Output may contain credentials or private data; choose an appropriate destination. Retention is bounded, and input/paste has a 64 KiB admission limit including terminal framing. A rejected paste is not a successfully executed command.
 
+**Ports and servers**
+Open **Commands > Ports & servers** to check a port, test the Wi-Fi path from another device, or run one managed server in each Ubuntu tab. The command starts in the saved project with `$HOST` and `$PORT`. It has the terminal's shared storage access, but not exports or `cd` changes made in the current shell. Sharing on Wi-Fi is confirmed separately for each run. Open that link on another device and the local URL on this phone. Servers typed directly into the shell keep working as before. Closing the tab or using Exit stops its managed server.
+
 **Install tools from the terminal**
 Use the Ubuntu package manager or the language ecosystem's supported installer for the active architecture and environment. Follow the project's version requirements. Verify the result with the executable's version command and `command -v`, then use Extensions/Capability Health or the relevant IDE operation to inspect detection.
 

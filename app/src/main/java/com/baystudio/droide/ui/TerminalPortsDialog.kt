@@ -107,7 +107,8 @@ internal fun TerminalPortsDialog(session: ITerminalSession, onDismiss: () -> Uni
                             ServerPage.TEST -> testNetwork?.let { WifiTest(wifi, it) }
                             ServerPage.START -> if (servers != null) {
                                 ServerForm((session as TerminalDiagnosticsSession).diagnosticsWorkspace.absolutePath) {
-                                    if (servers.start(it)) home()
+                                    servers.start(it)
+                                    home()
                                 }
                             }
                             ServerPage.LOG -> {

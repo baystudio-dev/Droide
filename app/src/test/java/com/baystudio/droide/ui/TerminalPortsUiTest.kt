@@ -56,4 +56,17 @@ class TerminalPortsUiTest {
             compose.onNodeWithText("Back").assertIsDisplayed()
         } finally { session.destroy(); scope.cancel() }
     }
+
+    @Test fun rejectedStartReturnsToTheCurrentServerState() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val session = TerminalSession(RuntimeEnvironment.getApplication().filesDir, scope)
+        try {
+            compose.setContent { MaterialTheme { TerminalPortsDialog(session) {} } }
+            compose.onNodeWithText("Start managed server").performScrollTo().performClick()
+            compose.onNodeWithText("Python").performScrollTo().performClick()
+            compose.runOnIdle { session.servers(RuntimeEnvironment.getApplication())!!.close() }
+            compose.onNodeWithText("Start").performScrollTo().performClick()
+            compose.onNodeWithText("Check port").assertExists()
+        } finally { session.destroy(); scope.cancel() }
+    }
 }

@@ -145,7 +145,7 @@ internal class ExternalIdeTools(
                 ServerToolOperations.NAME -> {
                     val mode = if (turn == null || turn.mode == WorkspaceAgentMode.EDIT) AgentMode.BUILD else AgentMode.PLAN
                     val scope = if (turn == null) reads.permissionScope else EXTERNAL_ACP_PERMISSION_SCOPE
-                    ServerToolOperations.execute(arguments, requireNotNull(servers), mode, permissions, approvals, scope,
+                    ServerToolOperations.execute(arguments, requireNotNull(servers), files.root, mode, permissions, approvals, scope,
                         AgentRequestProvenance.primary(turn?.sessionId ?: approvalId), documents) {
                         turn?.job?.isActive != false && runCatching { checkCurrent() }.isSuccess
                     }

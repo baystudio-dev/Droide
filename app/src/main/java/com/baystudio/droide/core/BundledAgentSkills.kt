@@ -15,6 +15,7 @@ internal object BundledAgentSkills {
 
             Work from the saved Droide project. CLI copies and editor buffers can differ. Confirm the intended
             files are synchronized and saved. Check project instructions, scripts, runtime and build output.
+            Shared phone storage such as /sdcard works as in the terminal once the user enables it.
             For Linux work use normal approved shell commands to diagnose, build, install missing dependencies
             or test. Avoid systemd assumptions, sweeping process kills, background nohup and port guessing.
             A server already running manually can be checked with check and port. This probes TCP on this

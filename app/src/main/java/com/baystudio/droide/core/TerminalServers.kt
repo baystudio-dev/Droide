@@ -1,6 +1,7 @@
 package com.baystudio.droide.core
 
 import android.content.Context
+import com.baystudio.droide.core.storage.StorageLaunchPurpose
 import java.io.File
 import java.io.InputStream
 import java.net.InetAddress
@@ -54,13 +55,14 @@ internal class TerminalServers(
     val state = status.asStateFlow()
     private val log = StringBuilder()
     private var worker: Job? = null
+    private var finished: Job? = null
     private var relay: Job? = null
     private var process: HostedStdioProcess? = null
     private var owner: CoroutineScope? = null
     private var closed = false
     private var last: Request? = null
 
-    fun logs(): String = synchronized(log) { log.toString() }
+    fun logs(): String = Ansi.strip(synchronized(log) { log.toString() })
     private fun append(value: String) = synchronized(log) {
         log.append(value.takeLast(LOG_SIZE))
         if (log.length > LOG_SIZE) log.delete(0, log.length - LOG_SIZE)
@@ -77,29 +79,36 @@ internal class TerminalServers(
         status.value = State(phase = Phase.STARTING, runId = java.util.UUID.randomUUID().toString(),
             port = request.port, https = request.https)
         val job = parent.launch(Dispatchers.IO, start = CoroutineStart.LAZY) { runServer(request) }
+        val done = Job()
         worker = job
+        finished = done
         job.invokeOnCompletion {
             synchronized(this) {
                 worker = null
                 status.value = status.value.copy(phase = Phase.EXITED, target = null,
                     ready = false, sharing = null, changing = false)
             }
+            done.complete()
         }
         job.start()
         return true
     }
 
+    /** Runs to completion once requested. The caller's panel may close while the old process is stopping. */
     suspend fun restart() {
         val request = synchronized(this) { last } ?: return
-        stop()?.join()
-        synchronized(this) { if (last === request) start(request) }
+        withContext(NonCancellable) {
+            stop()?.join()
+            synchronized(this@TerminalServers) { if (last === request) start(request) }
+        }
     }
 
+    /** The returned job completes after the final state is published, so another start can follow it. */
     @Synchronized fun stop(): Job? {
         val job = worker ?: return null
         status.value = status.value.copy(phase = Phase.STOPPING, sharing = null)
         job.cancel()
-        return job
+        return finished
     }
 
     @Synchronized fun close(): Job? {
@@ -128,6 +137,8 @@ internal class TerminalServers(
             val bytes = ByteArray(4).also { SecureRandom().nextBytes(it) }
             bytes[0] = 127
             bytes[1] = ((bytes[1].toInt() and 127) + 1).toByte()
+            // The JDK rejects 127.x.x.255 as a broadcast address.
+            bytes[3] = ((bytes[3].toInt() and 127) + 1).toByte()
             val address = InetAddress.getByAddress(bytes)
             val target = InetSocketAddress(address, request.port)
             // A bound, non-listening socket on another loopback alias prevents the usual
@@ -167,7 +178,7 @@ internal class TerminalServers(
                 owner = this
                 status.value = status.value.copy(phase = Phase.ACTIVE, target = target)
             }
-            child.stdin.close()
+            // Leave stdin open. esbuild and Tailwind watchers exit on EOF. child.close() closes it.
             val readers = listOf(child.stdout, child.stderr).map { stream -> launch { drain(stream) } }
             val startup = launch {
                 for (pause in listOf(100L, 200L, 400L, 800L, 1500L, 3000L, 5000L)) {
@@ -285,6 +296,11 @@ internal class TerminalServers(
 
     companion object {
         private const val LOG_SIZE = 8192
+
+        /** Same shared storage access and folder export behavior as a command typed in this tab. */
+        internal fun processHost(workspace: File, scope: CoroutineScope) =
+            LocalLinuxProcessHost(workspace, scope, storagePurpose = StorageLaunchPurpose.USER_TERMINAL)
+
         fun create(context: Context, workspace: File, scope: CoroutineScope, checkRoot: () -> Unit): TerminalServers {
             val app = context.applicationContext
             return TerminalServers(scope, AndroidServerWifi(app), { ready, stop ->
@@ -293,7 +309,7 @@ internal class TerminalServers(
                 }
             }) { lifetime, request, host ->
                 checkRoot()
-                val runtime = LocalLinuxProcessHost(workspace, lifetime)
+                val runtime = processHost(workspace, lifetime)
                 checkRoot()
                 runtime.start(
                     listOf("/bin/bash", "-c", request.command),

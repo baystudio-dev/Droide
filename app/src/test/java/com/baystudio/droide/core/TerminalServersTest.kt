@@ -1,19 +1,25 @@
 package com.baystudio.droide.core
 
+import com.baystudio.droide.core.storage.StorageLaunchPurpose
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class TerminalServersTest {
+    @get:Rule val admission: org.junit.rules.TestRule = ApplicationWorkAdmissionFixture()
+
     private val network = WifiLan(8L, "wlan0", InetAddress.getByName("192.168.10.5") as Inet4Address, 24)
     private val fakeWifi = object : ServerWifi {
         override val changes = MutableStateFlow<WifiLan?>(null)
@@ -163,5 +169,122 @@ class TerminalServersTest {
             assertFalse(launched)
         }
         Unit
+    }
+
+    @Test fun commandWaitingOnStdinRunsUntilStoppedAndLogsArePlainText() = runBlocking {
+        lateinit var child: LocalHostedProcess
+        val servers = TerminalServers(this, fakeWifi, { ready, _ -> ready(); AutoCloseable {} }) { scope, _, _ ->
+            createOwnedLocalHostedProcess({
+                ProcessBuilder("/bin/sh", "-c", "printf '\\033[32mready\\033[0m\\n'; exec cat").start()
+            }, scope, {}).also { child = it }
+        }
+        try {
+            servers.start(request())
+            withTimeout(3000) { while (!servers.logs().endsWith("\n")) delay(20) }
+            assertEquals("ready\n", servers.logs())
+            delay(300)
+            assertTrue(child.isAlive)
+            assertEquals(TerminalServers.Phase.ACTIVE, servers.state.value.phase)
+        } finally { withTimeout(5000) { servers.close()?.join() } }
+        assertFalse(child.isAlive)
+        assertNotEquals(TerminalServers.Issue.CLEANUP, servers.state.value.issue)
+    }
+
+    @Test fun stopCompletesOnlyAfterTheNextStartIsPossible() = runBlocking {
+        val holding = CompletableDeferred<Unit>()
+        val servers = TerminalServers(this, fakeWifi, { _, _ ->
+            holding.complete(Unit)
+            AutoCloseable {}
+        }) { _, _, _ -> error("command after cancellation") }
+        servers.start(request())
+        withTimeout(2000) { holding.await() }
+        synchronized(servers) {
+            val stopping = requireNotNull(servers.stop())
+            assertNull(runBlocking { withTimeoutOrNull(500) { stopping.join() } })
+        }
+        withTimeout(2000) { servers.stop()?.join() }
+        assertEquals(TerminalServers.Phase.EXITED, servers.state.value.phase)
+        assertTrue(servers.start(request()))
+        withTimeout(2000) { servers.close()?.join() }
+        assertEquals(TerminalServers.Phase.EXITED, servers.state.value.phase)
+    }
+
+    @Test fun generatedLoopbackAddressesAreAlwaysUsable() = runBlocking {
+        val servers = TerminalServers(this, fakeWifi, { ready, _ -> ready(); AutoCloseable {} }) { _, _, _ ->
+            error("address accepted")
+        }
+        val request = request()
+        withTimeout(20_000) {
+            repeat(2000) {
+                assertTrue(servers.start(request))
+                servers.state.first { it.phase == TerminalServers.Phase.EXITED }
+                assertEquals(TerminalServers.Issue.START, servers.state.value.issue)
+            }
+        }
+    }
+
+    private suspend fun CoroutineScope.interruptedRestart(action: suspend (TerminalServers, CountDownLatch, AtomicInteger) -> Unit) {
+        val stopping = CountDownLatch(1)
+        val created = AtomicInteger()
+        val servers = TerminalServers(this, fakeWifi, { ready, _ ->
+            ready()
+            AutoCloseable { stopping.await() }
+        }) { _, request, host -> created.incrementAndGet(); Child(host, request.port) }
+        try {
+            servers.start(request())
+            withTimeout(3000) { servers.state.first { it.ready } }
+            val panel = launch(Dispatchers.Default) { servers.restart() }
+            withTimeout(3000) { servers.state.first { it.phase == TerminalServers.Phase.STOPPING } }
+            panel.cancel()
+            action(servers, stopping, created)
+        } finally {
+            stopping.countDown()
+            withTimeout(3000) { servers.close()?.join() }
+        }
+    }
+
+    @Test fun restartFinishesWhenThePanelClosesWhileStopping() = runBlocking {
+        interruptedRestart { servers, stopping, created ->
+            stopping.countDown()
+            withTimeout(3000) { servers.state.first { it.ready && it.phase == TerminalServers.Phase.ACTIVE } }
+            assertEquals(2, created.get())
+        }
+    }
+
+    @Test fun closingTheTabWinsOverAnUnfinishedRestart() = runBlocking {
+        interruptedRestart { servers, stopping, created ->
+            val closing = servers.close()
+            stopping.countDown()
+            withTimeout(3000) { closing?.join() }
+            delay(200)
+            assertEquals(1, created.get())
+            assertFalse(servers.state.value.busy)
+        }
+    }
+
+    @Test fun serverUsesTerminalStorageAndDoesNotBlockAFolderExport() = runBlocking {
+        val root = Files.createTempDirectory("server-export-").toFile()
+        suspend fun LocalLinuxProcessHost.sleep() = startAdmitted(listOf("sleep"), emptyMap(), null,
+            prepareStart = { { createOwnedLocalHostedProcess({ ProcessBuilder("sleep", "30").start() }, this@runBlocking, {}) } },
+            admitStart = { it() })
+        suspend fun canExport() = runCatching { ExportWriterAdmission.withQuiescentCapture(root) {} }.isSuccess
+        fun canDelete() = runCatching { ExportWriterAdmission.beginCapture(root).close() }.isSuccess
+        // The exit ledger confirms cleanup shortly after awaitExit().
+        suspend fun eventually(condition: suspend () -> Boolean) = withTimeout(3000) { while (!condition()) delay(10) }
+        try {
+            val host = TerminalServers.processHost(root, this)
+            assertEquals(StorageLaunchPurpose.USER_TERMINAL, host.storagePurpose)
+            val server = host.sleep()
+            try {
+                assertTrue(ExportWriterAdmission.snapshotBlockers(root, prepareManagedWriters = true).isEmpty())
+                assertTrue(canExport())
+                assertFalse("Project deletion still waits for the server", canDelete())
+                val tool = LocalLinuxProcessHost(root, this).sleep()
+                try { assertFalse(canExport()) } finally { tool.close(); tool.awaitExit() }
+                eventually { canExport() }
+                assertFalse(canDelete())
+            } finally { server.close(); server.awaitExit() }
+            eventually { canDelete() }
+        } finally { root.deleteRecursively() }
     }
 }

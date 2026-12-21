@@ -138,4 +138,61 @@ class LanForwarderTest {
             assertTrue(error is IllegalArgumentException)
         }
     }
+
+    @Test fun reloadingServerDropsOneClientAndKeepsSharing() = runBlocking {
+        val port = ServerSocket(0, 1, back).use { it.localPort }
+        val up = CompletableDeferred<Int>()
+        val job = launch(Dispatchers.IO) {
+            LanForwarder.listen(front, 0, InetSocketAddress(back, port), null, { true }, { up.complete(it) }) {}
+        }
+        try {
+            val shared = withTimeout(3000) { up.await() }
+            repeat(3) { connect(shared).use { assertTrue(it.closedByPeer()) } }
+            ServerSocket(port, 4, back).use { server ->
+                server.soTimeout = 3000
+                connect(shared).use { client ->
+                    server.accept().use { it.getOutputStream().write(7) }
+                    assertEquals(7, client.getInputStream().read())
+                }
+            }
+            assertTrue(job.isActive)
+        } finally { withTimeout(2500) { job.cancelAndJoin() } }
+    }
+
+    @Test fun stoppedServerEndsSharing() = runBlocking {
+        val port = ServerSocket(0, 1, back).use { it.localPort }
+        val up = CompletableDeferred<Int>()
+        val task = async(Dispatchers.IO) {
+            runCatching {
+                LanForwarder.listen(front, 0, InetSocketAddress(back, port), null,
+                    { throw java.net.ConnectException() }, { up.complete(it) }) {}
+            }.exceptionOrNull()
+        }
+        connect(withTimeout(3000) { up.await() }).use { assertTrue(it.closedByPeer()) }
+        assertTrue(withTimeout(3000) { task.await() } is java.net.ConnectException)
+    }
+
+    @Test fun severalBrowsersCanKeepTheirConnectionsOpen() = runBlocking {
+        ServerSocket(0, 40, back).use { server ->
+            server.soTimeout = 3000
+            val up = CompletableDeferred<Int>()
+            val job = launch(Dispatchers.IO) {
+                LanForwarder.listen(front, 0, InetSocketAddress(back, server.localPort), null,
+                    { true }, { up.complete(it) }) {}
+            }
+            val sockets = mutableListOf<Socket>()
+            try {
+                val port = withTimeout(3000) { up.await() }
+                repeat(28) { index ->
+                    val client = connect(port).also { sockets += it }
+                    server.accept().also { sockets += it }.getOutputStream().write(index)
+                    assertEquals(index, client.getInputStream().read())
+                }
+            } finally {
+                sockets.forEach { it.close() }
+                withTimeout(2500) { job.cancelAndJoin() }
+            }
+        }
+        Unit
+    }
 }

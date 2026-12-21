@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 /** A process is a writer for its whole owned lifetime, not just while it is being spawned. This accounts for
  * participating hosts only; it does not inventory arbitrary OS writers/descriptors. */
 internal object WorkspaceProcessWriteAdmission {
+    const val PROCESS = "Running or unconfirmed workspace process"
     private data class Ticket(val root: String, val receipt: AutoCloseable)
     private val tickets = IdentityHashMap<HostedStdioProcess, Ticket>()
     private var ticketVersion: Any = Any() // guarded by tickets
@@ -54,11 +55,12 @@ internal object WorkspaceProcessWriteAdmission {
         root: File,
         custody: WorkspaceProcessCustody? = null,
         beforeFactory: () -> Unit = {},
+        label: String = PROCESS,
         factory: () -> T,
     ): T {
         val rootKey = root.canonicalPath
         requireFactoryCustody(rootKey)
-        val memory = ExportWriterAdmission.beginWriter(root, "Running or unconfirmed workspace process")
+        val memory = ExportWriterAdmission.beginWriter(root, label)
         val durable = try { custody?.acquire(root) } catch (failure: Throwable) {
             memory.close()
             throw failure

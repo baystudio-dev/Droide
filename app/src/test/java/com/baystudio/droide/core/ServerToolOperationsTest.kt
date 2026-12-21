@@ -292,4 +292,74 @@ class ServerToolOperationsTest {
             }
         } finally { lab.close() }
     }
+
+    private fun rules(vararg extra: Pair<String, PermEffect>) = PermissionEngine(
+        (listOf("read" to PermEffect.ALLOW, "shell" to PermEffect.ALLOW) + extra).map { PermRule(it.first, "*", it.second) })
+    private fun Lab.command(text: String) = JsonObject(start + ("command" to JsonPrimitive(text)))
+
+    @Test fun startAndRestartFollowTheRunCommandContainmentRulesInOneApproval() = runBlocking<Unit> {
+        val lab = Lab(this)
+        try {
+            ExternalIdeFixture().use { f ->
+                val ctx = native(f, lab, policy = rules())
+                val reviewed = listOf("exec serve --directory /sdcard/site", "bash -c 'exec serve'",
+                    "HOST=/etc; serve \"\$HOST\"", "HO''ST=/etc; serve \$HOST", "serve \$HOSTNAME", "serve \$(cat file)")
+                for (text in reviewed) {
+                    val pending = async { ctx.call(lab.command(text)) }
+                    assertTrue(text, ctx.approvals.review().detail.endsWith(text))
+                    ctx.approvals.resolve(false)
+                    assertTrue(text, pending.await().startsWith("DENIED"))
+                    assertNull(text, ctx.approvals.pending.value)
+                }
+                val denied = rules("external_directory" to PermEffect.DENY)
+                assertTrue(native(f, lab, policy = denied).call(lab.command(reviewed.first())).startsWith("DENIED"))
+                assertEquals(0, lab.starts.get())
+
+                val pending = async { ctx.call(lab.command(reviewed.first())) }
+                ctx.approvals.review(); ctx.approvals.resolve(true)
+                val id = result(pending.await()).str("server_id")
+                val restart = async { ctx.call(operation("restart", id)) }
+                ctx.approvals.review(); ctx.approvals.resolve(false)
+                assertTrue(restart.await().startsWith("DENIED"))
+                assertEquals(1, lab.starts.get()); assertTrue(lab.a.state.value.ready)
+            }
+        } finally { lab.close() }
+    }
+
+    @Test fun allowedShellStartsUsualServersAndAllowedStorageWithoutAPrompt() = runBlocking<Unit> {
+        val lab = Lab(this)
+        try {
+            ExternalIdeFixture().use { f ->
+                suspend fun start(policy: PermissionEngine, text: String) {
+                    val id = result(withTimeout(5000) { native(f, lab, policy = policy).call(lab.command(text)) }).str("server_id")
+                    assertFalse(native(f, lab).call(operation("stop", id)).startsWith("ERROR"))
+                }
+                start(rules(), "test ! -L public && cd -- public && exec python3 -I -u -m http.server \"\$PORT\" --bind \"\$HOST\"")
+                start(rules(), "npm run dev -- --host \"\$HOST\" --port \"\$PORT\" --strictPort")
+                start(rules(), "exec php -S \"\${HOST}:\${PORT}\"")
+                start(rules("external_directory" to PermEffect.ALLOW), "exec serve --directory /sdcard/site --port \$PORT")
+                assertEquals(4, lab.starts.get())
+            }
+        } finally { lab.close() }
+    }
+
+    @Test fun unsavedAgentEditsPreventLaunchWithoutStoppingTheCurrentServer() = runBlocking<Unit> {
+        val lab = Lab(this)
+        try {
+            ExternalIdeFixture().use { f ->
+                val id = result(native(f, lab).call(lab.start)).str("server_id")
+                val pending = object : WorkspaceDocumentAuthority by f.documents {
+                    override suspend fun pendingAgentSavePaths() = listOf("sample.kt")
+                }
+                val ctx = agentWorkflowContext(f.root, documents = pending, permissions = f.permissions)
+                    .apply { serverAccess = lab.access; serverRequestCurrent = { f.ownerOpen } }
+                val target = JsonObject(lab.start + ("tab_id" to JsonPrimitive("b")))
+                for (args in listOf(target, operation("restart", id)))
+                    assertTrue(ctx.call(args).startsWith("ERROR: AGENT_EDITS_NOT_SAVED"))
+                assertEquals(id, lab.a.state.value.runId)
+                assertTrue(lab.a.state.value.ready); assertFalse(lab.b.state.value.busy)
+                assertEquals("EXITED", result(ctx.call(operation("stop", id))).str("phase"))
+            }
+        } finally { lab.close() }
+    }
 }

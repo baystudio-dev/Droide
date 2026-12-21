@@ -76,4 +76,25 @@ class TerminalPortsTest {
         }
         assertTrue(runCatching { LanQr.encode("a".repeat(54)) }.isFailure)
     }
+
+    @Test fun outgoingConnectionFailureIsNotReportedAsAnInvalidBind() {
+        val outgoing = """
+            Error: connect EADDRNOTAVAIL 2606:4700::6810:1822:443 - Local (:::0)
+              code: 'EADDRNOTAVAIL',
+              syscall: 'connect',
+            npm error code EADDRNOTAVAIL
+            curl: (7) Failed to connect to example.test port 443: Cannot assign requested address
+            Failed to establish a new connection: [Errno 99] Cannot assign requested address
+            dial tcp [2001:db8::1]:443: connect: cannot assign requested address
+            java.net.ConnectException: Cannot assign requested address
+        """.trimIndent()
+        assertFalse(TerminalPorts.invalidBind(outgoing))
+        assertNull(TerminalFailureDiagnostics.hint(1, outgoing, "npm install"))
+        for (bind in listOf(
+            "Error: listen EADDRNOTAVAIL: address not available 192.168.1.9:3000",
+            "[Errno 99] error while attempting to bind on address ('192.168.1.9', 8000): cannot assign requested address",
+            "Failed to listen on 192.168.1.9:8000 (reason: Cannot assign requested address)",
+            "listen tcp 192.168.1.9:8080: bind: cannot assign requested address",
+        )) assertTrue(bind, TerminalPorts.invalidBind(outgoing + "\n" + bind))
+    }
 }

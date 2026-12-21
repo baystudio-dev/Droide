@@ -869,7 +869,7 @@ object AgentTools {
             ) { action, resource -> gate(action, resource, c) }
             ServerToolOperations.NAME -> ServerToolOperations.execute(args,
                 c.serverAccess ?: return "ERROR: Ubuntu server manager unavailable for this workspace",
-                c.mode, c.perms, c.approvals, c.permissionScope, c.provenance, c.documentAuthority, c.serverRequestCurrent)
+                c.workDir, c.mode, c.perms, c.approvals, c.permissionScope, c.provenance, c.documentAuthority, c.serverRequestCurrent)
             ThemeToolOperations.NAME -> ThemeToolOperations.execute(args,
                 WorkspaceThemeAuthoring(ThemeManager(c.files.root)) { c.appContext?.cacheDir ?: java.io.File(System.getProperty("java.io.tmpdir")) },
                 c.files, c.mode,
