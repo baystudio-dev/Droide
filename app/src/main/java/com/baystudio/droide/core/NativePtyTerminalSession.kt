@@ -92,6 +92,7 @@ class NativePtyTerminalSession(
     override val workingDirectory: StateFlow<String?> = _workingDirectory.asStateFlow()
     private val outputCap = 200_000
     private val execDelegate = TerminalSession(workDir, scope, launchSpec, sharedRecording = recording)
+    internal fun servers() = execDelegate.servers(context)
     // Correlation is diagnostic only. The native owner alone may signal/reap its child;
     // no generic .pid lease or environment-scanned numeric cleanup may bypass it.
     private val processToken = NativePtyToken.create()

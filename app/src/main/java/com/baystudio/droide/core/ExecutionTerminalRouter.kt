@@ -25,6 +25,13 @@ class ExecutionTerminalRouter(
         !terminals.ubuntuOnly || it.profile == TerminalManager.Profile.LOCAL_LINUX_ARM64
     }?.session
 
+    /** Reuse the same Ubuntu tabs as the panel. Never adopt a shell or a different project root. */
+    internal fun serverAccess(): ServerAccess? {
+        val context = appContext ?: return null
+        val root = workspaceRoot ?: return null
+        return ServerAccess.forWorkspace(context, root) { terminals.snapshot.value }
+    }
+
     override val supportsCommandInput: Boolean get() = selected()?.supportsCommandInput == true
 
     override suspend fun prepareCommandInput(): Boolean =

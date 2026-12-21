@@ -137,6 +137,13 @@ record for actual test results. These checks do not replace an APK build and dev
 authenticated external-provider acceptance testing.
 
 
+## Bundled Ubuntu server skill
+
+Use @skill/droide-server to start and verify a saved project, investigate a port conflict,
+inspect a log, manage Wi-Fi access or prepare a tunnel. The [terminal server guide](terminal-servers.md)
+lists the operations available in native chat, ACP and the workspace CLI. Loading the skill
+opens no ports and grants no permissions.
+
 ## Bundled media skills
 
 Droide now ships read-only `documents`, `audio`, and `image-generation` skills. They

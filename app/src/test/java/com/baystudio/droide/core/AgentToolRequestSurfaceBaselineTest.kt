@@ -51,7 +51,14 @@ class AgentToolRequestSurfaceBaselineTest {
         put("function", buildJsonObject { put("name", name); put("arguments", args.toString()) })
     }
 
-    @Test(timeout = 30_000) fun omittedAndUnknownToolsCannotRunLifecycleHooksButAnAdvertisedAliasStillWorks() {
+    @Test(timeout = 30_000) fun omittedAndUnknownToolsCannotRunLifecycleHooksButAnAdvertisedAliasStillWorks() =
+        verifySurface(discovery = false)
+
+    @Test(timeout = 30_000) fun defaultDiscoveryExposesCanonicalReadAndRejectsUnavailableServerBeforeHooks() =
+        verifySurface(discovery = true)
+
+    private fun verifySurface(discovery: Boolean) {
+        val reader = if (discovery) "read_file" else "read"
         val root = Files.createTempDirectory("droide-request-tool-surface-").toFile()
         val terminal = RecordingTerminal()
         try {
@@ -59,27 +66,33 @@ class AgentToolRequestSurfaceBaselineTest {
             root.resolve(".droide").mkdirs()
             root.resolve(".droide/hooks.json").writeText("""{"enabled":true,"events":{"PreToolUse":[{"command":"request-policy-fixture"}],"PostToolUse":[{"command":"request-policy-fixture"}]}}""")
             withProviderStreamFixture(ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS, authRequired = false) { fixture ->
+                // Discovery projects canonical names. Profiles without tool_search retain the advertised aliases.
+                val policy = PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW)))
                 val agent = AgentService(FileRepository(root), terminal, GitManager(root),
-                    perms = PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW))), maxSubagentDepth = 0)
+                    perms = if (discovery) policy else policy.fork(emptyList(), setOf("read_file", "ide", "server", "run_command")),
+                    maxSubagentDepth = 0)
                 fixture.response = { turn, _, _ -> if (turn == 1) {
                     val calls = JsonArray(listOf(call(0, "not_a_tool", buildJsonObject {}),
                         call(1, "ide", buildJsonObject { put("operation", "status") }),
-                        call(2, "read", buildJsonObject { put("path", "keep.txt") })))
+                        call(2, reader, buildJsonObject { put("path", "keep.txt") }),
+                        call(3, "server", buildJsonObject { put("operation", "list") })))
                     fixture.event("""{"choices":[{"index":0,"delta":{"tool_calls":$calls},"finish_reason":"tool_calls"}]}""") + "data: [DONE]\n\n"
                 } else fixture.event("""{"choices":[{"index":0,"delta":{"content":"Read complete"},"finish_reason":"stop"}]}""") + "data: [DONE]\n\n" }
                 try {
                     runBlocking { withTimeout(15_000) { agent.chat("Read keep.txt", fixture.config, maxTurns = 2) } }
                     val names = advertised(fixture.requests.first())
                     assertFalse("ide" in names)
-                    assertTrue("read" in names)
+                    assertFalse("server" in names)
+                    assertEquals(!discovery, "read" in names)
+                    assertTrue(reader in names)
                     assertEquals(2, fixture.requests.size)
                     assertEquals(0, terminal.forbiddenCalls.get())
                     assertEquals("existing user text", root.resolve("keep.txt").readText())
                     assertEquals("Only the admitted read gets pre/post hooks", 2, terminal.calls.get())
                     val saved = runBlocking { agent.sessions.get(agent.currentSessionId!!)!! }
                     val results = saved.apiHistory.filter { it["role"] == JsonPrimitive("tool") }
-                    assertEquals(3, results.size)
-                    for (id in listOf("call-0", "call-1")) assertTrue(results.single { it["tool_call_id"] == JsonPrimitive(id) }
+                    assertEquals(4, results.size)
+                    for (id in listOf("call-0", "call-1", "call-3")) assertTrue(results.single { it["tool_call_id"] == JsonPrimitive(id) }
                         .getValue("content").jsonPrimitive.content.contains("DENIED (request tool surface)"))
                     assertTrue(results.single { it["tool_call_id"] == JsonPrimitive("call-2") }
                         .getValue("content").jsonPrimitive.content.contains("existing user text"))

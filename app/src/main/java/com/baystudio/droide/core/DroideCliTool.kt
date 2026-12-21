@@ -252,6 +252,8 @@ class DroideCliTool(
           droide process [list|status session-id|stop session-id|port port-number]
           droide file permissions workspace-relative-path
           droide ide [tools|call tool-name JSON|mcp-config]
+          droide ide call droide_server '{"operation":"list"}'
+          droide ide call droide_skill '{"operation":"load","name":"droide-server"}'
           droide --help
         Packages: search, info, install, upgrade, downgrade, use, list, status, health, repair, uninstall.
         list shows installed receipts; search discovers catalog entries; status observes the current transaction.

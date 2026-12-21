@@ -127,6 +127,12 @@ class TerminalSession(
     )
     private val processLeases = ConcurrentHashMap<Process, RemoteProcessLease>()
     private val executionLock = Any()
+    @Volatile private var servers: TerminalServers? = null
+    internal fun servers(context: android.content.Context): TerminalServers? = synchronized(executionLock) {
+        if (destroyed) null else servers ?: TerminalServers.create(context, workDir, scope) {
+            checkNotNull(directoryIdentity).requireCurrent()
+        }.also { servers = it }
+    }
     private var observationVersion: Any = Any() // guarded by executionLock
     private val executions = mutableSetOf<Job>()
     @Volatile private var destroyed = false
@@ -463,9 +469,11 @@ class TerminalSession(
     override suspend fun stopAndAwaitForExit() {
         commandHistory.close()
         val running = synchronized(executionLock) { observationVersion = Any(); destroyed = true; executions.toList() }
+        val serverJob = servers?.close()
         humanCpuWatcher?.cancel(); humanCpu?.close()
         running.forEach { it.cancel(CancellationException("Droide Exit")) }
         OwnedResourceCleanup.runSuspend(
+            { if (serverJob != null) withTimeout(8_000) { serverJob.join() } },
             { interactive.destroyAndJoinForExit() },
             { withTimeoutOrNull(8_000) { running.forEach { it.join() }; true }
                 ?: error("Terminal command cleanup is still pending; its owner is retained") },
@@ -483,6 +491,7 @@ class TerminalSession(
             destroyed = true
             executions.toList()
         }
+        servers?.close()
         running.forEach { it.cancel(CancellationException("Terminal is closed")) }
         try { interactive.destroy() } finally { outputPublisher.close(); recording.close() }
     }

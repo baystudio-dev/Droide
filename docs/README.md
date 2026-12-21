@@ -26,6 +26,7 @@ Generated build output, backup archives and signing credentials are not reposito
 ## Workbench and application
 
 - [Run, build, debug and action contracts](guides/workbench-actions.md)
+- [Ubuntu servers, Wi-Fi sharing and optional tunnels](guides/terminal-servers.md)
 - [Layout, input, motion and notifications](guides/workbench-ui.md)
 - [Visual themes, button styles and file icons](guides/visual-themes.md)
 - [Startup, recovery and the Exit deadline](guides/application-lifecycle.md)

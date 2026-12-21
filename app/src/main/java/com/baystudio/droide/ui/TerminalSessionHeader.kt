@@ -62,6 +62,7 @@ internal fun TerminalSessionHeader(
     var showHistory by remember(session) { mutableStateOf(false) }
     var showGuide by remember(session) { mutableStateOf(false) }
     var showDns by remember(session) { mutableStateOf(false) }
+    var showPorts by remember(session) { mutableStateOf(false) }
     var actionError by remember(session) { mutableStateOf<String?>(null) }
     fun runAction(block: () -> Unit) {
         runUiCatching(onError = { actionError = it.message ?: "Terminal action failed" }) { block(); actionError = null }
@@ -154,6 +155,9 @@ internal fun TerminalSessionHeader(
     } else header()
     if (showHistory) TerminalHistoryDialog(session) { showHistory = false }
     if (showDns) UbuntuDnsDialog { showDns = false }
+    if (showPorts && profile == TerminalManager.Profile.LOCAL_LINUX_ARM64) {
+        TerminalPortsDialog(session) { showPorts = false }
+    }
     if (showDetails && session is TerminalDiagnosticsSession) TerminalExecutionDetails(session) { showDetails = false }
     if (showGuide) {
         AlertDialog(
@@ -163,6 +167,9 @@ internal fun TerminalSessionHeader(
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(guide.summary)
                     if (profile == TerminalManager.Profile.LOCAL_LINUX_ARM64) {
+                        FilledTonalButton(onClick = { showGuide = false; showPorts = true }) {
+                            Text(stringResource(R.string.ports_title))
+                        }
                         TextButton(onClick = { showGuide = false; showDns = true }) {
                             Text(stringResource(R.string.ubuntu_dns_title))
                         }

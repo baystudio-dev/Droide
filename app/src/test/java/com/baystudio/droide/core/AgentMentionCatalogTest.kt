@@ -20,7 +20,9 @@ class AgentMentionCatalogTest {
                 parentFile.mkdirs(); writeText(skillMarkdown("hidden", flags = "user-invocable: false\n"))
             }
             val catalog = AgentMentionCatalog.load(work, AgentPluginSource.EMPTY, personal)
-            assertEquals(setOf("@skill/project-skill", "@skill/user-skill", "@skill/documents", "@skill/audio", "@skill/image-generation"), catalog.map { it.token }.toSet())
+            assertEquals(setOf("@skill/project-skill", "@skill/user-skill", "@skill/documents", "@skill/audio",
+                "@skill/image-generation", "@skill/droide-theme-creator", "@skill/droide-server") +
+                AgentWorkflowTemplates.entries.map { "@skill/" + it.skill }, catalog.map { it.token }.toSet())
             assertFalse(catalog.toString().contains("PRIVATE_"))
         } finally { PathSecurity.deleteTreeNoFollow(root) }
     }

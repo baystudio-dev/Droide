@@ -79,6 +79,7 @@ object AgentTools {
         handbookAvailable: Boolean = false,
         authoringAvailable: Boolean = false,
         localArchiveAvailable: Boolean,
+        serverAvailable: Boolean = false,
     ): JsonArray {
         val skillCatalog = skills.modelCatalog(limit = SKILL_CATALOG_LIMIT + 1)
         val ruleDiscovery = rules?.catalogWithDiagnostics(limit = RULE_CATALOG_LIMIT + 1)
@@ -104,6 +105,7 @@ object AgentTools {
                 (name == "mcp" && permissions.actionVisible("mcp_repair", permissionScope))
             AgentModePolicy.isToolVisible(mode, name) &&
                 (name != "ide" || ideAvailable) &&
+                (name != ServerToolOperations.NAME || serverAvailable) &&
                 (name != "lsp_edit" || lspEditAvailable) &&
                 (name != "toolchain" || toolchainAvailable) &&
                 (name != "capability" || capabilityAvailable) &&
@@ -317,6 +319,8 @@ object AgentTools {
         // Bound by the owning AgentService call; absent in unowned/direct contexts.
         internal var localRecoveryOwner: HookInvocationAuthority? = null
         internal var localRecoveryCache: java.io.File? = null
+        internal var serverAccess: ServerAccess? = null
+        internal var serverRequestCurrent: () -> Boolean = { false }
     }
 
     /** One prepared call owns this receipt; it never grants authority to another call. */
@@ -863,6 +867,9 @@ object AgentTools {
             "skill" -> SkillToolOperations.execute(args,
                 SkillManagement(c.files, c.pluginSource, SkillManagement.personalRoot(c.appContext)), c.mode,
             ) { action, resource -> gate(action, resource, c) }
+            ServerToolOperations.NAME -> ServerToolOperations.execute(args,
+                c.serverAccess ?: return "ERROR: Ubuntu server manager unavailable for this workspace",
+                c.mode, c.perms, c.approvals, c.permissionScope, c.provenance, c.documentAuthority, c.serverRequestCurrent)
             ThemeToolOperations.NAME -> ThemeToolOperations.execute(args,
                 WorkspaceThemeAuthoring(ThemeManager(c.files.root)) { c.appContext?.cacheDir ?: java.io.File(System.getProperty("java.io.tmpdir")) },
                 c.files, c.mode,

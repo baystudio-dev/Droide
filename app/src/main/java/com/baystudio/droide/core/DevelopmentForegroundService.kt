@@ -19,6 +19,7 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.baystudio.droide.MainActivity
+import com.baystudio.droide.R
 import com.baystudio.droide.DroideApplication
 import com.baystudio.droide.core.DeveloperSessionNotifications.CHANNEL_ID
 import com.baystudio.droide.core.DeveloperSessionNotifications.ID as NOTIFICATION_ID
@@ -428,6 +429,8 @@ class DevelopmentForegroundService : Service() {
         }
         internal fun start(context: Context, label: String, cancel: () -> Unit): Handle? = startWithCpuPolicy(context, label, true, cancel)
         internal fun startWithoutCpu(context: Context, label: String, cancel: () -> Unit): Handle? = startWithCpuPolicy(context, label, false, cancel)
+        internal fun startServer(context: Context, ready: () -> Unit, cancel: () -> Unit): Handle? =
+            startWithCpuPolicy(context, context.getString(R.string.ports_session), false, cancel, onAcquired = ready)
         internal fun startHumanCommand(context: Context, onAcquired: () -> Unit,
             onProtectionLost: (String) -> Unit, cancel: () -> Unit): Handle? =
             startWithCpuPolicy(context, "User terminal command", true, cancel, onAcquired, onProtectionLost)

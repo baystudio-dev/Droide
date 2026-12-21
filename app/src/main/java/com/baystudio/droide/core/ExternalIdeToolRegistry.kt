@@ -91,7 +91,7 @@ internal object ExternalIdeToolRegistry {
     suspend fun callResult(workspaceId: String?, token: String, name: String, args: JsonObject): ExternalIdeToolResult =
         useBound(workspaceId, token, bounded(name)) { it.callResult(name, args) }
 
-    private fun bounded(name: String) = name != "droide_toolchain" && name != AcpBrowserTool.NAME && name != "droide_storage"
+    private fun bounded(name: String) = name != "droide_toolchain" && name != AcpBrowserTool.NAME && name != "droide_storage" && name != ServerToolOperations.EXTERNAL
 
     private suspend fun <T> useBound(workspaceId: String?, token: String?, bounded: Boolean,
         action: suspend (Provider) -> T): T = coroutineScope {

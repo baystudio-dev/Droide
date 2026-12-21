@@ -77,12 +77,15 @@ class AgentService(
     private val json = Json { ignoreUnknownKeys = true }
     private val editHistory = EditHistory(files, documentAuthority, lsp)
     private val lspEditActions: AgentLspEditActions? = documentAuthority?.let { AgentLspEditActions(files, lsp, editHistory, it, codeStyleDefaults) }
+    private val serverAccess = (terminal as? ExecutionTerminalRouter)?.takeIf {
+        subagentDepth == 0 && executionIdentity.kind == AgentRequesterKind.PRIMARY
+    }?.serverAccess()
     internal fun externalIdeTools(): ExternalIdeToolRegistry.Provider = ExternalIdeTools(
         files, documentAuthority, lsp, perms, approvals, requireOwner = { exitFence.requireOpen() },
         handbook = appContext?.let { context -> { context.assets.open(DroideHandbookPolicy.ASSET)
             .bufferedReader(Charsets.UTF_8).use { it.readText() } } },
         status = ideActions?.let { actions -> { actions.execute("status") } },
-        skills = skillManagement,
+        skills = skillManagement, servers = serverAccess,
         themes = WorkspaceThemeAuthoring(ThemeManager(files.root)) { appContext?.cacheDir ?: java.io.File(System.getProperty("java.io.tmpdir")) },
         storage = appContext?.let { context -> com.baystudio.droide.core.storage.StorageOperationService(
             com.baystudio.droide.core.storage.StorageAccessController.get(context), files) },
@@ -1087,7 +1090,7 @@ class AgentService(
                             mcpTools = pluginSurface.mcpTools, rules = pluginSurface.rules, pluginTools = pluginSurface.pluginTools,
                             ideAvailable = ideActions != null, lspEditAvailable = lspEditActions != null,
                             toolchainAvailable = toolchainActions != null, capabilityAvailable = capabilityActions != null,
-                            browserAvailable = browserController != null,
+                            browserAvailable = browserController != null, serverAvailable = serverAccess != null,
                             commandSessionsAvailable = true, visionAvailable = VisionSupport.providerAcceptsImageUrl(activeConfig),
                             mediaAvailable = appContext != null,
                             generationAvailable = appContext != null,
@@ -1907,6 +1910,8 @@ class AgentService(
                     }
                     ctx.handbookBudget = handbookBudget
                     ctx.lspResultPages = lspResultPages
+                    ctx.serverAccess = serverAccess
+                    ctx.serverRequestCurrent = { exitFence.isOpen && isRunCurrent(generation, runSessionId) && _mode.value == ctx.mode }
                     ctx.searchResultPages = searchResultPages
                     if (call.input is PreparedToolInput.SourceCommand) {
                         check(privateAssistantRecorded) {"Source execution requires durable native history"}

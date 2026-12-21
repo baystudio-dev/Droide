@@ -93,6 +93,9 @@ internal object AgentToolResultSemantics {
         if (text.startsWith("DENIED", ignoreCase = true)) {
             return AgentToolEvidence(AgentToolEvidenceState.DENIED, operationStarted = false, success = false, detail = "Policy or user denied execution")
         }
+        if (tool == ServerToolOperations.NAME && text.startsWith("SERVER_STARTING ")) {
+            return AgentToolEvidence(AgentToolEvidenceState.STARTED, true, null, "Ubuntu server requested. Check server status and readiness.")
+        }
         if (tool in setOf("document", "audio", "transcribe_audio")) {
             val result = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
             when (result?.get("ok")) {

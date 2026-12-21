@@ -7,6 +7,9 @@ internal object TerminalFailureDiagnostics {
     fun hint(exitCode: Int, output: String, command: String, projectRoot: File? = null): String? {
         if (exitCode == 0) return null
         val tail = output.takeLast(16_384)
+        if (TerminalPorts.invalidBind(tail)) {
+            return "That address is unavailable on this phone. Open Ubuntu > Commands > Ports & servers to see the current Wi-Fi address and test it from another device."
+        }
         if (tail.contains("Unable to get system boot time", ignoreCase = true)) {
             return "The system process table is unavailable in this environment. Use 'droide process list' for Droide-owned Agent jobs; it does not require ps or procfs boot-time data. Shell-started processes are not included."
         }

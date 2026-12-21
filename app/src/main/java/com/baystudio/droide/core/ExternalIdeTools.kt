@@ -7,7 +7,7 @@ import kotlinx.serialization.json.*
 /** Complement CLI execution with editor observations and explicitly approved toolchain setup. */
 internal class ExternalIdeTools(
     private val files: FileRepository,
-    documents: WorkspaceDocumentAuthority?,
+    private val documents: WorkspaceDocumentAuthority?,
     private val lsp: LspManager,
     private val permissions: PermissionEngine,
     private val approvals: ApprovalManager,
@@ -20,6 +20,7 @@ internal class ExternalIdeTools(
     private val storage: com.baystudio.droide.core.storage.StorageOperationService? = null,
     override val acpBrowser: AcpBrowserTool? = null,
     private val themes: WorkspaceThemeAuthoring? = null,
+    private val servers: ServerAccess? = null,
 ) : ExternalIdeToolRegistry.Provider {
     private val reads = AgentReadContext(files, documents, lsp, UUID.randomUUID().toString(), "external-cli-ide")
     private val reader = AgentWorkspaceReader(files, documents)
@@ -36,6 +37,7 @@ internal class ExternalIdeTools(
         if (status != null) put("droide_ide_status", "ide_status")
         if (toolchain != null) put("droide_toolchain", "toolchain")
         if (skills != null) put("droide_skill", "skill")
+        if (servers != null) put(ServerToolOperations.EXTERNAL, ServerToolOperations.NAME)
         if (themes != null) put("droide_theme", ThemeToolOperations.NAME)
         if (storage != null) put("droide_storage", "storage")
         if (media != null) { put("droide_document", "document"); put("droide_audio", "audio") }
@@ -64,6 +66,7 @@ internal class ExternalIdeTools(
                     val length = when {
                         native == "storage" && key == "content" -> 1500
                         native == "storage" && key in setOf("path", "destination") -> 1000
+                        native == ServerToolOperations.NAME -> property["maxLength"]?.jsonPrimitive?.int ?: 16
                         native == "skill" && key == "content" -> 2000
                         native == ThemeToolOperations.NAME && key == "content" -> 3500
                         native == "skill" || key in setOf("path", "destination") -> 500
@@ -76,7 +79,7 @@ internal class ExternalIdeTools(
                 put("name", name)
                 put("description", description(native, original?.get("description")?.jsonPrimitive?.content.orEmpty()))
                 put("inputSchema", JsonObject(parameters + mapOf("properties" to JsonObject(properties), "additionalProperties" to JsonPrimitive(false))))
-                put("annotations", buildJsonObject { put("readOnlyHint", native !in setOf("toolchain", "skill", "document", "audio", "storage", ThemeToolOperations.NAME)); put("destructiveHint", native in setOf("toolchain", "skill", "storage", ThemeToolOperations.NAME)) })
+                put("annotations", buildJsonObject { put("readOnlyHint", native !in setOf("toolchain", "skill", "document", "audio", "storage", ThemeToolOperations.NAME, ServerToolOperations.NAME)); put("destructiveHint", native in setOf("toolchain", "skill", "storage", ThemeToolOperations.NAME, ServerToolOperations.NAME)) })
             })
         }
     }
@@ -87,10 +90,10 @@ internal class ExternalIdeTools(
 
     override fun forAcp(session: AcpBrowserSession): ExternalIdeToolRegistry.Provider? {
         val browser = super.forAcp(session)
-        if (storage == null && themes == null) return browser
+        if (storage == null && themes == null && servers == null) return browser
         val base = browser ?: this
-        // Storage and theme calls take the prompt's mode; a Plan or Ask turn cannot change either.
-        val bound = setOf("droide_storage", "droide_theme")
+        // Mutation belongs to the active ACP turn and its mode, including approvals in progress.
+        val bound = setOf("droide_storage", "droide_theme", ServerToolOperations.EXTERNAL)
         return object : ExternalIdeToolRegistry.Provider {
             override val definitions get() = base.definitions
             override fun close() = session.close()
@@ -139,6 +142,14 @@ internal class ExternalIdeTools(
         }
         try {
             val result = when (native) {
+                ServerToolOperations.NAME -> {
+                    val mode = if (turn == null || turn.mode == WorkspaceAgentMode.EDIT) AgentMode.BUILD else AgentMode.PLAN
+                    val scope = if (turn == null) reads.permissionScope else EXTERNAL_ACP_PERMISSION_SCOPE
+                    ServerToolOperations.execute(arguments, requireNotNull(servers), mode, permissions, approvals, scope,
+                        AgentRequestProvenance.primary(turn?.sessionId ?: approvalId), documents) {
+                        turn?.job?.isActive != false && runCatching { checkCurrent() }.isSuccess
+                    }
+                }
                 "storage" -> {
                     val mode = if (turn == null || turn.mode == WorkspaceAgentMode.EDIT) AgentMode.BUILD else AgentMode.PLAN
                     val scope = if (turn == null) reads.permissionScope else EXTERNAL_ACP_PERMISSION_SCOPE
@@ -219,6 +230,7 @@ internal class ExternalIdeTools(
             }
             checkCurrent()
             val resultSource = when {
+                native == ServerToolOperations.NAME -> "[DROIDE_SERVER_RESULT source=saved_project; CLI working copy may differ]\n"
                 native != "storage" -> "[DROIDE_IDE_RESULT source=editor_workspace; CLI working copy may differ]\n"
                 string(arguments, "operation") == "import" ->
                     "[DROIDE_STORAGE_RESULT source=editor_workspace; import target=saved project; CLI working copy may differ]\n"

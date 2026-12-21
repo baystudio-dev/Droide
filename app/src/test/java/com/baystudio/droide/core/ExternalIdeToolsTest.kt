@@ -13,7 +13,8 @@ internal fun unusedIdePackages(): UnifiedPackageAuthority = Proxy.newProxyInstan
     UnifiedPackageAuthority::class.java.classLoader, arrayOf(UnifiedPackageAuthority::class.java)
 ) { _, method, _ -> error("Unexpected package operation: ${method.name}") } as UnifiedPackageAuthority
 
-internal class ExternalIdeFixture(val permissions: PermissionEngine = PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW))), includeSkills: Boolean = false, includeMedia: Boolean = false, includeThemes: Boolean = false) : AutoCloseable {
+internal class ExternalIdeFixture(val permissions: PermissionEngine = PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW))), includeSkills: Boolean = false, includeMedia: Boolean = false, includeThemes: Boolean = false,
+    servers: ServerAccess? = null) : AutoCloseable {
     val root = Files.createTempDirectory("external-ide-").toFile()
     val documents = AgentWorkflowDocuments(agentWorkflowSnapshot("sample.kt", "unsaved needle\n"))
     val approvals = ApprovalManager()
@@ -26,6 +27,7 @@ internal class ExternalIdeFixture(val permissions: PermissionEngine = Permission
         override suspend fun lsp(op: String, path: String, line: Int, col: Int): String { lspCalls++; return lspText }
     }
     val provider = ExternalIdeTools(FileRepository(root), documents, lsp, permissions, approvals,
+        servers = servers,
         requireOwner = { check(ownerOpen) { "Owner retired" } },
         handbook = { "## 0. Index\nfixture help\n\n## 1. Identity\nfixture identity\n" }, status = { "IDLE" },
         skills = if (includeSkills) SkillManagement(FileRepository(root), personalRoot = root.resolve("personal")) else null,
