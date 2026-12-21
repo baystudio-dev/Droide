@@ -613,6 +613,7 @@
     ".github/workflows/android-ci.yml": "fb9f74530fef34e092a8864e4394ecc58412b16aa5031e98feb78cbd1f920d5e",
     ".github/workflows/release-assets.yml": "5c79424f97595028d25493f57c20b36e8ba6254b23546a783c253cba83c8544e",
     ".gitignore": "f47a5e8109e85e380d1572f5ee45890f165f1a36535c5106cf6eb88df41b2cba",
+    ".mailmap": "4024fe0d7fc22a002c244cc595291d70ee40dee16f17f0f492aa74324f6182ae",
     "CONTRIBUTING.md": "0e809b2458f2163f40675c5c0b04981a559da3aeeb1922f2c32c5b5516ea076c",
     "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
     "COPYING.LESSER": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
