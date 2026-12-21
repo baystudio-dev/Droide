@@ -1,0 +1,1 @@
+Masuk dengan akun OpenRouter lewat menu model agen bawaan untuk memakai model gratis sesuai kuota penyedia. Agen eksternal yang terhubung melalui ACP kini dapat meminta tangkapan layar bagian tab browser yang terlihat dengan izinmu.

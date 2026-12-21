@@ -1,0 +1,1 @@
+Choose Use free AI in the built-in Agent and sign in with your OpenRouter account. The free profile uses eligible free models within provider quotas. External agents connected through ACP can now request a screenshot of the visible browser tab with your permission.
