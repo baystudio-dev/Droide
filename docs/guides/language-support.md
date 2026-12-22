@@ -17,7 +17,7 @@ Local document analysis uses the current unsaved editor buffer. It is read-only,
 
 Language servers learn about saves, agent edits, moves and deletions in Droide right away, from the exact paths. Changes from a terminal command, Git, a linked folder or an external agent are found by one check when that work finishes. While a command keeps running, returning to the editor also starts a check.
 
-A check compares the size and time of files that language servers use and never reads their contents. It runs only while a server that needs it is alive. There is no periodic scan, and changing tabs or focus does not start one. Hidden folders, `node_modules`, `site-packages`, `__pycache__`, `obj` and `intermediates` are skipped. A project with more than 50,000 entries or 10,000 such files is compared once. After that, only the folders of open files are.
+A check compares the size and time of files that language servers use and never reads their contents. It runs only while a server that needs it is alive. There is no periodic scan, and changing tabs or focus does not start one. Hidden folders, `node_modules`, `site-packages`, `__pycache__`, `obj` and `intermediates` are skipped. A project with more than 50,000 entries or 10,000 such files is compared once. After that, only the folders of open files and of the selected C# solution are, so a project file that a command changes elsewhere does not ask for a new C# consent.
 
 | Server | After a change |
 | --- | --- |

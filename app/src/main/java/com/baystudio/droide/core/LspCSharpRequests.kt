@@ -281,7 +281,6 @@ internal class CSharpLspManager(
     private var batch = 0L
     private var closed = false
     private var permit: LspProjectAnalysisConsent.Permit? = null
-    private var unverified = false
     private var grantIdentity: CSharpManagedLaunchIdentity? = null
     private var session: Session? = null
     private var startup: Job? = null
@@ -382,7 +381,6 @@ internal class CSharpLspManager(
         synchronized(lock) {
             check(selection.isCurrent(selected) && routeCurrent())
             permit = consent.approve(ticket) ?: error("C# approval expired")
-            unverified = false
             grantIdentity = native
         }
         return retryProjectAnalysis(path)
@@ -390,10 +388,7 @@ internal class CSharpLspManager(
     override suspend fun retryProjectAnalysis(path: String): String {
         val selected = requireNotNull(selection.current()) { "Save a C# selection first" }
         check(selection.status(File(absolute(path))).available) { "C# selection unavailable; Revoke or save a new selection" }
-        val granted = synchronized(lock) {
-            if (unverified) revokeLocked("Files may have changed in this large project; review and enable C# analysis again.")
-            requireNotNull(permit?.takeIf(consent::isCurrent)) { "Enable C# project analysis first" }
-        }
+        val granted = synchronized(lock) { requireNotNull(permit?.takeIf(consent::isCurrent)) { "Enable C# project analysis first" } }
         synchronized(lock) {
             check(!closed && routeCurrent() && selection.isCurrent(selected) && permit === granted)
             fenceLocked("Preparing native C# model; completeness remains unverified.")
@@ -564,7 +559,7 @@ internal class CSharpLspManager(
         if (session === s && s.active) { fenceLocked(reason); phase = LspProjectAnalysisReadiness.FAILED; changed() }
     }
     private fun revokeLocked(reason: String) {
-        permit?.let { consent.revoke(it.identity) }; permit = null; grantIdentity = null; unverified = false
+        permit?.let { consent.revoke(it.identity) }; permit = null; grantIdentity = null
         fenceLocked(reason); phase = LspProjectAnalysisReadiness.ON_DEMAND; changed()
     }
     override fun revokeProjectAnalysis(path: String): String = synchronized(lock) {
@@ -578,8 +573,8 @@ internal class CSharpLspManager(
     override suspend fun shutdown() { close(); cleanup?.join(); job.cancel() }
     val consented: Boolean get() = synchronized(lock) { permit != null }
     override fun workspaceFilesChanged() { synchronized(lock) { revokeLocked("Workspace files changed; review and enable C# analysis again.") } }
-    /** Not every file could be compared. The running session stays, but its next start needs a new consent. */
-    fun filesUnverified() { synchronized(lock) { if (permit != null) unverified = true } }
+    /** Open documents and the selected solution; their folders stay checked in projects too large to compare. */
+    fun followedPaths(): List<String> = (synchronized(lock) { buffers.keys.toList() } + listOfNotNull(selection.current()?.solutionPath)).map(::relative)
     /** Consent covers what project evaluation may run. Ordinary source edits only retire the native snapshot. */
     fun filesChanged(paths: List<String>) { synchronized(lock) {
         if (paths.any(LspDiskInputs::isCSharpProject)) revokeLocked("Project files changed; review and enable C# analysis again.")

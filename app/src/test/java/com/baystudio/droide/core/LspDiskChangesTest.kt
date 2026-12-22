@@ -131,10 +131,6 @@ class LspDiskChangesTest {
         f.disk.check(); advanceUntilIdle()
         assertEquals(listOf(listOf("src/new.py"), listOf("src/other.py"), listOf()), f.last())
         assertTrue(f.results.single().unknown)
-        // Settling adds no further check here because the whole project cannot be compared.
-        val scans = f.disk.scans
-        f.disk.settle()
-        assertEquals(scans, f.disk.scans)
         File(f.root, "src/new.py").delete()
         f.disk.check(reported = true); advanceUntilIdle()
         assertEquals(listOf("src/new.py"), f.results.last().changes.deleted)
@@ -161,9 +157,6 @@ class LspDiskChangesTest {
         val started = currentTime
         f.disk.awaitPending()
         assertEquals("Nothing is pending", started, currentTime)
-        // An unfinished check is never mistaken for an unchanged project.
-        assertFalse(f.disk.settle(100))
-        assertTrue(f.disk.settle())
     }
 
     @Test fun inputsFollowTheServersThatUseThem() {

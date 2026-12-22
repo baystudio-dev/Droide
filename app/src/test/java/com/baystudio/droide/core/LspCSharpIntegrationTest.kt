@@ -93,12 +93,13 @@ class LspCSharpIntegrationTest {
    assertFalse(f.manager.projectAnalysisStatus("a.cs")!!.enabled);assertEquals(2,f.host.starts)
   }
  }
- @Test(timeout=30000) fun aHugeProjectKeepsItsSessionButReviewsTheNextStart()=runBlocking {
-  Fixture().use{f->repeat(10_050){File(f.root,"g$it.cs").createNewFile()}
+ @Test(timeout=30000) fun aHugeProjectAsksAgainOnlyForAChangedProjectFile()=runBlocking {
+  Fixture().use{f->File(f.root,"big").mkdirs();repeat(10_050){File(f.root,"big/g$it.cs").createNewFile()}
    f.open();f.save();f.enable();f.manager.checkWorkspaceFiles();f.manager.disk.awaitPending(5000)
    assertEquals("A finished command never stops the running session",LspProjectAnalysisReadiness.READY,f.manager.projectAnalysisStatus("a.cs")!!.readiness)
-   assertTrue(runCatching{f.manager.retryProjectAnalysis("a.cs")}.isFailure);assertEquals(1,f.host.starts)
-   f.enable();assertEquals(2,f.approvals);assertEquals(2,f.host.starts)
+   f.manager.retryProjectAnalysis("a.cs");f.ready();assertEquals("Retry keeps the consent",1,f.approvals);assertEquals(2,f.host.starts)
+   File(f.root,"New.csproj").writeText("<Project />");f.manager.checkWorkspaceFiles();f.manager.disk.awaitPending(5000)
+   assertFalse("The folder of an open file is still checked",f.manager.projectAnalysisStatus("a.cs")!!.enabled)
   }
  }
  @Test(timeout=12000) fun changesFromBeforeConsentNeverWithdrawIt()=runBlocking {

@@ -61,7 +61,7 @@ internal class LspDiskChanges(
     private val folders = HashSet<String>()
     private var pass = 0
     @Volatile private var known = false
-    @Volatile private var narrow = false
+    private var narrow = false
 
     private val lock = Any()
     private var running = false
@@ -94,16 +94,16 @@ internal class LspDiskChanges(
         }
     }
 
-    /** Waits for checks that events have already started. False when they are still pending. */
-    suspend fun awaitPending(timeoutMillis: Long = 1_000): Boolean {
-        val target = synchronized(lock) { if (!running) return true; requested }
-        return withTimeoutOrNull(timeoutMillis) { finished.first { it >= target } } != null
+    /** Waits for checks that events have already started. */
+    suspend fun awaitPending(timeoutMillis: Long = 1_000) {
+        val target = synchronized(lock) { if (!running) return; requested }
+        withTimeoutOrNull(timeoutMillis) { finished.first { it >= target } }
     }
 
-    /** Settles changes from processes that never announced them. Large projects rely on events alone. */
-    suspend fun settle(timeoutMillis: Long = 5_000): Boolean {
-        if (!narrow) check()
-        return awaitPending(timeoutMillis)
+    /** Settles changes from processes that never announced them. */
+    suspend fun settle(timeoutMillis: Long = 5_000) {
+        check()
+        awaitPending(timeoutMillis)
     }
 
     private fun request(why: Reason) = synchronized(lock) {

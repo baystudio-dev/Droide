@@ -594,7 +594,8 @@ class ProfessionalLspManager(
     private val unmanagedAdmissions = ConcurrentHashMap<String, Any>()
     private val documentMutex = Mutex()
     internal val disk = LspDiskChanges(root, managerScope, ::followsDisk,
-        { documents.entries.mapNotNull { (path, snapshot) -> path.takeIf { snapshot.text != null } } }, onChecked = ::diskChecked)
+        { documents.entries.mapNotNull { (path, snapshot) -> path.takeIf { snapshot.text != null } } + csharp.followedPaths() },
+        onChecked = ::diskChecked)
     private val _diagnostics = MutableStateFlow<Map<String, List<LspDiagnostic>>>(emptyMap())
     override val diagnostics: StateFlow<Map<String, List<LspDiagnostic>>> = _diagnostics.asStateFlow()
     init {
@@ -2155,7 +2156,6 @@ class ProfessionalLspManager(
         csharp.filesChanged(paths)
         if (result.unknown && result.reported) workspaceFilesChanged()
         else {
-            if (result.unknown) csharp.filesUnverified()
             if (elp.active && paths.any { LspDiskInputs.affectsElp(it) }) elp.workspaceFilesChanged()
             refreshDiskIndexes { spec -> paths.any { LspDiskInputs.affects(spec, it) } }
         }
@@ -2458,10 +2458,7 @@ class ProfessionalLspManager(
         if (isGraphql(path)) return graphql.retryProjectAnalysis(path)
         if (isToml(path)) return toml.retryProjectAnalysis(path)
         // A project file changed outside Droide must withdraw its consent before anything starts.
-        if (isCSharp(path)) {
-            if (!disk.settle()) csharp.filesUnverified()
-            return csharp.retryProjectAnalysis(path)
-        }
+        if (isCSharp(path)) { disk.settle(); return csharp.retryProjectAnalysis(path) }
         val document = canonicalPath(path)
         retireObservedClojure(document)
         val (spec, _) = analysisTarget(document) ?: return "Project analysis is disabled."
