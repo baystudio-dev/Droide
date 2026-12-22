@@ -68,6 +68,48 @@ class LspCSharpIntegrationTest {
    assertTrue(f.host.retiredBeforeNew)
   }
  }
+ @Test(timeout=12000) fun codeEditsKeepConsentAndOnlyProjectFilesAskAgain()=runBlocking {
+  Fixture().use{f->f.open();f.save();f.enable()
+   File(f.root,"notes.md").writeText("saved");f.manager.workspaceFilesChanged(listOf("notes.md"));delay(100)
+   assertEquals(LspProjectAnalysisReadiness.READY,f.manager.projectAnalysisStatus("a.cs")!!.readiness);assertEquals(1,f.host.starts)
+   File(f.root,"b.cs").writeText("class B{}");f.manager.workspaceFilesChanged(listOf("b.cs"))
+   f.manager.projectAnalysisStatus("a.cs")!!.let{assertTrue(it.enabled);assertEquals(LspProjectAnalysisReadiness.FAILED,it.readiness)}
+   f.manager.retryProjectAnalysis("a.cs");f.ready();assertEquals(1,f.approvals);assertEquals(2,f.host.starts)
+   File(f.root,"Directory.Build.props").writeText("<Project />");f.manager.workspaceFilesChanged(listOf("Directory.Build.props"))
+   assertFalse(f.manager.projectAnalysisStatus("a.cs")!!.enabled)
+   assertTrue(runCatching{f.manager.retryProjectAnalysis("a.cs")}.isFailure);assertEquals(2,f.host.starts)
+   f.enable();assertEquals(2,f.approvals);assertEquals(3,f.host.starts)
+  }
+ }
+ @Test(timeout=12000) fun terminalChangesFollowTheSameConsentRule()=runBlocking {
+  Fixture().use{f->f.open();f.save();f.enable()
+   f.manager.checkWorkspaceFiles();f.manager.disk.awaitPending(5000)
+   assertEquals("A command that changed nothing leaves analysis alone",LspProjectAnalysisReadiness.READY,f.manager.projectAnalysisStatus("a.cs")!!.readiness)
+   File(f.root,"src").mkdirs();File(f.root,"src/c.cs").writeText("class C{}");f.manager.checkWorkspaceFiles();f.manager.disk.awaitPending(5000)
+   f.manager.projectAnalysisStatus("a.cs")!!.let{assertTrue(it.enabled);assertEquals(LspProjectAnalysisReadiness.FAILED,it.readiness)}
+   f.manager.retryProjectAnalysis("a.cs");f.ready();assertEquals(1,f.approvals)
+   File(f.root,"src/New.csproj").writeText("<Project />")
+   assertTrue("Retry itself notices a changed project file",runCatching{f.manager.retryProjectAnalysis("a.cs")}.isFailure)
+   assertFalse(f.manager.projectAnalysisStatus("a.cs")!!.enabled);assertEquals(2,f.host.starts)
+  }
+ }
+ @Test(timeout=30000) fun aHugeProjectAsksAgainOnlyForAChangedProjectFile()=runBlocking {
+  Fixture().use{f->File(f.root,"big").mkdirs();repeat(10_050){File(f.root,"big/g$it.cs").createNewFile()}
+   f.open();f.save();f.enable();f.manager.checkWorkspaceFiles();f.manager.disk.awaitPending(5000)
+   assertEquals("A finished command never stops the running session",LspProjectAnalysisReadiness.READY,f.manager.projectAnalysisStatus("a.cs")!!.readiness)
+   f.manager.retryProjectAnalysis("a.cs");f.ready();assertEquals("Retry keeps the consent",1,f.approvals);assertEquals(2,f.host.starts)
+   File(f.root,"New.csproj").writeText("<Project />");f.manager.checkWorkspaceFiles();f.manager.disk.awaitPending(5000)
+   assertFalse("The folder of an open file is still checked",f.manager.projectAnalysisStatus("a.cs")!!.enabled)
+  }
+ }
+ @Test(timeout=12000) fun changesFromBeforeConsentNeverWithdrawIt()=runBlocking {
+  Fixture().use{f->f.open();f.save();f.enable();f.manager.revokeProjectAnalysis("a.cs")
+   File(f.root,"b.csproj").writeText("<Project />");f.manager.checkWorkspaceFiles(reported=true)
+   f.enable();f.manager.checkWorkspaceFiles();f.manager.disk.awaitPending(5000)
+   f.manager.projectAnalysisStatus("a.cs")!!.let{assertTrue(it.enabled);assertEquals(LspProjectAnalysisReadiness.READY,it.readiness)}
+   assertEquals(2,f.approvals)
+  }
+ }
  @Test(timeout=12000) fun unknownCleanupBlocksReplacement()=runBlocking {
   Fixture().use{f->f.open();f.save();f.enable();f.host.unknownCleanup=true;f.manager.retryProjectAnalysis("a.cs")
    until{f.manager.projectAnalysisStatus("a.cs")!!.readiness==LspProjectAnalysisReadiness.FAILED};assertEquals(1,f.host.starts);assertEquals(1,f.host.owners.size)

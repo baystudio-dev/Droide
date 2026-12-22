@@ -34,6 +34,13 @@ suites=(
     core.DefaultProjectStartupTest
     ui.NewProjectChangesTest
     ui.ExplorerStateHistoryTest
+    core.OpenDocumentFreshnessTest
+    core.PatchSnapshotBudgetTest
+    core.LspDiskChangesTest
+    core.LspDiskNotificationTest
+    core.LspCSharpIntegrationTest
+    ui.ExplorerRefreshControllerTest
+    ui.WorkspaceVisibilityReconcilerTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.
 # The release gate must run them even on a freshly provisioned runner.

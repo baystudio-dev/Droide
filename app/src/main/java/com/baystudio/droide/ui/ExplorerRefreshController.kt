@@ -84,6 +84,7 @@ class ExplorerRefreshController internal constructor(
     private var leaseIdentity = 0L
     private var lease: UiLease? = null
     private var visible = false
+    private var appearedAt = 0L
     private var bindingVersion = 0L
     private var observedGeneration = state.pageGeneration
     private var watchScopeChanged = false
@@ -111,6 +112,7 @@ class ExplorerRefreshController internal constructor(
         if (visible == next) return
         if (!next) { deactivate(); return }
         visible = true
+        appearedAt = now()
         bindingVersion++
         synchronized(gate) { activation++ }
         nextSafetyAt = now() + limits.safetyIntervalMillis
@@ -143,7 +145,9 @@ class ExplorerRefreshController internal constructor(
         demands.entries.filter { !it.value.explicit && !inViewport(it.key) }.map { it.key }.forEach(demands::remove)
         entered.forEach { path ->
             val record = state.pageFreshness[path]
-            if (record?.failure == null && (record?.succeededAt == null || record.dirtySince != null || now() - record.succeededAt >= limits.staleMillis)) {
+            // Hidden folders have no watch, so a page read before this appearance is read once more.
+            if (record?.failure == null && (record?.succeededAt == null || record.dirtySince != null ||
+                record.succeededAt < appearedAt || now() - record.succeededAt >= limits.staleMillis)) {
                 enqueueDemand(path, null, explicit = false)
             }
         }

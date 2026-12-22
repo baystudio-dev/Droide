@@ -299,9 +299,12 @@ internal fun IdeScreen(
     }
     val explorerLease = remember(explorerRefresh) { explorerRefresh.newUiLease() }
     DisposableEffect(explorerRefresh, explorerLease) { onDispose { explorerRefresh.detach(explorerLease) } }
-    val visibleFiles = remember(files, documents, editorState, explorerState, explorerRefresh, explorerLease) {
+    val visibleFiles = remember(files, documents, editorState, explorerState, explorerRefresh, explorerLease, lsp, terminalManager) {
         WorkspaceVisibilityReconciler(
             scope, documents, captureEditor = { editorBridge.capture() },
+            observe = { documents.observeDocument(it) },
+            // Finished commands announce themselves; only a command that is still running needs a look now.
+            onReturn = { if (terminalManager.snapshot.value.hasRunningCommand) lsp.checkWorkspaceFiles() },
             refreshExplorer = { explorerRefresh.requestAppearance(explorerLease) },
             onFailure = { path, failure ->
                 if (failure is WorkspaceDocumentConflictException) {
@@ -322,6 +325,7 @@ internal fun IdeScreen(
     LaunchedEffect(lsp, terminalReadiness, terminalEnvironmentRevision) {
         if (terminalEnvironmentRevision > 0L) {
             lsp.environmentInvalidated()
+            lsp.checkWorkspaceFiles()
             explorerRefresh.requestWorkspaceChange()
         }
     }

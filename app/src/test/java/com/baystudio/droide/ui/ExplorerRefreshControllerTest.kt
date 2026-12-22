@@ -308,6 +308,35 @@ class ExplorerRefreshControllerTest {
         h.close()
     }
 
+    @Test fun foldersChangedWhileExplorerWasHiddenAreReadOnceWhenTheyScrollIntoView() = runTest {
+        val names = (0 until 30).map { "d$it" }
+        val state = ExplorerWorkspaceState().apply {
+            children[""] = names.map(::dir); names.forEach { children[it] = emptyList() }; expandedPaths = names
+        }
+        val h = Harness(this, state)
+        h.disk[""] = page(*names.map(::dir).toTypedArray())
+        h.show(setOf("d0")); h.current(); h.tick(2_000)
+        h.owner.updateViewport(h.lease, setOf("d1")); h.current(); h.tick(2_000)
+        h.owner.updateVisibility(h.lease, true, false, true); h.current()
+        h.disk["d1"] = page(file("d1/new.txt")); h.disk["d9"] = page(file("d9/new.txt"))
+        h.tick(1_000)
+        h.owner.updateViewport(h.lease, setOf("d0"))
+        h.owner.updateVisibility(h.lease, true, true, true); h.current(); h.tick(2_000)
+        assertEquals(1, h.calls.count { it.path == "d1" })
+        val before = h.calls.size
+        h.owner.updateViewport(h.lease, setOf("d1")); h.current(); h.tick(2_000)
+        assertEquals(listOf("d1/new.txt"), state.children["d1"]?.map { it.path })
+        assertEquals(before + 1, h.calls.size)
+        // Scrolling back and forth afterwards is served from memory.
+        repeat(10) {
+            h.owner.updateViewport(h.lease, setOf("d0")); h.current(); h.tick(2_000)
+            h.owner.updateViewport(h.lease, setOf("d1")); h.current(); h.tick(2_000)
+        }
+        assertEquals(before + 1, h.calls.size)
+        assertFalse(h.calls.any { it.path == "d9" })
+        h.close()
+    }
+
     @Test fun selfReplacementDropsLateCallbackAndRebindsOnlyAfterAuthoritativeRead() = runTest {
         val state = ExplorerWorkspaceState().apply { children[""] = listOf(dir("src")); expandedPaths = listOf("src"); children["src"] = emptyList() }
         val h = Harness(this, state)

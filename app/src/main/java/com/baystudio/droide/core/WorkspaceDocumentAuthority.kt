@@ -197,12 +197,25 @@ interface WorkspaceDocumentAuthority : StreamedDiskCommitAuthority {
     suspend fun reconcilePersistedWorkspace(): WorkspacePersistedReconciliation =
         WorkspacePersistedReconciliation()
 
+    /** Compares one open document with its file. An unchanged file is not a workspace change. */
+    suspend fun observeDocument(path: String): WorkspacePersistedReconciliation =
+        persistedMutation(FileRepository.Mutation.Sync(path))
+
     /** Explicit post-mutation reconciliation; observation-only polling uses the method above. */
     suspend fun reconcileAfterPersistedMutation(): WorkspacePersistedReconciliation =
         reconcilePersistedWorkspace()
 }
 
 private const val COMMAND_RECONCILIATION_TIMEOUT_MS = 5_000L
+
+/** A clean open document follows its file before it is used. Unsaved text always wins. */
+internal suspend fun WorkspaceDocumentAuthority.currentSnapshot(path: String): WorkspaceDocumentSnapshot? {
+    val open = snapshot(path) ?: return null
+    if (!open.loaded || open.dirty) return open
+    // An unreadable file keeps the open text; Save still reports the disk state.
+    val unchanged = runSuspendCatching { observeDocument(path) }.getOrNull()?.changed == false
+    return if (unchanged) open else snapshot(path)
+}
 
 internal suspend fun WorkspaceDocumentAuthority.reconcileAfterExternalCommand(): WorkspacePersistedReconciliation {
     val authority = this
@@ -216,7 +229,10 @@ internal suspend fun WorkspaceDocumentAuthority.reconcileAfterExternalCommand():
 
 
 class WorkspaceDocumentAuthorityBridge(
-    private val onPersistedChange: () -> Unit = {},
+    /** A command ran and may have changed files that no editor has open. */
+    private val onPossibleChange: () -> Unit = {},
+    /** Receives the exact changed paths, or null when only the fact of a change is known. */
+    private val onPersistedChange: (List<String>?) -> Unit = {},
 ) : WorkspaceDocumentAuthority {
     private val lock = Any()
     private var generation = 0L
@@ -431,7 +447,21 @@ class WorkspaceDocumentAuthorityBridge(
     }
 
     override suspend fun persistedMutation(mutation: FileRepository.Mutation): WorkspacePersistedReconciliation =
-        afterPersistedChange { currentDelegate()?.persistedMutation(mutation) ?: WorkspacePersistedReconciliation() }
+        afterPersistedChange(mutation.paths()) { currentDelegate()?.persistedMutation(mutation) ?: WorkspacePersistedReconciliation() }
+
+    override suspend fun observeDocument(path: String): WorkspacePersistedReconciliation {
+        var changed = true
+        return afterPersistedChange(listOf(path), announce = { changed }) {
+            try {
+                (currentDelegate()?.persistedMutation(FileRepository.Mutation.Sync(path)) ?: WorkspacePersistedReconciliation())
+                    .also { changed = it.changed }
+            } catch (conflict: WorkspaceDocumentConflictException) {
+                // Both versions were kept, so repeated checks of the same conflict stay silent.
+                changed = false
+                throw conflict
+            }
+        }
+    }
 
     override suspend fun reconcilePersistedWorkspace(): WorkspacePersistedReconciliation =
         currentDelegate()?.reconcilePersistedWorkspace() ?: WorkspacePersistedReconciliation()
@@ -444,12 +474,15 @@ class WorkspaceDocumentAuthorityBridge(
         return afterPersistedChange(invalidate = { observedMutation }) {
             val result = currentDelegate()?.reconcilePersistedWorkspace() ?: WorkspacePersistedReconciliation()
             observedMutation = result.changed || result.conflicts.isNotEmpty()
+            if (!observedMutation) onPossibleChange()
             result
         }
     }
 
     private suspend fun afterPersistedChange(
+        paths: List<String>? = null,
         invalidate: () -> Boolean = { true },
+        announce: () -> Boolean = { true },
         action: suspend () -> WorkspacePersistedReconciliation,
     ): WorkspacePersistedReconciliation {
         var originalFailure: Throwable? = null
@@ -459,8 +492,10 @@ class WorkspaceDocumentAuthorityBridge(
             // Disk publication precedes this boundary, even if editor reconciliation
             // fails. Preserve that exact failure/cancellation if invalidation also fails.
             try {
-                _persistedRevision.update { it + 1 }
-                if (invalidate()) onPersistedChange()
+                if (announce()) {
+                    _persistedRevision.update { it + 1 }
+                    if (invalidate()) onPersistedChange(paths)
+                }
             }
             catch (failure: Throwable) {
                 if (originalFailure == null) throw failure

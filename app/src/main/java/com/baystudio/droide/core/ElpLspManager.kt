@@ -169,6 +169,7 @@ internal class ElpLspManager(scope: CoroutineScope, private val workspace: File,
     override suspend fun didClose(path: String) = closeEditorDocument(path)
     override suspend fun didSave(path: String, text: String?) = observeEditorSave(path, text)
     override suspend fun didSaveSnapshot(path: String, savedText: String, currentText: String) = observeEditorSave(path, currentText)
+    val active: Boolean get() = synchronized(lock) { !closed && projects.isNotEmpty() }
     override fun workspaceFilesChanged() { mutate { if (closed) return; ++revision; invalidateLocked(); projects.values.forEach { retireLocked(it, "ELP persisted workspace mutation; Refresh/Retry required.") }; changed() } }
     override fun completionPolicy(path: String) = LspCompletionPolicy.ELP_NATIVE
     override fun heldResultGuard(path: String): LspHeldResultGuard? = synchronized(lock) { held[full(path)] }

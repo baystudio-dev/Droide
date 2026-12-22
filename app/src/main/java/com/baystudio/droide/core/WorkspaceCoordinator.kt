@@ -459,7 +459,9 @@ class WorkspaceCoordinator internal constructor(
             mirror to ProviderEndpointCatalog.prepare(root)
         }
         val mutationLsp = java.util.concurrent.atomic.AtomicReference<LspManager?>(null)
-        val documentAuthority = WorkspaceDocumentAuthorityBridge { mutationLsp.get()?.workspaceFilesChanged() }
+        val documentAuthority = WorkspaceDocumentAuthorityBridge({ mutationLsp.get()?.checkWorkspaceFiles() }) { paths ->
+            mutationLsp.get()?.let { if (paths == null) it.checkWorkspaceFiles(reported = true) else it.workspaceFilesChanged(paths) }
+        }
         val files = FileRepository(
             root,
             createRoot = false,

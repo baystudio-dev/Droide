@@ -571,7 +571,17 @@ internal class CSharpLspManager(
     }
     override fun close() { retireProjectAnalysisAuthority().invoke(); job.cancel() }
     override suspend fun shutdown() { close(); cleanup?.join(); job.cancel() }
+    val consented: Boolean get() = synchronized(lock) { permit != null }
     override fun workspaceFilesChanged() { synchronized(lock) { revokeLocked("Workspace files changed; review and enable C# analysis again.") } }
+    /** Open documents and the selected solution; their folders stay checked in projects too large to compare. */
+    fun followedPaths(): List<String> = (synchronized(lock) { buffers.keys.toList() } + listOfNotNull(selection.current()?.solutionPath)).map(::relative)
+    /** Consent covers what project evaluation may run. Ordinary source edits only retire the native snapshot. */
+    fun filesChanged(paths: List<String>) { synchronized(lock) {
+        if (paths.any(LspDiskInputs::isCSharpProject)) revokeLocked("Project files changed; review and enable C# analysis again.")
+        else if (permit != null && paths.any(LspDiskInputs::isCSharpSource)) {
+            fenceLocked("C# source changed; Retry native analysis with current files."); phase = LspProjectAnalysisReadiness.FAILED; changed()
+        }
+    } }
     override suspend fun didOpen(path: String, text: String) { update(path, text) }
     override suspend fun didChange(path: String, text: String) { update(path, text) }
     private fun update(path: String, text: String) {

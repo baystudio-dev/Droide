@@ -89,6 +89,14 @@ class FileRepository internal constructor(
     ) : this(root, beforeMutation, onMutation, createRoot, NewProjectFilePublisher.platform)
 
     sealed interface Mutation {
+        /** Workspace-relative files or folders whose saved state this mutation touched. */
+        fun paths(): List<String> = when (this) {
+            is Write -> listOf(path)
+            is CreateDirectory -> listOf(path)
+            is Delete -> listOf(path)
+            is Move -> listOf(from, to)
+            is Sync -> listOf(path)
+        }
         data class Write(val path: String, val text: String? = null) : Mutation
         data class CreateDirectory(val path: String) : Mutation
         data class Delete(val path: String) : Mutation

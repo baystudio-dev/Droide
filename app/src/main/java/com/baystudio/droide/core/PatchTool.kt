@@ -161,7 +161,7 @@ object PatchTool {
         suspend fun capture(path: String): String? {
             files.resolveChecked(path)
             if (path in before) return before[path]
-            documents?.snapshot(path)?.takeIf { it.loaded }?.let { snapshot ->
+            documents?.currentSnapshot(path)?.takeIf { it.loaded }?.let { snapshot ->
                 if (snapshot.kind == WorkspaceDocumentKind.TEXT) {
                     budget.admit(snapshot.content)
                     live[path] = snapshot
