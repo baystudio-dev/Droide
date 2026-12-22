@@ -1,0 +1,315 @@
+Copy hard links in the directory PROOT_L2S_COPY_DIR names.
+
+A faked hard link moves the file to the l2s directory of the guest. The
+Android app reads project files directly and must find them in the project.
+
+--- a/src/extension/link2symlink/link2symlink.c
++++ b/src/extension/link2symlink/link2symlink.c
+@@ -7,6 +7,8 @@
+ #include <errno.h>     /* E*, */
+ #include <limits.h>    /* PATH_MAX, */
+ #include <ctype.h>     /* isdigit, */
++#include <fcntl.h>     /* open(2), AT_FDCWD, O_*, */
++#include <sys/syscall.h> /* SYS_renameat2, */
+ #include <stdbool.h>   /* bool, true, false, */
+ #include <talloc.h>    /* talloc_*, */
+ 
+@@ -54,9 +56,26 @@
+ 	 * remember_removed_link().  Empty otherwise.  */
+ 	char removed_link[PATH_MAX];
+ 	char removed_intermediate[PATH_MAX];
++
++	/* Host paths of the file copied by the syscall being processed
++	 * and of its copy, c.f. restore_copy_mode().  Empty otherwise.  */
++	char copied_file[PATH_MAX];
++	char copy[PATH_MAX];
+ } Link2SymlinkConfig;
+ 
+ /**
++ * Return the configuration of this @extension, allocated when needed, or
++ * NULL if there's no memory left.
++ */
++static Link2SymlinkConfig *get_config(Extension *extension)
++{
++	if (extension->config == NULL)
++		extension->config = talloc_zero(extension, Link2SymlinkConfig);
++
++	return extension->config;
++}
++
++/**
+  * Copy the contents of the @symlink into @value (nul terminated).
+  * This function returns -errno if an error occured, otherwise 0.
+  */
+@@ -196,6 +215,161 @@
+ }
+ 
+ /**
++ * Tell whether @path -- a host path -- is in the directory
++ * PROOT_L2S_COPY_DIR names.  Programs of the host use the files of that
++ * directory too: a faked hard link would be a symbolic link to the l2s
++ * directory for them.
++ */
++static bool is_in_copy_directory(const char path[PATH_MAX])
++{
++	static char directory[PATH_MAX];
++	static bool known = false;
++	const char *value;
++	Comparison comparison;
++
++	if (!known) {
++		known = true;
++		value = getenv("PROOT_L2S_COPY_DIR");
++		if (value == NULL || realpath(value, directory) == NULL)
++			directory[0] = '\0';
++	}
++	if (directory[0] == '\0')
++		return false;
++
++	comparison = compare_paths(directory, path);
++	return comparison == PATH1_IS_PREFIX || comparison == PATHS_ARE_EQUAL;
++}
++
++/**
++ * Copy in @file the path of the regular file @path -- a host path --
++ * names, that is, @path or the file of a faked hard link.  This function
++ * returns false if there's none PRoot can read.
++ */
++static bool find_regular_file(const char path[PATH_MAX], char file[PATH_MAX])
++{
++	char intermediate[PATH_MAX];
++	struct stat statl;
++
++	if (read_faked_hard_link(path, intermediate) < 0)
++		strcpy(file, path);
++	else if (read_intermediate(intermediate, file) < 0)
++		return false;
++
++	return lstat(file, &statl) == 0 && S_ISREG(statl.st_mode) && access(file, R_OK) == 0;
++}
++
++/**
++ * Rename @temporary to @link -- both host paths -- unless there's one
++ * already.  This function returns -errno if an error occured, otherwise 0.
++ */
++static int rename_to_link(const char temporary[PATH_MAX], const char link[PATH_MAX])
++{
++	struct stat statl;
++
++	if (syscall(SYS_renameat2, AT_FDCWD, temporary, AT_FDCWD, link, RENAME_NOREPLACE) == 0)
++		return 0;
++	if (errno != EINVAL && errno != ENOSYS)
++		return -errno;
++
++	/* This filesystem or kernel can't tell: check beforehand.  */
++	if (lstat(link, &statl) == 0)
++		return -EEXIST;
++
++	return rename(temporary, link) < 0 ? -errno : 0;
++}
++
++/**
++ * Give the content of the file @original the name @link too -- both host
++ * paths -- in a file of its own.  Like link(2), this doesn't replace
++ * anything and doesn't show an incomplete file.  @link gets the file
++ * itself and @original the copy: programs check the inode of the new name
++ * -- git-clone(1) does -- or remove the old one next.  A file that is
++ * being written stays where it is.  This function returns -errno if an
++ * error occured, otherwise 0.
++ */
++static int copy_to_link(const char original[PATH_MAX], const char link[PATH_MAX])
++{
++	char temporary[PATH_MAX];
++	char buffer[64 * 1024];
++	struct timespec times[2];
++	struct stat statl;
++	ssize_t size;
++	ssize_t done;
++	bool exchange;
++	int status;
++	int input;
++	int output;
++
++	if (lstat(link, &statl) == 0)
++		return -EEXIST;
++
++	input = open(original, O_RDONLY | O_CLOEXEC);
++	if (input < 0)
++		return -errno;
++	if (fstat(input, &statl) < 0) {
++		status = -errno;
++		close(input);
++		return status;
++	}
++
++	status = snprintf(temporary, PATH_MAX, "%.*s" PREFIX "copy.%d",
++			(int) (strrchr(link, '/') + 1 - link), link, getpid());
++	if (status < 0 || status >= PATH_MAX) {
++		close(input);
++		return -ENAMETOOLONG;
++	}
++
++	(void) unlink(temporary);
++	output = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
++	if (output < 0) {
++		status = -errno;
++		close(input);
++		return status;
++	}
++
++	status = 0;
++	while (status == 0 && (size = read(input, buffer, sizeof(buffer))) != 0) {
++		if (size < 0) {
++			if (errno != EINTR)
++				status = -errno;
++			continue;
++		}
++		for (done = 0; done < size; ) {
++			ssize_t written = write(output, buffer + done, size - done);
++			if (written < 0 && errno == EINTR)
++				continue;
++			if (written <= 0) {
++				status = written < 0 ? -errno : -EIO;
++				break;
++			}
++			done += written;
++		}
++	}
++	/* A read lease is refused when the file is opened for writing.  */
++	exchange = fcntl(input, F_SETLEASE, F_RDLCK) == 0;
++	close(input);
++
++	/* Shared storage has no permissions nor exact times to keep.  */
++	times[0] = statl.st_atim;
++	times[1] = statl.st_mtim;
++	(void) fchmod(output, statl.st_mode & 07777);
++	(void) futimens(output, times);
++	if (close(output) < 0 && status == 0)
++		status = -errno;
++
++	if (status == 0) {
++		exchange = exchange && syscall(SYS_renameat2, AT_FDCWD, temporary, AT_FDCWD, original, RENAME_EXCHANGE) == 0;
++		status = rename_to_link(temporary, link);
++		if (status < 0 && exchange)
++			(void) syscall(SYS_renameat2, AT_FDCWD, temporary, AT_FDCWD, original, RENAME_EXCHANGE);
++	}
++	if (status < 0)
++		(void) unlink(temporary);
++
++	return status;
++}
++
++/**
+  * Create the @link of the symbolic link @original, whose content is
+  * @target: link(2) doesn't follow it.  Its content is a path of the
+  * guest that can't name the file of a faked hard link, and it can't
+@@ -324,9 +498,12 @@
+  * @new_sysarg names within PRoot.  This function returns -errno if an
+  * error occured, otherwise 0.
+  */
+-static int handle_link(Tracee *tracee, Reg old_sysarg, Reg new_sysarg)
++static int handle_link(Extension *extension, Reg old_sysarg, Reg new_sysarg)
+ {
++	Tracee *tracee = TRACEE(extension);
++	Link2SymlinkConfig *config;
+ 	char original[PATH_MAX];
++	char file[PATH_MAX];
+ 	char link[PATH_MAX];
+ 	int status;
+ 
+@@ -338,7 +515,16 @@
+ 	if (status < 0)
+ 		return status;
+ 
+-	status = move_and_symlink_path(tracee, original, link);
++	if ((is_in_copy_directory(original) || is_in_copy_directory(link)) && find_regular_file(original, file)) {
++		status = copy_to_link(file, link);
++		config = get_config(extension);
++		if (status == 0 && config != NULL) {
++			strcpy(config->copied_file, file);
++			strcpy(config->copy, link);
++		}
++	}
++	else
++		status = move_and_symlink_path(tracee, original, link);
+ 	if (status < 0)
+ 		return status;
+ 
+@@ -349,6 +535,24 @@
+ }
+ 
+ /**
++ * Give the copy made by copy_to_link() the mode of its file, now that the
++ * syscall being processed has returned: fake_id0 had granted itself read
++ * and write permissions on that file for the duration of the syscall.
++ */
++static void restore_copy_mode(Extension *extension)
++{
++	Link2SymlinkConfig *config = extension->config;
++	struct stat statl;
++
++	if (config == NULL || config->copy[0] == '\0')
++		return;
++
++	if (stat(config->copied_file, &statl) == 0)
++		(void) chmod(config->copy, statl.st_mode & 07777);
++	config->copy[0] = '\0';
++}
++
++/**
+  * Decrement the count of the file the @intermediate of the faked hard
+  * link @original -- both host paths -- points to, deleting both of them
+  * when it was the last link.  This function returns -errno if an error
+@@ -409,9 +613,7 @@
+ 	if (read_faked_hard_link(link, intermediate) < 0)
+ 		return 0;
+ 
+-	if (extension->config == NULL)
+-		extension->config = talloc_zero(extension, Link2SymlinkConfig);
+-	config = extension->config;
++	config = get_config(extension);
+ 	if (config == NULL)
+ 		return -ENOMEM;
+ 
+@@ -649,6 +851,11 @@
+ 		return 0;
+ 	}
+ 
++	case PR_link:
++	case PR_linkat:
++		restore_copy_mode(extension);
++		return 0;
++
+ 	case PR_rename:
+ 	case PR_renameat:
+ 	case PR_renameat2:
+@@ -872,8 +1079,10 @@
+ 	case SYSCALL_ENTER_START:
+ 		/* Forget what the exit stage of the previous syscall
+ 		 * didn't consume.  */
+-		if (extension->config != NULL)
++		if (extension->config != NULL) {
+ 			((Link2SymlinkConfig *) extension->config)->removed_link[0] = '\0';
++			((Link2SymlinkConfig *) extension->config)->copy[0] = '\0';
++		}
+ 		return 0;
+ 
+ 	case SYSCALL_ENTER_END: {
+@@ -958,7 +1167,7 @@
+ 			 *     int symlink(const char *oldpath, const char *newpath);
+ 			 */
+ 
+-			status = handle_link(tracee, SYSARG_1, SYSARG_2);
++			status = handle_link(extension, SYSARG_1, SYSARG_2);
+ 			if (status < 0)
+ 				return status;
+ 
+@@ -995,7 +1204,7 @@
+ 			 *   newdirfd + newpath -> newpath
+ 			 */
+ 
+-			status = handle_link(tracee, SYSARG_2, SYSARG_4);
++			status = handle_link(extension, SYSARG_2, SYSARG_4);
+ 			if (status < 0)
+ 				return status;
+ 

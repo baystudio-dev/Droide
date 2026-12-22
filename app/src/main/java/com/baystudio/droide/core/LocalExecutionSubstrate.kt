@@ -396,7 +396,9 @@ object LocalExecutionSubstrate {
             interactiveArgs = if (alpine) listOf("-i") else TerminalPromptPresentation.bashInteractiveArgs(rootfs),
             interactiveEnvironment = if (alpine) TerminalPromptPresentation.ashEnvironment(rootfs)
                 else TerminalPromptPresentation.bashStartupEnvironment(),
-            environment = mapOf("PROOT_TMP_DIR" to temp.absolutePath, "PROOT_NO_SECCOMP" to "1", "PROOT_L2S_DIR" to hardLinkStore.absolutePath) +
+            // The app, exports and Git read project files too, so hard links there become copies.
+            environment = mapOf("PROOT_TMP_DIR" to temp.absolutePath, "PROOT_NO_SECCOMP" to "1",
+                "PROOT_L2S_DIR" to hardLinkStore.absolutePath, "PROOT_L2S_COPY_DIR" to workspace) +
                 (finalAdmission?.loaderEnvironment ?: PackagedLinuxEngine.loaderEnvironment(appContext)),
         )
         checkCancelled()
