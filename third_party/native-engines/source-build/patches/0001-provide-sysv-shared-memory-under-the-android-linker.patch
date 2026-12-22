@@ -1,0 +1,39 @@
+--- a/src/extension/sysvipc/sysvipc_shm.c
++++ b/src/extension/sysvipc/sysvipc_shm.c
+@@ -134,9 +134,9 @@
+ 			/* Fork again to detach from proot waitpid() */
+ 			forked = fork();
+ 			if (forked == 0) {
+-				execl("/proc/self/exe", "proot", "--shm-helper", NULL);
+-				perror("proot-shm-helper: execl");
+-				_exit(1);
++				/* /proc/self/exe is linker64 when Android's
++				 * system linker starts PRoot: do not exec it.  */
++				sysvipc_shm_helper_main();
+ 			} else {
+ 				if (forked < 0) {
+ 					perror("proot-shm-helper: second fork");
+@@ -613,11 +613,20 @@
+ 
+ static int sysvipc_shm_do_allocate(size_t size, int shmid) {
+ #ifdef __ANDROID__
+-	int fd = open("/dev/ashmem", O_RDWR, 0);
+-	if (fd < 0) return -ENOSPC;
+-
+ 	char name_buffer[ASHMEM_NAME_LEN] = {0};
+ 	snprintf(name_buffer, ASHMEM_NAME_LEN - 1, "sysvshm_0x%X", shmid);
++
++	/* Apps targeting Android 10 or later cannot open /dev/ashmem.  */
++	int fd = syscall(__NR_memfd_create, name_buffer, 1U /* MFD_CLOEXEC */);
++	if (fd >= 0) {
++		if (ftruncate(fd, size) == 0) return fd;
++		close(fd);
++		return -ENOSPC;
++	}
++
++	fd = open("/dev/ashmem", O_RDWR, 0);
++	if (fd < 0) return -ENOSPC;
++
+ 	ioctl(fd, ASHMEM_SET_NAME, name_buffer);
+ 
+ 	int ret = ioctl(fd, ASHMEM_SET_SIZE, size);

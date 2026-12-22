@@ -37,9 +37,9 @@ def build(root, ndk, output):
     spec = importlib.util.spec_from_file_location("droide_proot_source_helpers", legacy_path)
     legacy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(legacy)
-    patch = root / "third_party/native-engines/proot" / legacy.PATCH
+    patches = [root / "third_party/native-engines/proot" / legacy.PATCH, *sorted((source / "patches").glob("*.patch"))]
     cli = root / "app/src/main/cpp/droide_cli_client.c"
-    for path in (source / "manifest.json", legacy_path, patch, cli, root / "tools/build_linux_engine_sources.py"):
+    for path in (source / "manifest.json", legacy_path, *patches, cli, root / "tools/build_linux_engine_sources.py"):
         inputs[str(path.relative_to(root))] = sha(path)
     require((source / "proot/src/loader/script.h").read_bytes() ==
             (source / "termux-proot-r70/src/loader/script.h").read_bytes(), "PRoot and Termux loader protocols differ")
@@ -61,7 +61,8 @@ def build(root, ndk, output):
                 require(result.returncode == 0, result.stdout.decode(errors="replace") + result.stderr.decode(errors="replace"))
 
             mapping = "-ffile-prefix-map=" + str(work) + "=."
-            run(["patch", "-p1", "--fuzz=0", "--batch"], proot, patch.read_bytes())
+            for patch in patches:
+                run(["patch", "-p1", "--fuzz=0", "--batch"], proot, patch.read_bytes())
             (talloc / "replace.h").write_text(legacy.SHIM)
             run([cc, "-c", talloc / "talloc.c", "-o", work / "talloc.o", "-I" + str(talloc), "-fPIC", "-O2",
                  "-std=gnu99", mapping, "-DHAVE_STDARG_H=1", "-DHAVE_VA_COPY=1", "-DHAVE_UNISTD_H=1", "-DHAVE_INTPTR_T=1"])

@@ -368,7 +368,8 @@ object LocalExecutionSubstrate {
         val finalAdmission = attempt?.require(checkCancelled)
         val prefix = buildList {
             addAll(launcher)
-            addAll(listOf("-0", "--link2symlink", "--kill-on-exit", "-r", rootfs.absolutePath, "-b", "/dev", "-b", "/proc", "-b", "/sys"))
+            // Android kernels have no System V IPC; PostgreSQL and similar programs need it.
+            addAll(listOf("--sysvipc", "-0", "--link2symlink", "--kill-on-exit", "-r", rootfs.absolutePath, "-b", "/dev", "-b", "/proc", "-b", "/sys"))
             addAll(UbuntuRuntimeFilesystem.bindings(filesDir))
             addAll(listOf("-b", "$workspace:$workspace", "-b", "${temp.absolutePath}:/tmp"))
             if (!alpine) {
