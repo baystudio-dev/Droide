@@ -22,7 +22,7 @@ A check compares the size and time of files that language servers use and never 
 | Server | After a change |
 | --- | --- |
 | Pyright, gopls, Intelephense | Receives the changed paths and keeps running |
-| Servers with an index that cannot be refreshed | Restart on the next request, only when one of their own files changed |
+| Servers with an index that cannot be refreshed | Restart on the next request after a change made in Droide, as before. After a change found by a check, they restart only when one of their own files is affected. |
 | C# | Code changes stop the current analysis and keep your consent, so **Retry project analysis** is enough. A changed project file (`.csproj`, `.sln`, `.props`, `.targets`, `nuget.config`, `global.json` and similar) needs a new consent, because it decides what analysis may run. |
 
 Packages installed into a Python environment are outside this check. Pyright finds them after the next Python file is added to the project, or when the project is opened again.
