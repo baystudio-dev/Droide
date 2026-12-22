@@ -36,7 +36,10 @@ internal object UbuntuGuestRecoveryInspection {
         }
     }
 
-    fun restoreMissingLauncher(current: File, environment: String, script: () -> String) {
+    fun restoreMissingLauncher(
+        current: File, environment: String, publisher: NewProjectFilePublisher = NewProjectFilePublisher.platform,
+        script: () -> String,
+    ) {
         if (!guestDirectoryExists(current) || !guestDirectoryExists(current.resolve("rootfs"))) return
         val launch = current.resolve("launch")
         if (attributes(launch) != null) return
@@ -47,7 +50,7 @@ internal object UbuntuGuestRecoveryInspection {
         try {
             java.io.FileOutputStream(staged).use { out -> out.write(script().toByteArray(Charsets.UTF_8)); out.fd.sync() }
             check(staged.setExecutable(true, true)) { "Could not restore Ubuntu launcher permissions" }
-            Files.createLink(launch.toPath(), staged.toPath())
+            publisher.publish(staged, launch)
         } finally {
             Files.deleteIfExists(staged.toPath())
         }

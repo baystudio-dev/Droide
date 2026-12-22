@@ -41,7 +41,7 @@ class UbuntuSshClientDefaultsTest {
         assertTrue(config(root).readText().contains("ConnectTimeout 90"))
         assertEquals("retained host keys\n", known.readText())
         assertFalse(root.resolve("etc/ssh/ssh_config").exists())
-        assertFalse(root.listFiles()!!.any { it.name.startsWith(".droide-ssh-") })
+        assertFalse(root.listFiles()!!.any { it.name.startsWith(".droide-default-") })
     }
 
     @Test fun actualOpenSshKeepsSecurityAndAllowsPerHostAndCommandLineOverrides() = fixture { root ->
@@ -100,7 +100,7 @@ class UbuntuSshClientDefaultsTest {
             val results = pool.invokeAll(List(8) { Callable { UbuntuSshClientDefaults.install(root) } }, 5, TimeUnit.SECONDS)
             assertTrue(results.all { it.get() })
             assertEquals(UbuntuSshClientDefaults.CONTENT, config(root).readText())
-            assertFalse(root.listFiles()!!.any { it.name.startsWith(".droide-ssh-") })
+            assertFalse(root.listFiles()!!.any { it.name.startsWith(".droide-default-") })
         } finally { pool.shutdownNow() }
     }
 

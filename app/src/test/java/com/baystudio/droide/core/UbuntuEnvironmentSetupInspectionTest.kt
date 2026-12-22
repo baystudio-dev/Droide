@@ -242,6 +242,31 @@ class UbuntuEnvironmentSetupInspectionTest {
         assertEquals("fixture rootfs/usr/bin/dpkg", guest.resolve("rootfs/usr/bin/dpkg").readText())
     }
 
+    @Test fun launcherIsRestoredByRenameAsOnAndroidWithoutReplacingAnotherOne() {
+        val files = temporary.newFolder(); populatedGuest(files)
+        val guest = files.resolve("guest/$guestName")
+        val launch = guest.resolve("launch").apply { delete() }
+        guest.resolve("BOOTSTRAP_LOCK.txt").writeText("environment=expected\n")
+        var renames = 0
+        val android = NewProjectFilePublisher.native { source, destination ->
+            renames++
+            val target = java.io.File(String(destination))
+            if (target.exists()) 17 else { Files.move(java.io.File(String(source)).toPath(), target.toPath()); 0 }
+        }
+        UbuntuGuestRecoveryInspection.restoreMissingLauncher(guest, "expected", android) { "verified launcher" }
+        assertEquals("verified launcher", launch.readText())
+        assertTrue(launch.canExecute())
+        launch.delete()
+        assertThrows(java.nio.file.FileAlreadyExistsException::class.java) {
+            UbuntuGuestRecoveryInspection.restoreMissingLauncher(guest, "expected", android) {
+                launch.writeText("written meanwhile"); "late launcher"
+            }
+        }
+        assertEquals("written meanwhile", launch.readText())
+        assertEquals(2, renames)
+        assertFalse(guest.listFiles()!!.any { it.name.startsWith(".launch-repair-") })
+    }
+
     @Test fun unexpectedFilesAndSymlinksFailClosedWithoutFollowingOrRemovingThem() {
         for (relative in listOf("guest", "guest/.previous", "guest/$guestName")) {
             val files = temporary.newFolder()

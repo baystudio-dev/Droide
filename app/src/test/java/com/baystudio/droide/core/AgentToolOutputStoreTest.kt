@@ -132,6 +132,27 @@ class AgentToolOutputStoreTest {
         assertTrue(store.read("fork-31", ref.reference).endsWith("original"))
         rejected { store.retain("a", "new output still respects blob quota") }
     }
+    @Test fun forkCopiesOutputsWhereHardLinksAreRefused() {
+        val root = root()
+        val refused = listOf(java.nio.file.AccessDeniedException("link"), UnsupportedOperationException("link"))
+        refused.forEachIndexed { index, refusal ->
+            val store = AgentToolOutputStore(root, AgentToolOutputStore.Limits(128, 3, 128), hardLink = { _, _ -> throw refusal })
+            val ref = store.retain("a-$index", "original $index")
+            store.copyOwner("a-$index", "b-$index", setOf(ref.reference))
+            store.releaseDeletedOwner("a-$index")
+            assertTrue(store.read("b-$index", ref.reference).endsWith("original $index"))
+        }
+        assertFalse(root.walkTopDown().any { it.extension == "tmp" })
+    }
+    @Test fun copiedForksLeaveTheQuotaForNewOutputs() {
+        val store = AgentToolOutputStore(root(), AgentToolOutputStore.Limits(128, 2, 128),
+            hardLink = { _, _ -> throw java.nio.file.AccessDeniedException("link") })
+        val ref = store.retain("a", "original")
+        repeat(8) { store.copyOwner("a", "fork-$it", setOf(ref.reference)) }
+        val next = store.retain("a", "next")
+        assertTrue(store.read("a", next.reference).endsWith("next"))
+        rejected { store.retain("a", "new output still respects blob quota") }
+    }
     @Test fun authenticatedIndexCannotBeChanged() {
         val root = root(); val store = AgentToolOutputStore(root)
         val ref = store.retain("a", "test")

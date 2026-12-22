@@ -12,9 +12,12 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** Immutable outputs are owned by conversations. Forks retain their own hard links. */
+/** Immutable outputs are owned by conversations. Forks retain their own hard links, or copies on Android. */
 internal class AgentToolOutputStore(
     private val root: File, private val limits: Limits = Limits(), private val sessionDirectory: File? = null,
+    private val hardLink: (destination: File, source: File) -> Unit = { destination, source ->
+        Files.createLink(destination.toPath(), source.toPath())
+    },
 ) {
     private class CapacityReached : IOException("Output retention capacity reached; existing outputs preserved")
     private class Owners { val publishing = mutableSetOf<String>() }
@@ -63,6 +66,7 @@ internal class AgentToolOutputStore(
         require(idPattern.matches(id)) { "Invalid output reference" }
         return safe(File(owner(session), "$id.bin"))
     }
+    private fun isPublished(name: String) = name.endsWith(".bin") && idPattern.matches(name.removeSuffix(".bin"))
     private fun mkdir(file: File) {
         safe(file)
         if (!file.isDirectory) {
@@ -85,7 +89,8 @@ internal class AgentToolOutputStore(
             safe(file)
             val attributes = Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
             if (!attributes.isRegularFile) throw IOException("Unexpected output storage entry")
-            val identity = attributes.fileKey() ?: file.absolutePath
+            // A fork's link or copy keeps the original name, so forks do not use up the quota for new outputs.
+            val identity = if (isPublished(file.name)) file.name else attributes.fileKey() ?: file.absolutePath
             if (identities.add(identity)) {
                 count++
                 size = Math.addExact(size, attributes.size())
@@ -109,8 +114,7 @@ internal class AgentToolOutputStore(
             Files.newDirectoryStream(path).use { files ->
                 for (entry in files) {
                     val name = entry.fileName.toString()
-                    val published = name.endsWith(".bin") && idPattern.matches(name.removeSuffix(".bin"))
-                    if ((published || deletedByUser && pendingPattern.matches(name)) &&
+                    if ((isPublished(name) || deletedByUser && pendingPattern.matches(name)) &&
                         Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) Files.deleteIfExists(entry)
                 }
             }
@@ -284,11 +288,26 @@ internal class AgentToolOutputStore(
         // because the optional new-output retention quota is full.
         for (file in missing) {
             val destination = safe(File(dir, file.name))
-            // Immutable hard link grants ownership without duplicating data. Unsupported
-            // filesystems fail the fork visibly, rather than publishing broken references.
-            Files.createLink(destination.toPath(), file.toPath())
+            // Android refuses hard links; an immutable copy grants the same ownership there.
+            try {
+                hardLink(destination, file)
+            } catch (_: IOException) {
+                copyOutput(file, destination)
+            } catch (_: UnsupportedOperationException) {
+                copyOutput(file, destination)
+            }
         }
         syncDirectory(dir)
         syncDirectory(root)
+    }
+    private fun copyOutput(source: File, destination: File) {
+        val temporary = safe(File(destination.parentFile, "pending-${UUID.randomUUID()}.tmp"))
+        try {
+            FileOutputStream(temporary).use { output ->
+                source.inputStream().use { it.copyTo(output) }
+                output.fd.sync()
+            }
+            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } finally { temporary.delete() }
     }
 }

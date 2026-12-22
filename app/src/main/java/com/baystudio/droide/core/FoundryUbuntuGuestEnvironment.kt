@@ -387,6 +387,7 @@ class FoundryUbuntuGuestEnvironmentManager(
         val rootfs = File("$finalRoot/rootfs")
         UbuntuAptCacheDefaults.install(rootfs)
         UbuntuSshClientDefaults.install(rootfs)
+        UbuntuGitDefaults.install(rootfs)
     }
 
     private fun readinessSeal(engine: File? = null, attempt: PackagedNativeAdmissionAttempt? = null, checkCancelled: () -> Unit = {}): String? = UbuntuGuestReadinessCache.fingerprint(
