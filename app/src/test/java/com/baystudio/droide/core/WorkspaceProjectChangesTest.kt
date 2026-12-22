@@ -171,6 +171,42 @@ class WorkspaceProjectChangesTest {
             assertNull(f.changes.folderSyncQuestion.value)
         }
 
+    @Test fun aProjectLeftWithPendingSyncCanBeOpenedAgainFromItsSavedCopy() =
+        fixture(Uri.parse("content://offline.example/tree/root")) { f ->
+            val second = f.projects.add("Second")
+            val root = File(checkNotNull(f.coordinator.runtime.value).project.rootPath)
+            File(root, "work.txt").writeText("saved work")
+            val manifest = File(root, ".droide/saf_manifest.json").apply { parentFile!!.mkdirs(); writeText("{}") }
+            suspend fun leave() {
+                f.changes.switch(second.id)
+                eventually { f.changes.folderSyncQuestion.value != null }
+                checkNotNull(f.changes.folderSyncQuestion.value).also { assertFalse(it.opening) }.answer(true)
+                eventually { f.projects.activeId.value == second.id && f.changes.folderSyncQuestion.value == null }
+            }
+            leave()
+            f.changes.switch("default")
+            eventually { f.changes.folderSyncQuestion.value != null }
+            checkNotNull(f.changes.folderSyncQuestion.value).also { assertTrue(it.opening) }.answer(false)
+            eventually { f.changes.notice.value?.message == R.string.project_switch_failed }
+            assertEquals(second.id, f.projects.activeId.value)
+            f.changes.consume(checkNotNull(f.changes.notice.value))
+            f.changes.switch("default")
+            eventually { f.changes.folderSyncQuestion.value != null }
+            checkNotNull(f.changes.folderSyncQuestion.value).answer(true)
+            eventually { f.projects.activeId.value == "default" }
+            assertEquals("saved work", File(root, "work.txt").readText())
+
+            // An interrupted folder swap may be incomplete here, so only leaving is offered.
+            File(root, ".droide/saf_activation_pending.json").writeText("{")
+            leave()
+            f.changes.switch("default")
+            eventually { f.changes.notice.value != null }
+            assertNull(f.changes.folderSyncQuestion.value)
+            assertEquals(second.id, f.projects.activeId.value)
+            assertTrue(manifest.isFile)
+            assertEquals("saved work", File(root, "work.txt").readText())
+        }
+
     @Test fun exitStopsAWaitingChangeAndRefusesNewOnes() =
         fixture(Uri.parse("content://offline.example/tree/root")) { f ->
             val second = f.projects.add("Second")
@@ -187,4 +223,69 @@ class WorkspaceProjectChangesTest {
             assertEquals("default", f.projects.activeId.value)
             assertNotNull(f.coordinator.freezeTransitionsForExit())
         }
+
+    /** Serves one repository for an HTTPS address without a network. */
+    private class OfflineRemote(private val bundle: File) : org.eclipse.jgit.transport.TransportProtocol() {
+        override fun getName() = "offline fixture"
+        override fun canHandle(uri: org.eclipse.jgit.transport.URIish, local: org.eclipse.jgit.lib.Repository?, remote: String?) =
+            uri.scheme == "https" && uri.host == "offline.example"
+        override fun open(uri: org.eclipse.jgit.transport.URIish, local: org.eclipse.jgit.lib.Repository, remote: String?) =
+            org.eclipse.jgit.transport.TransportBundleStream(local, uri, bundle.inputStream())
+    }
+
+    private suspend fun offlineRemote(block: suspend (String) -> Unit) {
+        val directory = Files.createTempDirectory("clone-remote-").toFile()
+        val bundle = File(directory, "remote.bundle")
+        org.eclipse.jgit.api.Git.init().setDirectory(File(directory, "source")).setInitialBranch("main").call().use { git ->
+            File(directory, "source/README.md").writeText("cloned")
+            git.add().addFilepattern(".").call()
+            git.commit().setMessage("first").setSign(false).setAuthor("Test", "test@example.invalid").setCommitter("Test", "test@example.invalid").call()
+            val writer = org.eclipse.jgit.transport.BundleWriter(git.repository)
+            writer.include(git.repository.exactRef("refs/heads/main"))
+            writer.include("HEAD", git.repository.resolve("HEAD"))
+            bundle.outputStream().use { writer.writeBundle(org.eclipse.jgit.lib.NullProgressMonitor.INSTANCE, it) }
+        }
+        val protocol = OfflineRemote(bundle)
+        org.eclipse.jgit.transport.Transport.register(protocol)
+        try { block("https://offline.example/team/tool.git") }
+        finally { org.eclipse.jgit.transport.Transport.unregister(protocol); PathSecurity.deleteTreeNoFollow(directory) }
+    }
+
+    @Test fun aCloneIsReturnedToTheScreenThatStillWaits() = fixture { f ->
+        offlineRemote { url ->
+            val project = f.changes.clone("", url, null)
+            assertEquals("tool", project.name)
+            assertEquals("cloned", File(project.rootPath, "README.md").readText())
+            assertEquals(listOf("Default", "tool"), f.names())
+            assertNull(f.changes.notice.value)
+        }
+    }
+
+    @Test fun aCloneOutlivesItsScreenAndWaitsInTheProjectList() = fixture { f ->
+        offlineRemote { url ->
+            val clone = f.screen.launch(start = CoroutineStart.UNDISPATCHED) { f.changes.clone("Tool", url, null) }
+            f.screen.cancel(); clone.join()
+            eventually { f.changes.notice.value?.message == R.string.project_clone_ready }
+            assertEquals("Tool", f.changes.notice.value?.detail)
+            assertEquals("Default", f.projects.active()?.name)
+            assertEquals(listOf("Default", "Tool"), f.names())
+            assertTrue("Tool" in f.recent())
+            assertEquals("cloned", File(f.projects.projects.value.last().rootPath, "README.md").readText())
+        }
+    }
+
+    @Test fun anAbandonedCloneReportsThatItContinuesAndWhyItFailed() = fixture { f ->
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        f.projects.bindGitHubCredentialResolver { asked.complete(Unit); release.await(); throw java.io.IOException("Sign-in expired") }
+        val clone = f.screen.launch { f.changes.clone("", "https://github.com/droide-fixture/tool.git", null) }
+        asked.await()
+        f.screen.cancel(); clone.join()
+        assertEquals(R.string.project_clone_continues, f.changes.notice.value?.message)
+        assertEquals("tool", f.changes.notice.value?.detail)
+        release.complete(Unit)
+        eventually { f.changes.notice.value?.message == R.string.project_clone_result }
+        assertTrue(f.changes.notice.value?.detail.orEmpty().contains("Sign-in expired"))
+        assertEquals(listOf("Default"), f.names())
+    }
 }

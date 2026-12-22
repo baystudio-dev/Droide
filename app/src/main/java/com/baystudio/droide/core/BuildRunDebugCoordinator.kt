@@ -110,6 +110,9 @@ class BuildRunDebugCoordinator(
     }
 
      
+    /** Runs [work] to its end even when the screen that asked for it is recreated meanwhile. */
+    internal suspend fun <T> outliveCaller(work: suspend () -> T): T = awaitWorkspaceOperation(operationScope.async { work() })
+
     private fun foregroundWorkload(operation: Operation): DevelopmentExecutionPolicy.Workload? = when (operation) {
         Operation.BUILD_DEBUG,
         Operation.BUILD_RELEASE_APK,

@@ -3,10 +3,16 @@
     <string name="project_switch_failed">Tidak bisa pindah proyek: %1$s</string>
     <string name="project_open_failed">Tidak bisa membuka proyek: %1$s</string>
     <string name="project_create_result">Proyek baru: %1$s</string>
+    <string name="project_clone_result">Klon Git: %1$s</string>
+    <string name="project_clone_continues">%1$s masih dikloning. Proyeknya akan muncul di daftar proyek.</string>
+    <string name="project_clone_ready">%1$s selesai dikloning. Buka dari daftar proyek.</string>
     <string name="project_sync_pending_title">Tinggalkan %1$s saat sinkronisasi folder belum selesai?</string>
     <string name="project_sync_pending_note">Salinan proyek yang sudah disimpan tetap ada di perangkat ini. Droide akan mencoba folder tertaut lagi saat proyek dibuka kembali.</string>
     <string name="project_sync_pending_stay">Tetap di sini</string>
     <string name="project_sync_pending_leave">Pindah proyek</string>
+    <string name="project_open_unsynced_title">Buka %1$s tanpa menyinkronkan foldernya?</string>
+    <string name="project_open_unsynced_note">Kamu akan bekerja pada salinan proyek yang tersimpan di perangkat ini. Tidak ada yang ditimpa. Droide mencoba folder tertaut lagi saat proyek disegarkan, ditinggalkan, atau dibuka kembali.</string>
+    <string name="project_open_unsynced_open">Buka</string>
     <string name="project_missing_folders">Folder proyek ini sudah tidak ada: %1$s</string>
     <string name="project_missing_note">Kamu bisa mengeluarkannya dari daftar proyek lalu membuka Droide. Tidak ada berkas yang dihapus. Kalau foldernya kembali, pulihkan proyek dari bagian Tersimpan.</string>
     <string name="project_missing_default_note">Folder Default juga hilang. Droide akan membuat yang baru dan kosong.</string>

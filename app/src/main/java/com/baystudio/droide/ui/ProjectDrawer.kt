@@ -46,6 +46,7 @@ import com.baystudio.droide.core.ProjectManager
 import com.baystudio.droide.core.ProjectNotOpenedException
 import com.baystudio.droide.core.ProjectTemplateRegistry
 import com.baystudio.droide.core.ThemeFileIcons
+import com.baystudio.droide.core.runSuspendCatching
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
 
@@ -59,6 +60,7 @@ fun ProjectDrawer(
     onCreateProject: suspend (String, String) -> Pair<DroideProject, String?> = { name, template -> manager.createFromTemplate(name, template) },
     onDismiss: (() -> Unit)? = null,
     creationEdits: ProjectCreationEdits? = null,
+    onCloneProject: suspend (String, String, String?) -> DroideProject = { name, url, token -> manager.cloneFromGit(name, url, token = token) },
 ) {
     val recentProjects by manager.recentProjects.collectAsState()
     val otherProjects by manager.otherProjects.collectAsState()
@@ -451,7 +453,7 @@ fun ProjectDrawer(
                         cloning = true
                         cloneError = null
                         scope.launch {
-                            runCatching { manager.cloneFromGit(name, url, token = token.ifBlank { null }) }
+                            runSuspendCatching { onCloneProject(name, url, token.ifBlank { null }) }
                                 .onSuccess { project ->
                                     cloneToken = ""
                                     cloneUrl = ""

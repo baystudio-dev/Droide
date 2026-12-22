@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import com.baystudio.droide.core.ApplicationWorkAdmission
 import com.baystudio.droide.core.DroideProject
+import com.baystudio.droide.core.GitClonePolicy
 import com.baystudio.droide.core.ProjectNotOpenedException
 import com.baystudio.droide.core.SafMirrorPhase
 import com.baystudio.droide.core.SafMirrorProgress
@@ -26,9 +27,9 @@ internal class WorkspaceProjectChanges(owner: CoroutineScope, private val coordi
     /** One result nobody waited for. The current Activity shows it once. */
     class Notice(@StringRes val message: Int, val detail: String)
 
-    class FolderSyncQuestion(val project: String, val detail: String) {
+    class FolderSyncQuestion(val project: String, val detail: String, val opening: Boolean = false) {
         internal val decision = CompletableDeferred<Boolean>()
-        fun answer(leave: Boolean) { decision.complete(leave) }
+        fun answer(proceed: Boolean) { decision.complete(proceed) }
     }
 
     private val job = SupervisorJob(owner.coroutineContext.job)
@@ -46,7 +47,7 @@ internal class WorkspaceProjectChanges(owner: CoroutineScope, private val coordi
 
     fun switch(id: String) {
         scope.launch {
-            runSuspendCatching { coordinator.switchProject(id, ::confirmLeaving) }
+            runSuspendCatching { coordinator.switchProject(id, ::confirmOpening, ::confirmLeaving) }
                 .onFailure { report(R.string.project_switch_failed, it) }
         }
     }
@@ -73,13 +74,35 @@ internal class WorkspaceProjectChanges(owner: CoroutineScope, private val coordi
         }
     }
 
+    /** The caller opens the project while it still waits; otherwise it is only listed and announced. */
+    suspend fun clone(name: String, url: String, token: String?): DroideProject {
+        val shown = name.trim().ifBlank { GitClonePolicy.suggestProjectName(url) }
+        var waiting = true
+        val cloning = scope.async {
+            coordinator.projects.cloneFromGit(name, url, token = token).also { project ->
+                if (!waiting) runSuspendCatching { coordinator.projects.restoreToRecent(project.id) }
+            }
+        }
+        try {
+            return cloning.await()
+        } catch (left: CancellationException) {
+            waiting = false
+            if (cloning.isActive) _notice.value = Notice(R.string.project_clone_continues, shown)
+            cloning.invokeOnCompletion { failure ->
+                if (failure == null) _notice.value = Notice(R.string.project_clone_ready, shown)
+                else if (failure !is CancellationException) report(R.string.project_clone_result, failure)
+            }
+            throw left
+        }
+    }
+
     fun openFolder(uri: Uri) {
         if (!ApplicationWorkAdmission.isOpen || folderJob?.isActive == true) return
         _folderImport.value = SafMirrorProgress(SafMirrorPhase.PREPARING)
         folderJob = scope.launch {
             try {
                 runSuspendCatching {
-                    coordinator.addSafProject(uri, deferUnavailable = ::confirmLeaving, onProgress = { _folderImport.value = it })
+                    coordinator.addSafProject(uri, openUnsynced = ::confirmOpening, deferUnavailable = ::confirmLeaving, onProgress = { _folderImport.value = it })
                 }.onFailure { report(R.string.project_open_failed, it) }
             } finally { _folderImport.value = null }
         }
@@ -98,8 +121,11 @@ internal class WorkspaceProjectChanges(owner: CoroutineScope, private val coordi
         _notice.value = Notice(message, failure.message.orEmpty())
     }
 
-    private suspend fun confirmLeaving(project: String, failure: Exception): Boolean {
-        val question = FolderSyncQuestion(project, failure.message.orEmpty().take(300))
+    private suspend fun confirmLeaving(project: String, failure: Exception) = confirm(project, failure, opening = false)
+    private suspend fun confirmOpening(project: String, failure: Exception) = confirm(project, failure, opening = true)
+
+    private suspend fun confirm(project: String, failure: Exception, opening: Boolean): Boolean {
+        val question = FolderSyncQuestion(project, failure.message.orEmpty().take(300), opening)
         _folderSyncQuestion.value = question
         try { return question.decision.await() } finally { _folderSyncQuestion.compareAndSet(question, null) }
     }

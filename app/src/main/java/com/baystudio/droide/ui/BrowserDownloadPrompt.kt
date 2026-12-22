@@ -1,5 +1,6 @@
 package com.baystudio.droide.ui
 
+import android.content.Context
 import android.text.format.Formatter
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Row
@@ -13,34 +14,33 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.baystudio.droide.R
 import com.baystudio.droide.core.AgentBrowserController
 import com.baystudio.droide.core.BrowserBlobDownload
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import com.baystudio.droide.core.BrowserTransfers
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun BrowserDownloadPrompt(controller: AgentBrowserController, view: WebView?, presented: Boolean, onStatus: (String) -> Unit) {
     val context = LocalContext.current.applicationContext
-    val scope = rememberWorkspaceCoroutineScope()
     val request by controller.pendingDownload.collectAsState()
-    var transfer by remember(view) { mutableStateOf<Job?>(null) }
-    DisposableEffect(view) { onDispose { transfer?.cancel() } }
-    if (presented && transfer?.isActive == true) {
+    val saving by controller.downloads.active.collectAsState()
+    val outcome by controller.downloads.outcome.collectAsState()
+    LaunchedEffect(outcome) {
+        outcome?.let { finished ->
+            onStatus(finished.message(context))
+            controller.downloads.consume(finished)
+        }
+    }
+    if (presented && saving) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.browser_download_saving), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { transfer?.cancel() }) { Text(stringResource(android.R.string.cancel)) }
+            TextButton(onClick = { controller.downloads.cancel() }) { Text(stringResource(android.R.string.cancel)) }
         }
         return
     }
@@ -53,23 +53,23 @@ internal fun BrowserDownloadPrompt(controller: AgentBrowserController, view: Web
         title = { Text(stringResource(R.string.browser_download_title)) }, text = { Text(details) },
         dismissButton = { TextButton(onClick = { controller.dismissDownload(offer) }) { Text(stringResource(android.R.string.cancel)) } },
         confirmButton = { TextButton(onClick = {
-            if (controller.acceptDownload(offer, view)) {
-                transfer = scope.launch(Dispatchers.Main.immediate) {
-                    try {
-                        file.save(context) { output ->
-                            BrowserBlobDownload.copy(view, file, output) { controller.isReviewIdentityCurrent(offer.document) }
-                        }
-                        onStatus(context.getString(R.string.browser_download_saved, file.fileName))
-                    } catch (_: TimeoutCancellationException) {
-                        onStatus(context.getString(R.string.browser_download_timeout))
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        val code = failure.message?.takeIf { it.matches(Regex("Download returned HTTP [0-9]{3}")) }
-                        val message = context.getString(R.string.browser_download_failed)
-                        onStatus(listOfNotNull(message, code).joinToString(" · "))
-                    } finally { transfer = null }
-                }
-            }
+            if (controller.acceptDownload(offer, view)) controller.downloads.start(file.fileName, saveDownload(context, controller, offer, view))
         }) { Text(stringResource(R.string.browser_download_save)) } })
+}
+
+/** Only a file generated inside the page needs its view; a network download must not keep a replaced one alive. */
+private fun saveDownload(context: Context, controller: AgentBrowserController,
+    offer: AgentBrowserController.PendingDownload, view: WebView): suspend () -> Unit {
+    val file = offer.file
+    if (!file.generated) return { file.save(context) { error("This download has no page data") } }
+    return { file.save(context) { output ->
+        BrowserBlobDownload.copy(view, file, output) { controller.isReviewIdentityCurrent(offer.document) }
+    } }
+}
+
+private fun BrowserTransfers.Outcome.message(context: Context): String = when (val cause = failure) {
+    null -> context.getString(R.string.browser_download_saved, fileName)
+    is TimeoutCancellationException -> context.getString(R.string.browser_download_timeout)
+    else -> listOfNotNull(context.getString(R.string.browser_download_failed),
+        cause.message?.takeIf { it.matches(Regex("Download returned HTTP [0-9]{3}")) }).joinToString(" · ")
 }

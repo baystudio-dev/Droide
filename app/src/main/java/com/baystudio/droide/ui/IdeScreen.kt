@@ -85,6 +85,7 @@ internal fun IdeScreen(
     onEditorStatusBarChange: (EditorStatusBarRequest) -> Unit,
     onPickSaf: () -> Unit, safLinked: Boolean, onReconcileSaf: suspend () -> String?,
     onProjectSwitch: (String) -> Unit, onProjectCreate: suspend (String, String) -> Pair<DroideProject, String?>,
+    onProjectClone: suspend (String, String, String?) -> DroideProject,
     onPermissionRuleChange: suspend (String, PermEffect) -> PermissionPolicyDocument,
     onNotificationSettings: () -> Unit = {},
     onExitSession: (() -> Unit)? = null,
@@ -141,13 +142,14 @@ internal fun IdeScreen(
     val browserPlacement = remember(agentBrowser, workspaceKey) { WorkspaceBrowserPlacement() }
     val browserRetention by (if (viewingAgentTab) agentBrowser else userBrowser).retention.collectAsState()
     val commitDraft = rememberSaveable(workspaceKey) { mutableStateOf("") }
-    var runnerMsg by remember(workspaceKey) { mutableStateOf<String?>(null) }
-    var runnerPath by remember(workspaceKey) { mutableStateOf<String?>(null) }
-    var androidBuildDiagnostics by remember(workspaceKey) { mutableStateOf<List<BuildDiagnostic>>(emptyList()) }
-    var lastAndroidApk by remember(workspaceKey) { mutableStateOf<File?>(null) }
-    var androidOutputTitle by remember(workspaceKey) { mutableStateOf("Android Output") }
-    var androidOutputText by remember(workspaceKey) { mutableStateOf("") }
-    var showAndroidOutput by remember(workspaceKey) { mutableStateOf(false) }
+    val output = editorState.executionOutput
+    var runnerMsg by output::runText
+    val runnerPath by output::runPath
+    val androidBuildDiagnostics by output::diagnostics
+    val lastAndroidApk by output::apk
+    var androidOutputTitle by output::title
+    var androidOutputText by output::text
+    var showAndroidOutput by output::sheetOpen
     val ctx = LocalContext.current
     val workbenchRead = rememberPreferenceReadRecovery(ctx, WorkbenchPreferences.Snapshot()) { WorkbenchPreferences.flow(ctx) }
     val workbenchPrefs = workbenchRead.state.value
@@ -566,38 +568,28 @@ internal fun IdeScreen(
     suspend fun prepareExecution(): Pair<String, Throwable>? =
         saves.prepareExecution(recoveryAvailability) { persistEditorState() }.continuationFailure()
     suspend fun workstationSupported(): Boolean { if (deviceBridgeState.supported) return true; snackbarHostState.showSnackbar("Wireless Debugging requires Android 11 or newer. Local Linux Run and Tasks remain available on supported ARM64 devices."); return false }
-    suspend fun runAndroidTask(
-        title: String,
-        action: suspend () -> AndroidDevelopmentManager.BuildResult,
-    ): AndroidDevelopmentManager.BuildResult? {
+    LaunchedEffect(output) {
+        snapshotFlow { output.outcome }.collect { finished ->
+            if (finished == null) return@collect
+            output.outcome = null
+            when (finished.show) {
+                ExecutionOutput.Show.OUTPUT_PANEL -> { bottomToolName = DroideBottomTool.Output.name; bottomPanelVisible = true }
+                ExecutionOutput.Show.PROBLEMS -> showProblems = true
+                ExecutionOutput.Show.DEBUGGER -> workspaceTab = 5
+                null -> Unit
+            }
+            if (finished.message != null) launch { snackbarHostState.showSnackbar(finished.message) }
+        }
+    }
+    suspend fun runAndroidTask(title: String, action: suspend () -> AndroidDevelopmentManager.BuildResult) {
         val saveFailure = prepareExecution()
         if (saveFailure != null) {
             snackbarHostState.showSnackbar("Build cancelled: save needs attention for ${saveFailure.first}: ${saveFailure.second.message}")
-            return null
+            return
         }
         // Do not delay execution for the snackbar's display duration after save admission.
         scope.launch { snackbarHostState.showSnackbar("$title started") }
-        val result = runSuspendCatching { action() }.getOrElse { error ->
-            androidOutputTitle = title
-            androidOutputText = error.stackTraceToString().takeLast(300_000)
-            showAndroidOutput = true
-            snackbarHostState.showSnackbar("$title failed: ${error.userMessage()}")
-            return null
-        }
-        androidBuildDiagnostics = result.diagnostics
-        androidOutputTitle = title
-        androidOutputText = result.output
-        result.localArtifacts.firstOrNull { it.extension.equals("apk", ignoreCase = true) }?.let { lastAndroidApk = it }
-        val seconds = result.durationMs / 1000.0
-        if (result.success) {
-            val artifactText = if (result.localArtifacts.isEmpty()) "" else " · ${result.localArtifacts.size} artifact(s)"
-            snackbarHostState.showSnackbar("$title succeeded in ${"%.1f".format(seconds)}s$artifactText")
-        } else {
-            showProblems = result.diagnostics.isNotEmpty()
-            showAndroidOutput = result.diagnostics.isEmpty()
-            snackbarHostState.showSnackbar("$title failed (exit ${result.exitCode}) · ${result.diagnostics.size} problem(s)")
-        }
-        return result
+        execution.outliveCaller { output.build(title, action) }
     }
     suspend fun runCurrentFile(runPath: String, presentAsSheet: Boolean = true) {
         if (runPath.isBlank()) { snackbarHostState.showSnackbar("Open a file first"); return }
@@ -624,32 +616,13 @@ internal fun IdeScreen(
                 .onFailure { snackbarHostState.showSnackbar("Preview failed: ${it.message}") }
             return
         }
-        runSuspendCatching { execution.runFileResult(runPath) }
-            .onSuccess { result ->
-                runnerMsg = result.output
-                runnerPath = runPath
-                val status = when {
-                    result.timedOut -> "Timed out"
-                    result.exitCode != null -> "Exit ${result.exitCode}"
-                    else -> "Could not start"
-                }
-                androidOutputTitle = "Run: ${runPath.substringAfterLast('/')} · $status"
-                androidOutputText = result.output
-                if (presentAsSheet) showAndroidOutput = true else { bottomToolName = DroideBottomTool.Output.name; bottomPanelVisible = true }
-            }
-            .onFailure { snackbarHostState.showSnackbar("Run failed: ${it.message}") }
+        execution.outliveCaller { output.runFile(runPath, presentAsSheet) { execution.runFileResult(runPath) } }
     }
     suspend fun lintCurrentFile(path: String) {
         if (!SourceFileLint.supports(path)) { snackbarHostState.showSnackbar("Open a supported source file to run lint"); return }
         val failure = prepareExecution()
         if (failure != null) { snackbarHostState.showSnackbar("Cannot check: save needs attention for ${failure.first}"); return }
-        runSuspendCatching { execution.lintFile(path) }
-            .onSuccess { result ->
-                androidOutputTitle = if (path.endsWith(".go", true)) "Go vet: ${path.substringBeforeLast('/', ".")}" else "Lint: ${path.substringAfterLast('/')}"
-                androidOutputText = result.output
-                showAndroidOutput = true
-            }
-            .onFailure { snackbarHostState.showSnackbar("Lint failed: ${it.message}") }
+        execution.outliveCaller { output.lint(path) { execution.lintFile(path) } }
     }
     suspend fun debugAndroidApp() { if (!workstationSupported()) return
         val failure = prepareExecution()
@@ -657,16 +630,8 @@ internal fun IdeScreen(
             snackbarHostState.showSnackbar("Debug cancelled: save needs attention for ${failure.first}: ${failure.second.message}")
             return
         }
-        runSuspendCatching { execution.debugAndroid(activeFile) }
-            .onSuccess { result ->
-                androidBuildDiagnostics = result.build.diagnostics
-                androidOutputTitle = "Android: Debug App"
-                androidOutputText = result.build.output
-                lastAndroidApk = result.apk
-                workspaceTab = 5
-                snackbarHostState.showSnackbar("Attached ${result.configuration.name} to PID ${result.launch.pid}")
-            }
-            .onFailure { if (it.message?.contains("DAP adapter", ignoreCase = true) == true) workspaceTab = 5; snackbarHostState.showSnackbar("Android debug failed: ${it.message}") }
+        val path = activeFile
+        execution.outliveCaller { output.debug { execution.debugAndroid(path) } }
     }
     suspend fun installAndRunAndroid(onConnectedDevice: Boolean = false) {
         if (onConnectedDevice && !workstationSupported()) return
@@ -675,27 +640,9 @@ internal fun IdeScreen(
             snackbarHostState.showSnackbar("Install/Run cancelled: save needs attention for ${failure.first}: ${failure.second.message}")
             return
         }
-        runSuspendCatching {
-            if (onConnectedDevice) execution.installAndRun() else execution.runAndroidOnThisDevice()
+        execution.outliveCaller {
+            output.installAndRun { if (onConnectedDevice) execution.installAndRun() else execution.runAndroidOnThisDevice() }
         }
-            .onSuccess { result ->
-                result.build?.let { build ->
-                    androidBuildDiagnostics = build.diagnostics
-                    androidOutputTitle = "Android: Install & Run"
-                    androidOutputText = build.output
-                }
-                result.apk?.let { lastAndroidApk = it }
-                when {
-                    result.launchMessage != null -> snackbarHostState.showSnackbar(result.launchMessage)
-                    result.build?.success == false -> {
-                        showProblems = result.build.diagnostics.isNotEmpty()
-                        showAndroidOutput = result.build.diagnostics.isEmpty()
-                        snackbarHostState.showSnackbar("Install/Run stopped because the debug build failed")
-                    }
-                    else -> snackbarHostState.showSnackbar("No installable debug APK was produced")
-                }
-            }
-            .onFailure { snackbarHostState.showSnackbar("Install/Run failed: ${it.message}") }
     }
     suspend fun loadAndroidLogcat(presentAsSheet: Boolean = true) {
         runSuspendCatching { androidDevelopment.logs() }
@@ -1682,6 +1629,7 @@ internal fun IdeScreen(
                 onCreateProject = { name, template ->
                     onProjectCreate(name, template).also { drawer = false }
                 },
+                onCloneProject = onProjectClone,
                 onDismiss = dismiss,
             )
         }

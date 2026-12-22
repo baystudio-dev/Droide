@@ -1439,6 +1439,10 @@ class SafMirror(private val context: Context, treeUri: String, private val local
         return roots.toSet()
     }
 
+    /** The saved project copy is complete: it was synchronized before and no local folder swap was interrupted. */
+    internal fun canOpenUnsynchronized(): Boolean =
+        File(localRoot, ".droide/saf_manifest.json").isFile && runCatching { !checkPendingActivation(null) }.getOrDefault(false)
+
     /** Evidence is a blocker only; paths in this record never authorize cleanup or rollback. */
     private fun checkPendingActivation(paths: List<String>?): Boolean {
         val record = try {

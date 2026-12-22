@@ -45,6 +45,9 @@ suites=(
     core.GitProfessionalWorkflowTest
     core.FileRepositoryDiscoveryStatusTest
     core.WorkspaceSearchMatcherBudgetTest
+    core.BrowserTransfersTest
+    ui.BrowserDownloadPromptTest
+    ui.ExecutionOutputTest
     ui.GitPanelReadActionsTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.

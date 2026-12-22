@@ -197,6 +197,7 @@ class AgentBrowserController internal constructor(
     internal class PendingDownload(val file: BrowserDownload, val document: DocumentIdentity)
     private val downloadOffers = MutableStateFlow<PendingDownload?>(null)
     internal val pendingDownload = downloadOffers.asStateFlow()
+    internal val downloads = BrowserTransfers()
 
     internal fun dismissDownload(offer: PendingDownload) = synchronized(lock) {
         downloadOffers.compareAndSet(offer, null)
@@ -315,12 +316,14 @@ class AgentBrowserController internal constructor(
     fun requestStopForExit() {
         checkMainThread()
         exitRequested = true
+        downloads.close()
         setKeepActive(false, cancelActive = true)
     }
 
     suspend fun stopForExit() {
         requestStopForExit()
         retentionState.first { it.activeOperations == 0 && !it.stopping }
+        downloads.closeAndJoin()
     }
 
     /** False means the caller must obtain confirmation before stopping browser work. */

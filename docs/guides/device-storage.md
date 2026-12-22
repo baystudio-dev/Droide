@@ -63,6 +63,10 @@ Move pins the observed source and checks its path identity. On a volume without 
 
 Shared Android storage does not guarantee POSIX permissions, executable files, symlinks or locking. Use the private project/workstation for native builds and install runtimes on demand as before.
 
+## Linked folders
+
+A project opened from an Android folder works on a private copy that Droide synchronizes with that folder. When synchronization cannot finish, because of a conflict, a symbolic link, lost access or an unavailable provider, you can still leave the project. Changes that were not copied stay in Droide. When you open the project again and synchronization fails, Droide offers to open the saved copy without syncing. This is not offered after an interrupted exchange of the copy, because that has to be completed first. Droide never picks a side of a conflict for you.
+
 ## Android Files integration
 
 The separate **Show project in Android Files** switch publishes one project through a read-only `DocumentsProvider`. Android grants access through its picker. Opaque document IDs are bound to persisted project directory identity; unsharing and resharing produces new IDs. No runtime, workspace restoration, foreground service or Ubuntu setup is started by provider queries.

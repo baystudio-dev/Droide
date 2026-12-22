@@ -780,6 +780,7 @@ data class EditorWorkspacePathMutation(
 class EditorWorkspaceState {
     // Shared by the retained document authority and all screen/shortcut Save coordinators.
     internal val saveMutex = kotlinx.coroutines.sync.Mutex()
+    internal val executionOutput = ExecutionOutput()
     internal val pendingAgentSaves = linkedMapOf<String, String>()
 
     /** Serializes final absent-target check with all document registration/path remap,

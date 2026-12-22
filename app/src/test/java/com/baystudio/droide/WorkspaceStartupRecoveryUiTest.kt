@@ -90,6 +90,16 @@ class WorkspaceStartupRecoveryUiTest {
         compose.runOnIdle { assertTrue(runBlocking { question.decision.await() }) }
     }
 
+    @Test fun openingWithoutSyncIsAskedInItsOwnWords() {
+        val question = WorkspaceProjectChanges.FolderSyncQuestion("Notes", "Both sides changed notes.txt", opening = true)
+        compose.setContent { MaterialTheme { FolderSyncQuestionDialog(question) } }
+        compose.onNodeWithText("Open Notes without syncing its folder?").assertExists()
+        compose.onNodeWithText("Both sides changed notes.txt").assertExists()
+        compose.onNodeWithText("Switch project").assertDoesNotExist()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertFalse(runBlocking { question.decision.await() }) }
+    }
+
     @Test fun recoveryPaneExplainsReasonWithoutMarketplaceOrLifecycleRefreshAccess() {
         val root = Files.createTempDirectory("recovery-pane-").toFile()
         val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
