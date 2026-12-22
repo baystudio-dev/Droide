@@ -1622,6 +1622,8 @@ adcfe8f9d3612dc4d130032287cd76ae1d4beba4cdd9ecc35c466f4a0232aa01  third_party/ka
 b55c7634c3f147d3b1fa5db7ba0bb7a463c0a6ec8b02ecd672476429735fd9bd  third_party/kadb/mdns-source/commonMain/com/flyfishxu/kadb/mdns/internal/MdnsServiceTypeParser.kt
 1c3db14831eb78fc8a809306efe233049f288d0a4c3211bdda0ccb0b06b62abc  third_party/native-engines/source-build/manifest.json
 64f03bd3d3f7d65fffe81ae06b89d4f8676126ee33bcad5e0c6175eb60e15104  third_party/native-engines/source-build/patches/0001-provide-sysv-shared-memory-under-the-android-linker.patch
+af7f9e0ccea769a7dc0b5a410a0921fd5c0d07235b2e84ed8215ffa7d1ae1947  third_party/native-engines/source-build/patches/0002-keep-files-when-hard-links-fail-or-share-a-name.patch
+6f83e3c79be0a0b7bb008f4b00657f5bb0e6e5c14321a6b57e18801b1b168ec9  third_party/native-engines/source-build/patches/0003-copy-hard-links-in-the-project-directory.patch
 0ffa6454acbe7e410ac6f0007df83b9b3161fe55484c1f4b87487c0f2d228a6d  third_party/native-engines/source-build/proot/COPYING
 ba0cae195ddcbc4c405b8aa9fdd822ef44fecac4dc6246c0e21cd8e3774ecb68  third_party/native-engines/source-build/proot/src/.check_process_vm.c
 92c0511279590d6f0d4f193eb46b19a35654db39be3575d24d894070c05aef7f  third_party/native-engines/source-build/proot/src/.check_seccomp_filter.c

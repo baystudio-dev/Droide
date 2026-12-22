@@ -705,6 +705,8 @@ Read `storage` for opt-in shared-file access, Android Files project exposure, te
 **Observe before concluding**
 A successful action has a specific scope: saved document version, completed process, published review, stored conversation, exported artifact, or accepted remote request. File watchers help refresh views but do not prove that concurrent data stayed unchanged. Preserve uncertain writes and recovery records. See `diagnostics` for evidence collection and `lifecycle` for startup/Exit behavior.
 
+Android has no hard links, so Droide provides them. Inside Ubuntu, both names share one file. In the project folder, `ln` and package managers get a separate copy, so the editor, Git panel and exports can read every file; editing one name does not change the other.
+
 ## 26. Browser interaction and troubleshooting
 
 **Browser interaction workflow**
