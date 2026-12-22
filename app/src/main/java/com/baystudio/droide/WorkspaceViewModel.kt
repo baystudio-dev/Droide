@@ -2,6 +2,7 @@ package com.baystudio.droide
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import com.baystudio.droide.core.DroideProject
 import com.baystudio.droide.core.EditorRecoveryRequest
 import com.baystudio.droide.core.WorkspaceRuntime
 import com.baystudio.droide.core.WorkspaceFailureEvent
@@ -15,6 +16,9 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     val initError get() = host.initError
     internal val emptySetupGeneration get() = host.emptySetupGeneration
     internal fun finishEmptySetup(generation: String) = host.initializeWorkspace(reviewedGeneration = generation)
+    internal val missingProjects get() = host.missingProjects
+    internal fun removeMissingProjects(reviewed: List<DroideProject>) = host.initializeWorkspace(reviewedMissing = reviewed)
+    internal val projectChanges get() = host.projectChanges
     internal val environmentSetup get() = host.environmentSetup
     internal val runtimeFailure get() = host.runtimeFailure
     internal fun consumeRuntimeFailure(event: WorkspaceFailureEvent) = host.consumeRuntimeFailure(event)

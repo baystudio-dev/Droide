@@ -252,7 +252,8 @@ class WorkspaceCoordinator internal constructor(
         _runtime.value?.reconcileSaf()
     }
 
-    suspend fun init(requestedMode: WorkspaceStartupMode = WorkspaceStartupMode.NORMAL, emptySetupGeneration: String? = null) = transitionMutex.withLock {
+    suspend fun init(requestedMode: WorkspaceStartupMode = WorkspaceStartupMode.NORMAL, emptySetupGeneration: String? = null,
+                     reviewedMissing: List<DroideProject>? = null) = transitionMutex.withLock {
         ApplicationWorkAdmission.requireOpen()
         // Activity recreation/retry must not construct a second live runtime over the same workspace.
         if (_runtime.value != null) return@withLock
@@ -299,7 +300,7 @@ class WorkspaceCoordinator internal constructor(
                 }
             }
             stage(WorkspaceStartupPhase.PROJECT_CATALOG, WorkspaceStartupPolicy.PROJECT_CATALOG_TIMEOUT_MS) {
-                step(WorkspaceStartupStep.PROJECT_STORE) { projects.init(readOnlyExisting = builtinsOnly, emptySetupGeneration = emptySetupGeneration) }
+                step(WorkspaceStartupStep.PROJECT_STORE) { projects.init(builtinsOnly, emptySetupGeneration, reviewedMissing) }
             }
             val active = projects.active() ?: error("No active project")
             var recoveredFrom: Throwable? = null
@@ -415,14 +416,15 @@ class WorkspaceCoordinator internal constructor(
 
 
     suspend fun createProjectFromTemplateAndSwitch(name: String, templateId: String,
-        deferUnavailable: (suspend (String, Exception) -> Boolean)? = null): Pair<DroideProject, String?> =
+        deferUnavailable: (suspend (String, Exception) -> Boolean)? = null,
+        onRegistered: (DroideProject) -> Unit = {}): Pair<DroideProject, String?> =
         transitionMutex.withLock {
         ApplicationWorkAdmission.requireOpen()
             projects.requireSelectionCertain()
             val current = _runtime.value
             awaitEditorHandoff(current)
             current?.reconcileSaf(deferUnavailable)
-            val created = projects.createFromTemplate(name, templateId)
+            val created = projects.createFromTemplate(name, templateId, onRegistered)
             val project = created.first
             val prepared = buildRuntime(project, refreshSaf = true)
             commitPrepared(current, prepared)
@@ -833,10 +835,11 @@ class WorkspaceCoordinator internal constructor(
                     runSuspendCatching { previous.shutdownGracefully() }
                         .onFailure { Log.w("DroideWorkspace", "Previous workspace cleanup failed after committed swap", it) }
                 }
+                // Optional presentation follows the irrevocable runtime/service handover. Publication disposes the
+                // screen that asked for it, so its cancellation must not keep the opened project out of Recent.
+                if (selectionChanged) projects.recordSelectedProject(next.project.id)
             }
         }
-        // Optional presentation follows the irrevocable runtime/service handover.
-        if (selectionChanged) projects.recordSelectedProject(next.project.id)
     }
 
     private fun seedDefaultFiles(project: DroideProject, root: File) {

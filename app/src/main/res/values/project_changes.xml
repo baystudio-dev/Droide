@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="project_switch_failed">Cannot switch project: %1$s</string>
+    <string name="project_open_failed">Cannot open project: %1$s</string>
+    <string name="project_create_result">New project: %1$s</string>
+    <string name="project_sync_pending_title">Leave %1$s with folder sync pending?</string>
+    <string name="project_sync_pending_note">Your saved project copy stays on this device. Droide will retry the linked folder when you reopen it.</string>
+    <string name="project_sync_pending_stay">Stay here</string>
+    <string name="project_sync_pending_leave">Switch project</string>
+    <string name="project_missing_folders">These project folders no longer exist: %1$s</string>
+    <string name="project_missing_note">You can take them off the project list and open Droide. No files are deleted. If a folder comes back, restore the project from Stored projects.</string>
+    <string name="project_missing_default_note">The Default folder is gone too. Droide will create a new, empty one.</string>
+    <string name="project_missing_only_default_note">The Default folder is gone. Droide can create a new, empty one and open. Your other projects stay as they are.</string>
+    <string name="project_missing_remove">Remove from list and open Droide</string>
+    <string name="project_missing_new_default">Create an empty Default and open Droide</string>
+</resources>

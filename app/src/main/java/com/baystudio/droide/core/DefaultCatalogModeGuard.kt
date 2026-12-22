@@ -41,6 +41,9 @@ internal class DefaultCatalogModeGuard(private val app: File) {
         }
     }
 
+    /** Only after this process itself moved the finished first-registration records aside. */
+    @Synchronized fun storageRetired() { storageIdentity = null }
+
     private fun attributesOrAbsent(file: File): BasicFileAttributes? = try {
         Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
     } catch (_: NoSuchFileException) { null }

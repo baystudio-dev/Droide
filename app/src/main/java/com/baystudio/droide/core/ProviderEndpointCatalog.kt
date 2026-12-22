@@ -21,6 +21,9 @@ object ProviderEndpointCatalog {
     private const val MAX_CONFIGURED_PROVIDERS = 32
     private val json = Json { ignoreUnknownKeys = false }
 
+    /** Configured by one workspace, so other projects may not know it. */
+    internal fun isProjectProvider(id: String): Boolean = id.startsWith("custom.", ignoreCase = true)
+
     private val localBuiltins = listOf(
         AiProvider(
             id = "ollama",

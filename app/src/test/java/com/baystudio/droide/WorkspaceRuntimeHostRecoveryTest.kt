@@ -58,6 +58,35 @@ class WorkspaceRuntimeHostRecoveryTest {
         assertTrue("Fixture did not settle", condition())
     }
 
+    @Test fun aMissingFolderIsReviewedOnceAndDroideOpensWithoutIt() {
+        val application = RuntimeEnvironment.getApplication() as FixtureApplication
+        File(root, "models-dev/api.json").apply { parentFile!!.mkdirs() }.writeText("""{"fixture":{"id":"fixture","models":{}}}""")
+        File(root, "models-dev/cache.meta").writeText("fetchedAtMs=${System.currentTimeMillis()}")
+        val default = DroideProject("default", "Default", File(root, "projects/default").apply { mkdirs() }.path)
+        val gone = DroideProject("p-gone", "Gone", File(root, "projects/p-gone").path)
+        val store = FileProjectStore(root)
+        runBlocking { store.save(listOf(default, gone)); store.saveActiveId(gone.id) }
+        val host = WorkspaceRuntimeHost(application, isApplicationVisible = { false }) { context, scope, timers ->
+            WorkspaceCoordinator(context, scope, ProjectManager(root), browserApplicationTimers = timers,
+                deviceBridge = DeviceBridgeManager(context, scope, DeviceBridgeDependencies(
+                    configureIdentity = {}, create = { error("No transport") }, pair = { _, _, _ -> error("No pairing") },
+                    discovery = { error("No discovery") })),
+                processReconciliation = { 0 }, initialUbuntuPreparation = {})
+        }
+        try {
+            await { host.initError.value != null }
+            assertEquals(listOf(gone), host.missingProjects.value)
+            host.initializeWorkspace(reviewedMissing = listOf(default))
+            assertNotNull(host.initError.value)
+            host.initializeWorkspace(reviewedMissing = host.missingProjects.value)
+            await { host.coordinator.runtime.value != null }
+            assertNull(host.initError.value)
+            assertTrue(host.missingProjects.value.isEmpty())
+            assertEquals("default", host.coordinator.projects.activeId.value)
+            assertEquals(listOf("p-gone"), host.coordinator.projects.storedProjects.value.map { it.id })
+        } finally { host.close() }
+    }
+
     @Test fun processOwnerKeepsSameDirtyEditorAndModeAcrossEitherRetryRequest() {
         val application = RuntimeEnvironment.getApplication() as FixtureApplication
         val projectRoot = File(root, "projects/existing").apply { mkdirs() }

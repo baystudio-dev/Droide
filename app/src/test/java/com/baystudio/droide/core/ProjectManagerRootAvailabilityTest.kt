@@ -187,6 +187,86 @@ class ProjectManagerRootAvailabilityTest {
         assertEquals(before, snapshot(File(project.rootPath)))
     }
 
+    @Test fun reviewedMissingFoldersLeaveTheListWithoutTouchingOtherProjects() = fixture { f ->
+        val kept = f.project("default")
+        val gone = f.project("p-gone", "custom-workspace")
+        val removed = f.project("p-stored")
+        f.catalog(listOf(kept, gone), gone.id)
+        val retained = f.retain(File(gone.rootPath))
+        val stored = snapshot(File(removed.rootPath))
+        val keptFiles = snapshot(File(kept.rootPath))
+        val missing = f.missing()
+        assertEquals(listOf(gone), missing)
+
+        val manager = ProjectManager(f.app)
+        manager.init(reviewedMissing = missing)
+
+        assertEquals("default", manager.activeId.value)
+        assertEquals(listOf(kept), manager.recentProjects.value)
+        assertEquals(listOf(gone.copy(workspaceRemoved = true)), manager.storedProjects.value)
+        assertFalse(File(gone.rootPath).exists())
+        assertEquals(keptFiles, snapshot(File(kept.rootPath)))
+        assertEquals(stored, snapshot(File(removed.rootPath)))
+        ProjectManager(f.app).init()
+        // The record stays usable once the original folder comes back.
+        Files.move(retained.toPath(), File(gone.rootPath).toPath())
+        assertEquals(gone, manager.restoreWorkspace(gone.id))
+        assertEquals("source for p-gone", File(gone.rootPath, "source.kt").readText())
+    }
+
+    @Test fun reviewedMissingDefaultStartsEmptyAndKeepsTheOpenProject() = fixture { f ->
+        val default = f.project("default")
+        val open = f.project("p-open")
+        f.catalog(listOf(default, open), open.id)
+        f.retain(File(default.rootPath))
+        val before = snapshot(File(open.rootPath))
+        val manager = ProjectManager(f.app)
+
+        manager.init(reviewedMissing = f.missing())
+
+        assertEquals(open.id, manager.activeId.value)
+        assertEquals(listOf(default, open), manager.projects.value)
+        assertEquals(emptyList<String>(), File(default.rootPath).list()!!.toList())
+        assertEquals(before, snapshot(File(open.rootPath)))
+    }
+
+    @Test fun reviewedLossOfTheWholeContainerStillOpensDefault() = fixture { f ->
+        val default = f.project("default")
+        val other = f.project("p-other")
+        f.catalog(listOf(default, other), other.id)
+        f.retain(f.projects)
+        val manager = ProjectManager(f.app)
+        manager.init(reviewedMissing = f.missing())
+        assertEquals("default", manager.activeId.value)
+        assertTrue(File(default.rootPath).isDirectory)
+        assertEquals(listOf(other.id), manager.storedProjects.value.map { it.id })
+    }
+
+    @Test fun aFolderLostAfterTheReviewIsShownAgainInsteadOfRemoved() = fixture { f ->
+        val default = f.project("default")
+        val first = f.project("p-first")
+        val second = f.project("p-second")
+        f.catalog(listOf(default, first, second), default.id)
+        f.retain(File(first.rootPath))
+        val reviewed = f.missing()
+        f.retain(File(second.rootPath))
+        val before = snapshot(f.base)
+        val failure = runCatching { ProjectManager(f.app).init(reviewedMissing = reviewed) }.exceptionOrNull()
+        assertEquals(listOf(first, second), (failure as MissingProjectFolders).projects)
+        assertEquals(before, snapshot(f.base))
+    }
+
+    @Test fun aFileOrInterruptedDeletionIsNeverOfferedAsAMissingFolder() = fixture { f ->
+        val project = f.project("p-owned")
+        f.catalog(listOf(project), project.id)
+        f.retain(File(project.rootPath))
+        File(project.rootPath).writeText("foreign regular file")
+        assertFalse(runCatching { ProjectManager(f.app).init() }.exceptionOrNull() is MissingProjectFolders)
+        assertTrue(File(project.rootPath).delete())
+        f.projects.resolve(".delete-${project.id}").mkdir()
+        assertFalse(runCatching { ProjectManager(f.app).init() }.exceptionOrNull() is MissingProjectFolders)
+    }
+
     private class Fixture(val base: File, val app: File, val control: File, val projects: File) {
         fun project(id: String, leaf: String = id): DroideProject {
             val root = projects.resolve(leaf).apply { check(mkdir()) }
@@ -226,6 +306,9 @@ class ProjectManagerRootAvailabilityTest {
             Files.move(root.toPath(), target.toPath())
             return target
         }
+
+        suspend fun missing(): List<DroideProject> =
+            (runCatching { ProjectManager(app).init() }.exceptionOrNull() as MissingProjectFolders).projects
 
         suspend fun assertNormalRejected(project: DroideProject) {
             val manager = ProjectManager(app)

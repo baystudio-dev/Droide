@@ -41,7 +41,6 @@ import androidx.core.view.WindowCompat
 import com.baystudio.droide.core.EditorRecoveryBridge
 import com.baystudio.droide.core.SafMirrorPhase
 import com.baystudio.droide.core.SafMirrorProgress
-import com.baystudio.droide.core.runSuspendCatching
 import com.baystudio.droide.core.storage.StorageAccessController
 import com.baystudio.droide.ui.WorkspaceNoticeHost
 import com.baystudio.droide.ui.IdeScreen
@@ -53,15 +52,12 @@ import com.baystudio.droide.ui.WorkspaceStoppedScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 
 class MainActivity : ComponentActivity() {
     private lateinit var workspaceModel: WorkspaceViewModel
     private val editorRecoveryBridge = EditorRecoveryBridge()
-    private val folderImportProgress = MutableStateFlow<SafMirrorProgress?>(null)
-    private var folderImportJob: Job? = null
     private var editorStatusBarRequest by mutableStateOf(EditorStatusBarRequest.FOLLOW_ORIENTATION)
     private var reviewExitDrafts by mutableStateOf(false)
     private var storageVolumeChanges: AutoCloseable? = null
@@ -75,20 +71,6 @@ class MainActivity : ComponentActivity() {
             else Toast.makeText(this, "Notifications are off. WakeLock and Exit are in Settings → Notifications.", Toast.LENGTH_LONG).show()
         }
     }
-
-    private suspend fun confirmDeferredFolderSync(name: String, failure: Exception): Boolean =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-            val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
-            val dialog = android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Leave $name with folder sync pending?")
-                .setMessage("Your saved project copy stays on this device. Droide will retry the linked folder when you reopen it.\n\n" +
-                    (failure.message ?: "The folder could not be synchronized.").take(300))
-                .setNegativeButton("Stay here") { _, _ -> decision.complete(false) }
-                .setPositiveButton("Switch project") { _, _ -> decision.complete(true) }
-                .setOnCancelListener { decision.complete(false) }
-                .show()
-            try { decision.await() } finally { dialog.dismiss() }
-        }
 
     private fun openNotificationSettings() {
         runCatching {
@@ -179,25 +161,7 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this, "Cannot persist folder access: ${permission.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                 return@registerForActivityResult
             }
-            if (folderImportJob?.isActive == true) return@registerForActivityResult
-            folderImportProgress.value = SafMirrorProgress(SafMirrorPhase.PREPARING)
-            folderImportJob = lifecycleScope.launch {
-                try {
-                    workspaceModel.coordinator.addSafProject(
-                        uri = uri,
-                        deferUnavailable = ::confirmDeferredFolderSync,
-                        onProgress = { progress -> folderImportProgress.value = progress },
-                    )
-                } catch (_: CancellationException) {
-                    
-
-                } catch (failure: Throwable) {
-                    Toast.makeText(this@MainActivity, "Cannot open project: ${failure.message}", Toast.LENGTH_LONG).show()
-                } finally {
-                    folderImportProgress.value = null
-                    folderImportJob = null
-                }
-            }
+            workspaceModel.projectChanges.openFolder(uri)
         }
     }
 
@@ -280,7 +244,16 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            val importingFolder by folderImportProgress.collectAsState()
+            val projectChanges = workspaceModel.projectChanges
+            val projectNotice by projectChanges.notice.collectAsState()
+            LaunchedEffect(projectNotice) {
+                projectNotice?.let { shown ->
+                    Toast.makeText(this@MainActivity, getString(shown.message, shown.detail), Toast.LENGTH_LONG).show()
+                    projectChanges.consume(shown)
+                }
+            }
+            val folderSyncQuestion by projectChanges.folderSyncQuestion.collectAsState()
+            val importingFolder by projectChanges.folderImport.collectAsState()
             DroideTheme {
                 Surface(Modifier.fillMaxSize()) {
                     DroideWindowInsetsHost(editorStatusBarRequest) {
@@ -302,6 +275,7 @@ class MainActivity : ComponentActivity() {
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 val reviewedGeneration by workspaceModel.emptySetupGeneration.collectAsState()
+                                val missingProjects by workspaceModel.missingProjects.collectAsState()
                                 WorkspaceStartupFailureContent(
                                     error = error ?: "Unknown error",
                                     onRetry = workspaceModel::initializeWorkspace,
@@ -309,6 +283,8 @@ class MainActivity : ComponentActivity() {
                                     onFinishEmptySetup = reviewedGeneration?.let { generation ->
                                         { workspaceModel.finishEmptySetup(generation) }
                                     },
+                                    missingProjects = missingProjects,
+                                    onRemoveMissing = { workspaceModel.removeMissingProjects(missingProjects) },
                                 )
                                 ProjectCatalogRecoveryEntry(workspaceModel.coordinator.projects)
                             }
@@ -372,15 +348,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 safLinked = rt.safMirror != null,
                                 onReconcileSaf = { workspaceModel.coordinator.reconcileActiveSaf() },
-                                onProjectSwitch = { id ->
-                                    lifecycleScope.launch {
-                                        runSuspendCatching { workspaceModel.coordinator.switchProject(id, ::confirmDeferredFolderSync) }
-                                            .onFailure { Toast.makeText(this@MainActivity, "Cannot switch project: ${it.message}", Toast.LENGTH_LONG).show() }
-                                    }
-                                },
-                                onProjectCreate = { name, templateId ->
-                                    workspaceModel.coordinator.createProjectFromTemplateAndSwitch(name, templateId, ::confirmDeferredFolderSync)
-                                },
+                                onProjectSwitch = projectChanges::switch,
+                                onProjectCreate = projectChanges::create,
                                 onPermissionRuleChange = { action, effect -> workspaceModel.coordinator.updateActivePermissionSetting(rt.project.id, action, effect) },
                             )
                             }
@@ -390,16 +359,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (!exit.started) importingFolder?.let { progress ->
-                        FolderImportProgressDialog(
-                            progress = progress,
-                            onCancel = {
-                                if (progress.cancellable) {
-                                    folderImportProgress.value = progress.copy(phase = SafMirrorPhase.CANCELLING)
-                                    folderImportJob?.cancel()
-                                }
-                            },
-                        )
+                        FolderImportProgressDialog(progress, onCancel = projectChanges::cancelFolder)
                     }
+                    if (!exit.started) folderSyncQuestion?.let { FolderSyncQuestionDialog(it) }
                     }
                     }
                     if (reviewExitDrafts) appOwner.exitDraftUi?.let { draftState ->
@@ -583,6 +545,22 @@ private fun FolderImportProgressDialog(
     )
 }
 
+@Composable
+internal fun FolderSyncQuestionDialog(question: WorkspaceProjectChanges.FolderSyncQuestion) {
+    AlertDialog(
+        onDismissRequest = { question.answer(false) },
+        title = { Text(stringResource(R.string.project_sync_pending_title, question.project)) },
+        text = {
+            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.project_sync_pending_note))
+                if (question.detail.isNotBlank()) Text(question.detail, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = { question.answer(true) }) { Text(stringResource(R.string.project_sync_pending_leave)) } },
+        dismissButton = { TextButton(onClick = { question.answer(false) }) { Text(stringResource(R.string.project_sync_pending_stay)) } },
+    )
+}
+
 private fun formatImportBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024L * 1024L -> java.lang.String.format(java.util.Locale.US, "%.2f GiB", bytes / (1024.0 * 1024.0 * 1024.0))
     bytes >= 1024L * 1024L -> java.lang.String.format(java.util.Locale.US, "%.1f MiB", bytes / (1024.0 * 1024.0))
@@ -597,12 +575,26 @@ internal fun WorkspaceStartupFailureContent(
     onRetry: () -> Unit,
     onTemporaryBuiltins: () -> Unit,
     onFinishEmptySetup: (() -> Unit)? = null,
+    missingProjects: List<com.baystudio.droide.core.DroideProject> = emptyList(),
+    onRemoveMissing: () -> Unit = {},
 ) {
     Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(R.string.ui_cannot_initialize_workspace), style = MaterialTheme.typography.titleMedium)
         Text(error, style = MaterialTheme.typography.bodySmall)
         if (onFinishEmptySetup != null) {
             Button(onClick = onFinishEmptySetup) { Text(stringResource(R.string.ui_finish_setup_for_empty_workspace)) }
+        }
+        if (missingProjects.isNotEmpty()) {
+            val defaultMissing = missingProjects.any { it.id == "default" }
+            val onlyDefault = defaultMissing && missingProjects.size == 1
+            Text(stringResource(R.string.project_missing_folders, missingProjects.joinToString { it.name }),
+                Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(if (onlyDefault) R.string.project_missing_only_default_note else R.string.project_missing_note),
+                style = MaterialTheme.typography.bodySmall)
+            if (defaultMissing && !onlyDefault) Text(stringResource(R.string.project_missing_default_note), style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onRemoveMissing) {
+                Text(stringResource(if (onlyDefault) R.string.project_missing_new_default else R.string.project_missing_remove))
+            }
         }
         Button(onClick = onRetry) { Text(stringResource(R.string.ui_retry_normal_startup)) }
         if (onFinishEmptySetup != null) return@Column

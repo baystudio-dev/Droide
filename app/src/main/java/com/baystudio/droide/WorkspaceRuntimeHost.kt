@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
+import com.baystudio.droide.core.DroideProject
 import com.baystudio.droide.core.EditorRecoveryRequest
 import com.baystudio.droide.core.EditorStateStore
 import com.baystudio.droide.core.ModelsDevCatalog
@@ -15,6 +16,7 @@ import com.baystudio.droide.core.StartupRecoveryPolicy
 import com.baystudio.droide.core.BrowserApplicationTimers
 import com.baystudio.droide.ui.EditorRecoveryDiscardController
 import com.baystudio.droide.ui.EditorWorkspaceState
+import com.baystudio.droide.ui.ExplorerStateHistory
 import com.baystudio.droide.ui.ExplorerWorkspaceState
 import com.baystudio.droide.ui.ExplorerRefreshController
 import com.baystudio.droide.ui.AndroidExplorerDirectoryWatch
@@ -67,11 +69,14 @@ internal class WorkspaceRuntimeHost(
         android.util.Log.w("DroideBrowser", "Browser timer lifecycle could not be applied", failure)
     }
     val coordinator = coordinatorFactory(application.applicationContext, runtimeScope, browserTimers)
+    internal val projectChanges = WorkspaceProjectChanges(runtimeScope, coordinator)
 
     private val _initError = MutableStateFlow<String?>(null)
     val initError: StateFlow<String?> = _initError
     private val _emptySetupGeneration = MutableStateFlow<String?>(null)
     internal val emptySetupGeneration: StateFlow<String?> = _emptySetupGeneration
+    private val _missingProjects = MutableStateFlow<List<DroideProject>>(emptyList())
+    internal val missingProjects: StateFlow<List<DroideProject>> = _missingProjects
 
 
     private var editorRuntime: WorkspaceRuntime? = null
@@ -94,7 +99,7 @@ internal class WorkspaceRuntimeHost(
     private var retainedAgentRuntime: WorkspaceRuntime? = null
     private var agentDraftHandoff: Job? = null
     private var retainedAgentUiState: com.baystudio.droide.ui.AgentWorkspaceUiState? = null
-    private val retainedExplorerStates = linkedMapOf<String, ExplorerWorkspaceState>()
+    private val retainedExplorerStates = ExplorerStateHistory()
     // Historical UI state owns no worker. The single active binding survives Activity recreation.
     private val explorerReadLane = Mutex()
     private var explorerRuntime: WorkspaceRuntime? = null
@@ -200,19 +205,7 @@ internal class WorkspaceRuntimeHost(
         return checkNotNull(retainedEditorRecoveryStore)
     }
 
-     
-    fun explorerStateFor(runtime: WorkspaceRuntime): ExplorerWorkspaceState {
-        val key = runtime.project.id
-        retainedExplorerStates[key]?.let { return it }
-        val created = ExplorerWorkspaceState()
-        retainedExplorerStates[key] = created
-        
-
-        while (retainedExplorerStates.size > 12) {
-            retainedExplorerStates.remove(retainedExplorerStates.keys.first())
-        }
-        return created
-    }
+    fun explorerStateFor(runtime: WorkspaceRuntime): ExplorerWorkspaceState = retainedExplorerStates.forProject(runtime.project.id)
 
     internal fun explorerRefreshFor(runtime: WorkspaceRuntime): ExplorerRefreshController {
         check(coordinator.runtime.value === runtime) { "Explorer runtime has been replaced" }
@@ -262,16 +255,20 @@ internal class WorkspaceRuntimeHost(
         initializeWorkspace()
     }
 
-    fun initializeWorkspace(mode: WorkspaceStartupMode = WorkspaceStartupMode.NORMAL, reviewedGeneration: String? = null) {
+    fun initializeWorkspace(mode: WorkspaceStartupMode = WorkspaceStartupMode.NORMAL, reviewedGeneration: String? = null,
+                            reviewedMissing: List<DroideProject>? = null) {
         // A retry must never clear errors, change modes or replace a live dirty workspace.
         if (!ApplicationWorkAdmission.isOpen || initJob?.isActive == true || coordinator.runtime.value != null) return
         if (mode == WorkspaceStartupMode.TEMPORARY_BUILTINS &&
             (_initError.value == null || coordinator.startup.value.phase != WorkspaceStartupPhase.FAILED)) return
         if (reviewedGeneration != null && (mode != WorkspaceStartupMode.NORMAL || reviewedGeneration != _emptySetupGeneration.value)) return
+        if (reviewedMissing != null && (mode != WorkspaceStartupMode.NORMAL || reviewedMissing != _missingProjects.value)) return
         initJob = runtimeScope.launch {
             _initError.value = null
             _emptySetupGeneration.value = null
-            runSuspendCatching { coordinator.init(mode, reviewedGeneration) }.onFailure { failure ->
+            _missingProjects.value = emptyList()
+            runSuspendCatching { coordinator.init(mode, reviewedGeneration, reviewedMissing) }.onFailure { failure ->
+                _missingProjects.value = (failure as? com.baystudio.droide.core.MissingProjectFolders)?.projects.orEmpty()
                 _emptySetupGeneration.value = (failure as? com.baystudio.droide.core.IncompleteEmptyProjectSetup)?.generation
                 _initError.value = failure.message ?: "Workspace initialization failed"
             }
@@ -360,6 +357,7 @@ internal class WorkspaceRuntimeHost(
         return listOf(
             ApplicationExitSequence.Step("Preserving unsaved editor drafts") {
                 initJob?.cancel()
+                projectChanges.cancelForExit()
                 val active = editorRuntime
                 if (active != null && active === coordinator.runtime.value &&
                     (exitEditorCheckpoint != null || retainedEditorState.canCaptureExitImmediately)) {
@@ -368,6 +366,7 @@ internal class WorkspaceRuntimeHost(
             },
             ApplicationExitSequence.Step("Freezing workspace admission") {
                 initJob?.join()
+                projectChanges.joinForExit()
                 owned = coordinator.freezeTransitionsForExit()
                 closeExplorerRefresh()
                 editorRuntime?.let { editor ->
