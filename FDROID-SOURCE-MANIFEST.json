@@ -6660,7 +6660,7 @@
     "tools/termux_native_v1.py": "56cf312433ddfc8071a0447363565f2fc2510081aa26fa5df3fbdde96a6ae9a0",
     "tools/test_agent_behaviors.py": "a9f8ad49ae7d2a3c88474450f2a9960693136c44a6b71cddc917f64d2580a0ad",
     "tools/test_droide_cli_client.py": "a5cadba46d8586cfaae90533b0fdc3d15703537f83144ecad09d64be0abf83b5",
-    "tools/test_fdroid_regressions.sh": "34248f5d1b6c9e240e399c57e4337b62eb5acee834994804a27816211b44fea1",
+    "tools/test_fdroid_regressions.sh": "9cbb2b8841abd228141e081acff9df8f6910987a5c5c00046228a899bb7ba06c",
     "tools/test_ubuntu_only_runtime_contract.py": "1ad94a8db55ed1169183ae8a61002ec6b9cfbb7d2035b67df2273355c71fdd24",
     "tools/test_verify_droide_cli_client_source.py": "2f1f5f35be89b850762d5a8ba59318f9ed7bf9b829483f68bf2fc2047f5357ed",
     "tools/tests/CodingKeyboardModeRegression.java": "e627fd074ca583ea861fe6e2ae4af458169e68adcc3bd5ca8563a24e41c03f34",
