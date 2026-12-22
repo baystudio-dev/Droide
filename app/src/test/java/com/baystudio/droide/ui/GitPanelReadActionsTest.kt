@@ -64,4 +64,56 @@ class GitPanelReadActionsTest {
         }
         assertEquals("unsaved working tree content", root.resolve("keep.txt").readText())
     }
+
+    private fun conflict() = org.eclipse.jgit.api.Git.init().setDirectory(root).call().use { repo ->
+        fun commit(text: String) {
+            root.resolve("a.txt").writeText(text)
+            repo.add().addFilepattern("a.txt").call()
+            repo.commit().setMessage(text).setSign(false).setAuthor("Test", "test@example.invalid").setCommitter("Test", "test@example.invalid").call()
+        }
+        commit("base")
+        val original = repo.repository.branch
+        repo.checkout().setCreateBranch(true).setName("feature").call(); commit("theirs")
+        repo.checkout().setName(original).call(); commit("ours")
+        repo.merge().include(repo.repository.resolve("feature")).call()
+    }
+
+    @Test fun aMergeResolvedToTheCurrentSideCanBeCommittedFromThePanel() {
+        conflict()
+        runBlocking { git.configureIdentity("Test", "test@example.invalid") }
+        val revision = androidx.compose.runtime.mutableLongStateOf(0L)
+        val draft = androidx.compose.runtime.mutableStateOf("")
+        compose.setContent { DroideTheme { GitPanel(git, revision.longValue, {}, {}, draft) } }
+        val list = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        compose.waitUntil(5_000) { draft.value.startsWith("Merge") }
+        list.performScrollToNode(hasText("Commit staged changes"))
+        compose.onNodeWithText("Commit staged changes").assertIsNotEnabled()
+        runBlocking {
+            git.resolveConflictBlock(git.conflictPreview("a.txt"), 0, com.baystudio.droide.core.ConflictChoice.CURRENT)
+            git.stage("a.txt", allowConflictResolution = true)
+        }
+        compose.runOnIdle { revision.longValue++ }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Commit staged changes") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("A merge is in progress and has no conflicts left. Commit to finish it.").assertExists()
+        compose.onNodeWithText("Commit staged changes").performClick()
+        compose.waitUntil(5_000) { draft.value.isEmpty() }
+        assertEquals(2, runBlocking { git.history(1) }.single().parentCount)
+    }
+
+    @Test fun anUnsentMultilineMessageSurvivesRecreation() {
+        runBlocking { git.init() }
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        restoration.setContent { DroideTheme { GitPanel(git) } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Log") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToNode(hasText("Commit message"))
+        compose.onNode(hasSetTextAction() and hasText("Commit message")).performTextInput("Fix login\n\nKeep the old token")
+        restoration.emulateSavedInstanceStateRestore()
+        // The list keeps its position too, so the message is already in view once the panel has loaded.
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasSetTextAction() and hasText("Fix login\n\nKeep the old token")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 }

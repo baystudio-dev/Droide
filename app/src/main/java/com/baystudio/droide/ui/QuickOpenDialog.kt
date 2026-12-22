@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.core.FileRepository
 import com.baystudio.droide.core.FileQueryPage
+import com.baystudio.droide.core.SensitivePathPolicy
 import com.baystudio.droide.core.runSuspendCatching
 import kotlinx.coroutines.delay
 
@@ -37,7 +38,7 @@ fun QuickOpenDialog(
         error = null
         results = null
         delay(70)
-        results = runSuspendCatching { files.findFilesPage(query, maxResults = 120) }
+        results = runSuspendCatching { files.findFilesPage(query, maxResults = 120, withheld = SensitivePathPolicy::isSecret) }
             .onFailure { error = it.message ?: "Quick Open failed" }
             .getOrNull()
         loading = false

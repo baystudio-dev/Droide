@@ -140,6 +140,7 @@ internal fun IdeScreen(
     var browserExpanded by rememberSaveable(workspaceKey) { mutableStateOf(false) }
     val browserPlacement = remember(agentBrowser, workspaceKey) { WorkspaceBrowserPlacement() }
     val browserRetention by (if (viewingAgentTab) agentBrowser else userBrowser).retention.collectAsState()
+    val commitDraft = rememberSaveable(workspaceKey) { mutableStateOf("") }
     var runnerMsg by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var runnerPath by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var androidBuildDiagnostics by remember(workspaceKey) { mutableStateOf<List<BuildDiagnostic>>(emptyList()) }
@@ -1302,7 +1303,7 @@ internal fun IdeScreen(
                         )
                         1 -> EditorSurface()
                         2 -> TerminalSurface()
-                        3 -> GitPanel(git, workspaceRevision = explorerState.workspaceRevision, onOpen = { open(it) }, onWorkspaceChanged = explorerState::requestRefresh)
+                        3 -> GitPanel(git, workspaceRevision = explorerState.workspaceRevision, onOpen = { open(it) }, onWorkspaceChanged = explorerState::requestRefresh, commitDraft = commitDraft)
                         4 -> FocusedWorkbenchBrowser(
                             sidebarOwnsBrowser = sidebarOwnsBrowser,
                             browser = { WorkspaceBrowserPlaceholder(browserPlacement, WorkspaceBrowserSlot.MAIN) },
@@ -1353,7 +1354,7 @@ internal fun IdeScreen(
                                 onDeleted = ::onPathDeleted, safLinked = safLinked, onReconcileSaf = onReconcileSaf,
                             )
                             DroideRailTool.Search -> SearchPanel(files, documents, { editorBridge.capture() }, onOpen = ::openLocation)
-                            DroideRailTool.Git -> GitPanel(git, workspaceRevision = explorerState.workspaceRevision, onOpen = { open(it) }, onWorkspaceChanged = explorerState::requestRefresh)
+                            DroideRailTool.Git -> GitPanel(git, workspaceRevision = explorerState.workspaceRevision, onOpen = { open(it) }, onWorkspaceChanged = explorerState::requestRefresh, commitDraft = commitDraft)
                             DroideRailTool.Run -> DebugSurface()
                             DroideRailTool.Web -> WorkspaceBrowserPlaceholder(browserPlacement, WorkspaceBrowserSlot.SIDEBAR)
                             DroideRailTool.Extensions -> ExtensionsPane(extensions, androidDevelopment, deviceBridge, activeFile, agentExtensionFamilyId, environmentRevision = terminalEnvironmentRevision,

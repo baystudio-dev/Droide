@@ -1,4 +1,6 @@
 <resources>
     <string name="git_drop_stash_title">Hapus stash ini?</string>
     <string name="git_drop_stash_action">Hapus stash</string>
+    <string name="git_merge_ready">Merge sedang berjalan dan konfliknya sudah selesai. Commit untuk menyelesaikannya.</string>
+    <string name="git_merge_conflicts">Merge sedang berjalan. Selesaikan konfliknya, lalu commit untuk menyelesaikannya.</string>
 </resources>

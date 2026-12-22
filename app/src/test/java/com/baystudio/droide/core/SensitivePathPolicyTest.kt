@@ -17,4 +17,13 @@ class SensitivePathPolicyTest {
         assertFalse(SensitivePathPolicy.isSensitive("app/google-services.json"))
         assertFalse(SensitivePathPolicy.isSensitive("src/Main.kt"))
     }
+
+    @Test fun projectFilesThatBelongInGitStayPrivateToAgentsOnly() {
+        for (path in listOf("gradle.properties", "app/gradle.properties", ".env.example", "web/.env.sample")) {
+            assertTrue(path, SensitivePathPolicy.isSensitive(path))
+            assertFalse(path, SensitivePathPolicy.isSecret(path))
+        }
+        for (path in listOf(".env", ".env.production", ".npmrc", "local.properties", "release.jks", ".droide/gradle.properties",
+            "lib/.git/.env.example")) assertTrue(path, SensitivePathPolicy.isSecret(path))
+    }
 }

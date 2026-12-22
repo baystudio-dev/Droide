@@ -40,4 +40,19 @@ class FileRepositoryDiscoveryStatusTest {
             assertEquals(setOf(DiscoveryStopReason.DEPTH_LIMIT), repository.globPage("**/*.kt", includeDependencies = true).scanStopReasons)
         }
     }
+
+    @Test fun theUserFindsProjectFilesThatAgentsDoNotSee() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("user-search-").toFile()
+        try {
+            for (path in listOf("gradle.properties", ".env.example", ".env")) root.resolve(path).writeText("shared=needle\n")
+            val files = FileRepository(root)
+            val shared = setOf("gradle.properties", ".env.example")
+            assertEquals(shared, files.globPage("**/*e*", withheld = SensitivePathPolicy::isSecret).paths.toSet())
+            assertEquals(listOf("gradle.properties"), files.findFilesPage("gradle", withheld = SensitivePathPolicy::isSecret).paths)
+            assertEquals(shared, files.searchPage("needle", withheld = SensitivePathPolicy::isSecret).hits.map { it.path }.toSet())
+            assertTrue(files.globPage("**/*e*").paths.isEmpty())
+            assertTrue(files.findFilesPage("gradle").paths.isEmpty())
+            assertTrue(files.searchPage("needle").hits.isEmpty())
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
 }

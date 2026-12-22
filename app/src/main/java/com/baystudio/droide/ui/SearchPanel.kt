@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.baystudio.droide.core.FileRepository
 import com.baystudio.droide.core.FileQueryPage
+import com.baystudio.droide.core.SensitivePathPolicy
 import com.baystudio.droide.core.TextSearchPage
 import com.baystudio.droide.core.TextSearchOptions
 import com.baystudio.droide.core.WorkspaceDocumentAuthority
@@ -92,7 +93,7 @@ fun SearchPanel(
                 textJob = scope.launch {
                     try {
                         onSearchStart()
-                        val page = files.searchPage(request, options = options, documents = documents)
+                        val page = files.searchPage(request, options = options, documents = documents, withheld = SensitivePathPolicy::isSecret)
                         if (serial == textRequest) results = page
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -139,7 +140,7 @@ fun SearchPanel(
                 globBusy = true; globError = null; globResults = null
                 globJob = scope.launch {
                     try {
-                        val page = withContext(Dispatchers.IO) { files.globPage(request) }
+                        val page = withContext(Dispatchers.IO) { files.globPage(request, withheld = SensitivePathPolicy::isSecret) }
                         if (serial == patternRequest) globResults = page
                     } catch (cancelled: CancellationException) {
                         throw cancelled

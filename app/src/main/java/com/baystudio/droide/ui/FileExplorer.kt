@@ -400,7 +400,8 @@ private fun WorkspaceFileExplorer(
                     }
                     java.nio.file.Files.newDirectoryStream(directory.toPath())
                 }
-                val page = files.globPageBounded("**/*$clean*", max = 200, traversal = traversal)
+                val page = files.globPageBounded("**/*$clean*", max = 200, traversal = traversal,
+                    ignoreCase = true, withheld = SensitivePathPolicy::isSecret)
                 if (state.query != requestQuery) break
                 state.searchResults = page.paths.filterNot(ExplorerFilePolicy::isDroideInternalPath)
                 state.searchNotice = when {

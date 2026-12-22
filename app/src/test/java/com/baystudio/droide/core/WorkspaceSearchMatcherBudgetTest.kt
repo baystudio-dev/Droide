@@ -84,4 +84,13 @@ class WorkspaceSearchMatcherBudgetTest {
             else -> { append(Regex.escape(glob[index].toString())); index++ }
         }
     } + "$")
+
+    @Test fun ignoringCaseIsAnExplicitChoice() {
+        fun matches(pattern: String, path: String, ignoreCase: Boolean) = WorkspaceGlobMatcher(pattern, ignoreCase).matches(path, budget(10_000))
+        for ((pattern, path) in listOf("**/*readme*" to "docs/README.md", "**/*MAIN*" to "src/MainActivity.kt", "**/*\u00e9t\u00e9*" to "\u00c9T\u00c9.txt")) {
+            assertTrue(pattern, matches(pattern, path, ignoreCase = true))
+            assertFalse(pattern, matches(pattern, path, ignoreCase = false))
+        }
+        assertFalse(matches("*readme*", "docs/README.md", ignoreCase = true))
+    }
 }

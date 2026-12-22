@@ -11,10 +11,14 @@ import org.eclipse.jgit.api.CreateBranchCommand
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.dircache.DirCacheEditor
 import org.eclipse.jgit.internal.storage.file.DroideStashDrop
+import org.eclipse.jgit.lib.CommitConfig
 import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
 import org.eclipse.jgit.lib.Repository
+import org.eclipse.jgit.lib.RepositoryState
 import org.eclipse.jgit.treewalk.filter.PathFilter
+
+internal const val MAX_COMMIT_MESSAGE_CHARS = 20_000
 
 enum class GitChangeKind { ADDED, MODIFIED, DELETED, UNTRACKED, CONFLICT }
 
@@ -169,7 +173,14 @@ class GitManager(
             s.conflicting.sorted().forEach { path -> add(GitChange(path, GitChangeKind.CONFLICT, false)) }
         }.distinctBy { Triple(it.path, it.kind, it.staged) }
 
-    internal data class StatusSnapshot(val summary: String, val changes: List<GitChange>, val directories: Set<String>)
+    /** [mergeMessage] is set only while a merge still has to be committed. */
+    internal data class StatusSnapshot(val summary: String, val changes: List<GitChange>, val directories: Set<String>,
+        val mergeMessage: String? = null) {
+        val mergeReady: Boolean get() = mergeMessage != null && changes.none { it.kind == GitChangeKind.CONFLICT }
+    }
+
+    private fun mergeInProgress(repository: Repository) =
+        repository.repositoryState.let { it == RepositoryState.MERGING || it == RepositoryState.MERGING_RESOLVED }
 
     // The panel only observes a small sample of tracked directories and the current changes.
     // Building this list never walks the filesystem.
@@ -209,7 +220,9 @@ class GitManager(
         openExisting()?.use { git ->
             val status = git.status().call()
             val changes = changedPaths(status)
-            StatusSnapshot(statusSummary(git, status), changes, panelDirectories(git, changes))
+            val mergeMessage = if (!mergeInProgress(git.repository)) null
+                else CommitConfig.cleanText(git.repository.readMergeCommitMsg().orEmpty(), CommitConfig.CleanupMode.STRIP, '#').trim()
+            StatusSnapshot(statusSummary(git, status), changes, panelDirectories(git, changes), mergeMessage)
         }
     }
 
@@ -224,14 +237,17 @@ class GitManager(
 
     suspend fun stage(path: String, allowConflictResolution: Boolean = false): String = gitIo {
         val repoPath = validateRepoPath(path)
-        require(!SensitivePathPolicy.isSensitive(repoPath)) { "Refusing to stage sensitive path: $repoPath" }
         val g = openExisting() ?: return@gitIo "git error: not a git repository"
         var resolvedConflict = false
         g.use {
             val status = it.status().call()
             fun selected(candidate: String): Boolean = repoPath == "." || candidate == repoPath || candidate.startsWith(repoPath.trimEnd('/') + "/")
-            val selectedSensitive = (status.added + status.changed + status.modified + status.missing + status.untracked)
-                .filter { candidate -> selected(candidate) && SensitivePathPolicy.isSensitive(candidate) }.sorted()
+            // A deletion or a file already in both sides of a merge reveals nothing new.
+            require(!SensitivePathPolicy.isSecret(repoPath) || repoPath in status.missing || repoPath in status.conflicting) {
+                "Refusing to stage sensitive path: $repoPath"
+            }
+            val selectedSensitive = (status.added + status.changed + status.modified + status.untracked)
+                .filter { candidate -> selected(candidate) && SensitivePathPolicy.isSecret(candidate) }.sorted()
             require(selectedSensitive.isEmpty()) { "Refusing to stage sensitive path(s): ${selectedSensitive.take(8).joinToString()}" }
             val selectedConflicts = status.conflicting.filter(::selected)
             require(selectedConflicts.isEmpty() || (allowConflictResolution && selectedConflicts == listOf(repoPath))) {
@@ -283,14 +299,17 @@ class GitManager(
         g.use {
             val s = it.status().call()
             require(s.conflicting.isEmpty()) { "Resolve and explicitly stage merge conflicts before Stage all: ${s.conflicting.sorted().take(8).joinToString()}" }
-            val candidates = s.modified + s.missing + s.untracked + s.added + s.changed + s.removed
-            val sensitive = candidates.filter(SensitivePathPolicy::isSensitive).sorted()
-            require(sensitive.isEmpty()) { "Refusing to stage sensitive path(s): ${sensitive.take(8).joinToString()}" }
-            if (candidates.isEmpty()) return@gitIo "Nothing to stage"
-            it.add().addFilepattern(".").call()
-            it.add().setUpdate(true).addFilepattern(".").call()
+            val written = s.modified + s.untracked
+            val secrets = written.filter(SensitivePathPolicy::isSecret).toSortedSet()
+            val left = if (secrets.isEmpty()) "" else "Left out, may contain secrets: ${summarizePaths(secrets, 8)}"
+            if ((written - secrets + s.missing).isEmpty()) return@gitIo left.ifEmpty { "Nothing to stage" }
+            if (secrets.isEmpty()) it.add().addFilepattern(".").call()
+            else (written - secrets).takeIf { paths -> paths.isNotEmpty() }?.let { paths ->
+                it.add().apply { paths.forEach(::addFilepattern) }.call()
+            }
+            if (s.missing.isNotEmpty()) it.add().setUpdate(true).apply { s.missing.forEach(::addFilepattern) }.call()
+            listOf("Staged working tree changes", left).filter(String::isNotEmpty).joinToString("\n")
         }
-        "Staged working tree changes"
     }
 
     suspend fun unstage(path: String): String = gitIo {
@@ -385,16 +404,19 @@ class GitManager(
             val s = it.status().call()
             val staged = s.added + s.changed + s.removed
             require(s.conflicting.isEmpty()) { "Resolve and explicitly stage all merge conflicts before committing" }
-            require(staged.isNotEmpty()) { "Nothing staged to commit" }
-            val sensitive = staged.filter(SensitivePathPolicy::isSensitive).sorted()
+            // A resolved merge is committed even when its result equals HEAD; what it brings in is already in history.
+            val merge = mergeInProgress(it.repository)
+            require(staged.isNotEmpty() || merge) { "Nothing staged to commit" }
+            val sensitive = if (merge) emptyList() else (s.added + s.changed).filter(SensitivePathPolicy::isSecret).sorted()
             require(sensitive.isEmpty()) { "Refusing to commit sensitive path(s): ${sensitive.take(8).joinToString()}" }
             val identity = GitIdentityPolicy.require(it.repository)
             val c = it.commit()
                 .setMessage(safeMessage)
+                .setCleanupMode(CommitConfig.CleanupMode.WHITESPACE)
                 .setAuthor(identity.name, identity.email)
                 .setCommitter(identity.name, identity.email)
                 .call()
-            "Committed ${c.name.take(7)}: ${safeMessage.take(120)}"
+            "Committed ${c.name.take(7)}: ${safeMessage.lineSequence().first().take(120)}"
         }
     }
 
@@ -426,7 +448,7 @@ class GitManager(
             val status = it.status().call()
             require(status.conflicting.isEmpty()) { "Resolve merge conflicts before stashing" }
             if (!status.hasUncommittedChanges() && status.untracked.isEmpty()) return@gitIo "Nothing to stash"
-            val sensitiveUntracked = if (includeUntracked) status.untracked.filter(SensitivePathPolicy::isSensitive) else emptyList()
+            val sensitiveUntracked = if (includeUntracked) status.untracked.filter(SensitivePathPolicy::isSecret) else emptyList()
             require(sensitiveUntracked.isEmpty()) { "Refusing to stash sensitive untracked path(s): ${sensitiveUntracked.take(8).joinToString()}" }
             val commit = it.stashCreate().setIncludeUntracked(includeUntracked).call()
                 ?: return@gitIo "Nothing to stash"
@@ -494,6 +516,11 @@ class GitManager(
                 val targetRef = Constants.R_HEADS + plan.localName
                 if (!create && git.repository.fullBranch == targetRef) {
                     return@gitIo "Already on ${plan.localName}"
+                }
+
+                // Git keeps the merge parent, so a commit on the other branch would wrongly record this merge there.
+                require(plan is GitBranchSwitchAuthority.Plan.NewLocal || !mergeInProgress(git.repository)) {
+                    "Cannot switch branch while merging. Commit the merge first, or cancel it in the terminal with: git merge --abort"
                 }
 
                 val dirty = documentAuthority?.dirtySnapshots().orEmpty().filter { it.dirty }
@@ -586,7 +613,7 @@ class GitManager(
 
     suspend fun diffPath(path: String, staged: Boolean): String = gitIo {
         val repoPath = validateRepoPath(path)
-        require(!SensitivePathPolicy.isSensitive(repoPath)) { "Refusing to expose diff for sensitive path: $repoPath" }
+        require(!SensitivePathPolicy.isSecret(repoPath)) { "Refusing to expose diff for sensitive path: $repoPath" }
         val g = openExisting() ?: return@gitIo "(not a git repository)"
         try {
             g.use { git ->
@@ -597,7 +624,7 @@ class GitManager(
                     .setContextLines(3)
                     .setOutputStream(out)
                     .call()
-                val sanitized = sanitizeDiff(out.utf8()).take(40_000)
+                val sanitized = sanitizeDiff(out.utf8(), SensitivePathPolicy::isSecret).take(40_000)
                 buildString {
                     append(sanitized.ifBlank { if (staged) "(no staged diff for $repoPath)" else "(no tracked working-tree diff for $repoPath)" })
                     if (out.truncated) append("\n[diff truncated; ${out.totalBytes} bytes generated]")
@@ -608,13 +635,13 @@ class GitManager(
         }
     }
 
-    suspend fun diff(): String = gitIo {
+    suspend fun diff(withheld: (String) -> Boolean = SensitivePathPolicy::isSensitive): String = gitIo {
         val g = openExisting() ?: return@gitIo "(not a git repository)"
         try {
             g.use {
                 val out = BoundedOutput(96_000)
                 it.diff().setOutputStream(out).call()
-                val sanitized = sanitizeDiff(out.utf8()).take(24_000)
+                val sanitized = sanitizeDiff(out.utf8(), withheld).take(24_000)
                 buildString {
                     append(sanitized.ifBlank { "(no changes)" })
                     if (out.truncated) append("\n[diff truncated; ${out.totalBytes} bytes generated]")
@@ -721,10 +748,11 @@ class GitManager(
             it.add().setUpdate(true).addFilepattern(".").call()
             val c = it.commit()
                 .setMessage(safeMessage)
+                .setCleanupMode(CommitConfig.CleanupMode.WHITESPACE)
                 .setAuthor(identity.name, identity.email)
                 .setCommitter(identity.name, identity.email)
                 .call()
-            "Committed ${c.name.take(7)}: ${safeMessage.take(120)}"
+            "Committed ${c.name.take(7)}: ${safeMessage.lineSequence().first().take(120)}"
         }
     }
 
@@ -769,7 +797,7 @@ class GitManager(
     }
 
      
-    private fun sanitizeDiff(raw: String): String {
+    private fun sanitizeDiff(raw: String, withheld: (String) -> Boolean): String {
         if (raw.isBlank()) return raw
         val out = StringBuilder(minOf(raw.length, 24_000))
         var skip = false
@@ -778,7 +806,7 @@ class GitManager(
                 val parts = line.removePrefix("diff --git ").split(' ', limit = 2)
                 val a = parts.getOrNull(0)?.removePrefix("a/").orEmpty()
                 val b = parts.getOrNull(1)?.removePrefix("b/").orEmpty()
-                skip = SensitivePathPolicy.isSensitive(a) || SensitivePathPolicy.isSensitive(b)
+                skip = withheld(a) || withheld(b)
                 if (skip) out.appendLine("diff --git [sensitive path omitted]")
                 else out.appendLine(line)
             } else if (!skip) {
@@ -806,7 +834,8 @@ class GitManager(
 
     private fun validateCommitMessage(message: String): String {
         val safe = message.trim()
-        require(safe.isNotBlank() && safe.length <= 500 && '\u0000' !in safe) { "Invalid commit message" }
+        require(safe.isNotBlank() && '\u0000' !in safe) { "Invalid commit message" }
+        require(safe.length <= MAX_COMMIT_MESSAGE_CHARS) { "Commit message exceeds $MAX_COMMIT_MESSAGE_CHARS characters" }
         return safe
     }
 

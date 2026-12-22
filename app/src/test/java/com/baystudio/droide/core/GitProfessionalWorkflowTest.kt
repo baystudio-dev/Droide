@@ -334,4 +334,103 @@ class GitProfessionalWorkflowTest {
         } finally { PathSecurity.deleteTreeNoFollow(root) }
     }
 
+    private suspend fun repository(root: File) = GitManager(root).apply {
+        init(); configureIdentity("Workflow Test", "workflow@example.com")
+        Git.open(root).use { git ->
+            val excludes = root.resolve(".git/info/workflow-test-excludes").apply { writeText("") }
+            git.repository.config.apply { setString("core", null, "excludesfile", excludes.absolutePath); save() }
+        }
+    }
+
+    @Test fun projectFilesAreCommittedAndSecretsAreLeftOutByName() = runBlocking {
+        val root = Files.createTempDirectory("git-project-files-").toFile()
+        try {
+            val git = repository(root)
+            root.resolve("Old.kt").writeText("old\n"); git.stageAll(); git.commitStaged("first")
+            root.resolve("Old.kt").delete()
+            root.resolve("app").mkdir()
+            for (path in listOf("gradle.properties", ".env.example", "app/Main.kt", ".env", "app/release.jks"))
+                root.resolve(path).writeText("$path\n")
+            val outcome = git.stageAll()
+            assertTrue(outcome, outcome.startsWith("Staged") && ".env" in outcome && "app/release.jks" in outcome)
+            assertEquals(setOf("Old.kt", "gradle.properties", ".env.example", "app/Main.kt"),
+                git.changes().filter { it.staged }.map { it.path }.toSet())
+            assertTrue(git.diffPath("gradle.properties", staged = true).contains("+gradle.properties"))
+            assertTrue(git.commitStaged("project files").startsWith("Committed"))
+            assertEquals(setOf(".env", "app/release.jks"), git.changes().map { it.path }.toSet())
+            assertTrue(git.stageAll().startsWith("Left out"))
+            assertTrue(runCatching { git.stage(".env") }.isFailure)
+
+            // The agent tool keeps the stricter rule.
+            root.resolve("gradle.properties").writeText("changed\n")
+            assertTrue(runCatching { git.commitAll("agent") }.exceptionOrNull()?.message.orEmpty().contains("gradle.properties"))
+            assertFalse(git.diff().contains("+changed"))
+            assertTrue(git.diff(SensitivePathPolicy::isSecret).contains("+changed"))
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+
+    @Test fun aCommittedSecretCanBeRemovedAgain() = runBlocking {
+        val root = Files.createTempDirectory("git-remove-secret-").toFile()
+        try {
+            val git = repository(root)
+            root.resolve(".env").writeText("TOKEN=1\n")
+            Git.open(root).use { it.add().addFilepattern(".env").call(); it.commit().setMessage("leak").call() }
+            root.resolve(".env").delete()
+            assertTrue(git.stage(".env").contains("Staged"))
+            assertTrue(git.commitStaged("remove the secret").startsWith("Committed"))
+            assertTrue(git.changes().isEmpty())
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+
+    @Test fun aMergeResolvedToTheCurrentSideIsCommittedAsAMerge() = runBlocking {
+        val root = Files.createTempDirectory("git-merge-current-").toFile()
+        try {
+            conflicted(root)
+            val git = GitManager(root)
+            assertEquals(false, git.panelStatus()?.mergeReady)
+            git.resolveConflictBlock(git.conflictPreview("Main.txt"), 0, ConflictChoice.CURRENT)
+            git.stage("Main.txt", allowConflictResolution = true)
+            val ready = checkNotNull(git.panelStatus())
+            assertTrue(ready.changes.isEmpty() && ready.mergeReady)
+            assertTrue(ready.mergeMessage.orEmpty().startsWith("Merge"))
+            assertFalse(ready.mergeMessage.orEmpty().contains("#"))
+            assertTrue(git.commitStaged(ready.mergeMessage.orEmpty()).startsWith("Committed"))
+            Git.open(root).use {
+                assertEquals(2, it.log().setMaxCount(1).call().first().parentCount)
+                assertEquals(org.eclipse.jgit.lib.RepositoryState.SAFE, it.repository.repositoryState)
+            }
+            assertNull(git.panelStatus()?.mergeMessage)
+            assertTrue(runCatching { git.commitStaged("nothing") }.isFailure)
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+
+    @Test fun anUnfinishedMergeIsNeverRecordedOnAnotherBranch() = runBlocking {
+        val root = Files.createTempDirectory("git-merge-switch-").toFile()
+        try {
+            conflicted(root)
+            val git = GitManager(root)
+            val original = Git.open(root).use { it.repository.branch }
+            git.resolveConflictBlock(git.conflictPreview("Main.txt"), 0, ConflictChoice.CURRENT)
+            git.stage("Main.txt", allowConflictResolution = true)
+            val refused = git.checkout("feature")
+            assertTrue(refused, refused.startsWith("git error:") && "while merging" in refused)
+            assertEquals(original, Git.open(root).use { it.repository.branch })
+            // A new branch starts at the same commit, so the merge simply continues there.
+            assertTrue(git.checkout("kept", create = true).startsWith("Switched"))
+            assertTrue(git.commitStaged("merge").startsWith("Committed"))
+            assertTrue(git.checkout("feature").startsWith("Switched"))
+            assertEquals("feature\n", root.resolve("Main.txt").readText())
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
+
+    @Test fun commitMessagesKeepTheirBodyAndIssueNumbers() = runBlocking {
+        val root = Files.createTempDirectory("git-message-").toFile()
+        try {
+            val git = repository(root)
+            root.resolve("Main.kt").writeText("one\n"); git.stageAll()
+            val message = "#12 First line\n\n# Why\n" + "detail ".repeat(200).trim()
+            assertTrue(git.commitStaged(message).endsWith(": #12 First line"))
+            assertEquals(message, Git.open(root).use { it.log().setMaxCount(1).call().first().fullMessage.trim() })
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
+    }
 }

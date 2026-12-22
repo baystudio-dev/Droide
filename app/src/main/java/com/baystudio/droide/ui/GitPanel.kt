@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import com.baystudio.droide.R
 import androidx.compose.ui.Modifier
@@ -31,7 +32,8 @@ fun GitPanel(git: GitManager, onOpen: (String) -> Unit = {}, onWorkspaceChanged:
     GitPanel(git, 0L, onOpen, onWorkspaceChanged)
 
 @Composable
-internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String) -> Unit, onWorkspaceChanged: () -> Unit) {
+internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String) -> Unit, onWorkspaceChanged: () -> Unit,
+    commitDraft: MutableState<String> = rememberSaveable(git) { mutableStateOf("") }) {
     val scope = rememberWorkspaceCoroutineScope()
     var changes by remember(git) { mutableStateOf<List<GitChange>>(emptyList()) }
     var stashes by remember(git) { mutableStateOf<List<GitStash>>(emptyList()) }
@@ -41,7 +43,8 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
     var directories by remember(git) { mutableStateOf(setOf("")) }
     var busy by remember(git) { mutableStateOf(false) }
     var branch by remember(git) { mutableStateOf("") }
-    var commitMsg by remember(git) { mutableStateOf("") }
+    var commitMsg by commitDraft
+    var merge by remember(git) { mutableStateOf<GitManager.StatusSnapshot?>(null) }
     var token by remember(git) { mutableStateOf("") }
     var identity by remember(git) { mutableStateOf<GitIdentity?>(null) }
     var identityName by remember(git) { mutableStateOf("") }
@@ -64,10 +67,15 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
         directories = snapshot?.directories ?: setOf("")
         repositoryReady = snapshot != null
         if (snapshot == null) {
-            changes = emptyList(); stashes = emptyList(); history = emptyList(); branch = ""
+            changes = emptyList(); stashes = emptyList(); history = emptyList(); branch = ""; merge = null
             return "This folder is not a Git repository."
         }
         changes = snapshot.changes
+        // The message Git prepared for a merge is offered once and leaves with that merge.
+        val prepared = merge?.mergeMessage
+        if (snapshot.mergeMessage == null) { if (prepared != null && commitMsg == prepared) commitMsg = "" }
+        else if (snapshot.mergeMessage != prepared && commitMsg.isBlank()) commitMsg = snapshot.mergeMessage
+        merge = snapshot.takeIf { it.mergeMessage != null }
         val stashesResult = runSuspendCatching { git.stashes() }
         stashesResult.exceptionOrNull()?.let { if (it is ExportCaptureBusyException) return "git error: ${it.message}" }
         stashes = stashesResult.getOrDefault(emptyList())
@@ -186,7 +194,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                 AssistChip(onClick = { runOperation { git.pull(token = token.ifBlank { null }) } }, label = { Text(stringResource(R.string.ui_pull)) }, enabled = !busy)
                 AssistChip(onClick = { runOperation { git.push(token = token.ifBlank { null }) } }, label = { Text(stringResource(R.string.ui_push)) }, enabled = !busy)
                 AssistChip(onClick = { runRead { git.log() } }, label = { Text(stringResource(R.string.ui_log)) }, enabled = !busy)
-                AssistChip(onClick = { runRead { git.diff() } }, label = { Text(stringResource(R.string.ui_diff)) }, enabled = !busy)
+                AssistChip(onClick = { runRead { git.diff(SensitivePathPolicy::isSecret) } }, label = { Text(stringResource(R.string.ui_diff)) }, enabled = !busy)
                 AssistChip(onClick = { runRead { git.branches() } }, label = { Text(stringResource(R.string.ui_branches)) }, enabled = !busy)
             }
         }
@@ -319,14 +327,18 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
             )
         }
 
+        if (merge != null) item {
+            Text(stringResource(if (merge?.mergeReady == true) R.string.git_merge_ready else R.string.git_merge_conflicts),
+                style = MaterialTheme.typography.bodySmall)
+        }
         item {
             OutlinedTextField(
                 commitMsg,
-                { commitMsg = it.take(500) },
+                { commitMsg = it.take(MAX_COMMIT_MESSAGE_CHARS) },
                 Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.ui_commit_message)) },
                 placeholder = { Text("feat: update") },
-                singleLine = true,
+                maxLines = 8,
             )
         }
         item {
@@ -339,7 +351,7 @@ internal fun GitPanel(git: GitManager, workspaceRevision: Long, onOpen: (String)
                         result
                     }
                 },
-                enabled = staged.isNotEmpty() && commitMsg.isNotBlank() && identity != null && !busy,
+                enabled = (staged.isNotEmpty() || merge?.mergeReady == true) && commitMsg.isNotBlank() && identity != null && !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Commit, null)

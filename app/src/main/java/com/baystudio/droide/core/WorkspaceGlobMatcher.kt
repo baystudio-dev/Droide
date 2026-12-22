@@ -1,7 +1,7 @@
 package com.baystudio.droide.core
 
 /** Finite matcher for the existing discovery grammar, not the richer root-ignore grammar. */
-internal class WorkspaceGlobMatcher(pattern: String) {
+internal class WorkspaceGlobMatcher(pattern: String, private val ignoreCase: Boolean = false) {
     private data class Token(val kind: Int, val literal: Int = 0)
     private val tokens: List<Token>
 
@@ -28,8 +28,10 @@ internal class WorkspaceGlobMatcher(pattern: String) {
                 }
             }
         }
-        tokens = parsed
+        tokens = if (ignoreCase) parsed.map { it.copy(literal = fold(it.literal)) } else parsed
     }
+
+    private fun fold(point: Int) = Character.toLowerCase(Character.toUpperCase(point))
 
     fun matches(path: String, budget: WorkspaceSearchBudget): Boolean {
         budget.checkpoint()
@@ -41,7 +43,7 @@ internal class WorkspaceGlobMatcher(pattern: String) {
         var offset = 0
         while (offset < path.length) {
             val point = Character.codePointAt(path, offset)
-            points[pointIndex++] = point
+            points[pointIndex++] = if (ignoreCase) fold(point) else point
             offset += Character.charCount(point)
         }
         var previous = BooleanArray(count + 1)

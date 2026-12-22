@@ -307,12 +307,12 @@ Agent access to a local server or browser interaction can require separate permi
 **Git workflow**
 1. Open **Source Control** for the active workspace. If it is not a repository, **Start Source Control** offers initialization, which creates repository metadata.
 2. Inspect **Changes**, **Diff**, or an individual file diff before staging.
-3. Stage the intended files, or use **Stage all** only when all listed changes belong in the commit.
+3. Stage the intended files, or use **Stage all** when all listed changes belong in the commit. Files that may contain secrets, such as `.env`, `.npmrc` or a keystore, are left out and named.
 4. Set **Git user.name** and **Git user.email** under **Commit identity**, then **Save identity** if required. These are commit-author metadata, not login credentials.
-5. Enter a **Commit message** and choose **Commit staged changes**.
+5. Enter a **Commit message**, with a body on further lines if wanted, and choose **Commit staged changes**.
 6. Use **Fetch** to retrieve remote information, **Pull** to integrate remote changes, and **Push** to publish commits to the configured remote. Check the result before claiming remote publication.
 
-**Branches** supports entering a branch name and choosing **Switch** or **Create & switch**. **Stash changes** stores a working change set; **Apply** applies a selected stash. Inspect **Log** and **History** for commits. For a merge conflict, review each conflict, resolve its contents, then use **Mark resolved & stage** when appropriate. **Discard changes** can permanently remove uncommitted edits; it is not a harmless refresh.
+**Branches** supports entering a branch name and choosing **Switch** or **Create & switch**. **Stash changes** stores a working change set; **Apply** applies a selected stash. Inspect **Log** and **History** for commits. For a merge conflict, review each conflict, resolve its contents, then use **Mark resolved & stage** when appropriate. Commit to finish the merge, even when nothing is listed as staged; switching branches is refused until then. **Discard changes** can permanently remove uncommitted edits; it is not a harmless refresh.
 
 **Accounts & Services**
 Go to **Settings → Accounts & Services → Connect GitHub** and follow the browser authorization flow. Once connected, **Grant repository access** controls repository selection. **Reconnect GitHub** and **Disconnect GitHub** manage the app's connection. Repository access follows the authorization granted on GitHub; sign-in alone does not grant access to every private repository. If the app says sign-in is not configured, use that diagnostic rather than claiming connection succeeded.

@@ -1,4 +1,6 @@
 <resources>
     <string name="git_drop_stash_title">Drop this stash?</string>
     <string name="git_drop_stash_action">Drop stash</string>
+    <string name="git_merge_ready">A merge is in progress and has no conflicts left. Commit to finish it.</string>
+    <string name="git_merge_conflicts">A merge is in progress. Resolve the conflicts, then commit to finish it.</string>
 </resources>

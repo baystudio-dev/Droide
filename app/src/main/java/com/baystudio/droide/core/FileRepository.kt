@@ -536,7 +536,8 @@ class FileRepository internal constructor(
     suspend fun findFiles(query: String, maxResults: Int = 100, includeDependencies: Boolean = false): List<String> =
         findFilesPage(query, maxResults, includeDependencies).paths
 
-    suspend fun findFilesPage(query: String, maxResults: Int = 100, includeDependencies: Boolean = false): FileQueryPage = withContext(Dispatchers.IO) {
+    suspend fun findFilesPage(query: String, maxResults: Int = 100, includeDependencies: Boolean = false,
+        withheld: (String) -> Boolean = SensitivePathPolicy::isSensitive): FileQueryPage = withContext(Dispatchers.IO) {
         require(query.length <= WorkspaceSearchInput.MAX_RAW_INPUT_CHARS) { "query too long" }
         val q = query.trim().lowercase()
         require(q.length <= 256) { "query too long" }
@@ -548,7 +549,7 @@ class FileRepository internal constructor(
             canDescend = { canSearchDescend(it, ignore, includeDependencies) }) { f ->
             if (PathSecurity.isSymbolicLink(f) || !f.isFile) return@walk
             val rel = relPath(f)
-            if (isInternalPath(rel) || SensitivePathPolicy.isSensitive(rel) ||
+            if (isInternalPath(rel) || withheld(rel) ||
                 DependencyDiscoveryPolicy.isExcluded(rel, false, includeDependencies) || ignored(rel, ignore)) return@walk
             val score = QuickOpenMatcher.score(q, rel) ?: return@walk
             ranked += score to rel
@@ -581,8 +582,9 @@ class FileRepository internal constructor(
         }.ifBlank { "(no results for $pattern)" }
     }
 
-    suspend fun globPage(pattern: String, max: Int = 200, includeDependencies: Boolean = false): FileQueryPage =
-        globPageBounded(pattern, max, includeDependencies)
+    suspend fun globPage(pattern: String, max: Int = 200, includeDependencies: Boolean = false,
+        withheld: (String) -> Boolean = SensitivePathPolicy::isSensitive): FileQueryPage =
+        globPageBounded(pattern, max, includeDependencies, withheld = withheld)
 
     internal suspend fun globPageBounded(
         pattern: String,
@@ -591,6 +593,8 @@ class FileRepository internal constructor(
         limits: WorkspaceSearchLimits = WorkspaceSearchLimits(),
         nanoTime: () -> Long = System::nanoTime,
         traversal: WorkspaceDiscoveryTraversal = WorkspaceDiscoveryTraversal(),
+        ignoreCase: Boolean = false,
+        withheld: (String) -> Boolean = SensitivePathPolicy::isSensitive,
     ): FileQueryPage = withContext(Dispatchers.IO) {
         val work = WorkspaceSearchBudget(limits, currentCoroutineContext(), WorkspaceRequestDeadline(limits.durationNanos, nanoTime))
         val budget = DiscoveryBudget(deadline = work.deadline)
@@ -601,14 +605,14 @@ class FileRepository internal constructor(
             val trimmed = pattern.trim()
             require(trimmed.isNotEmpty() && trimmed.length <= 256) { "Invalid glob pattern" }
             val ignore = loadIgnoreRules()
-            val matcher = WorkspaceGlobMatcher(trimmed)
+            val matcher = WorkspaceGlobMatcher(trimmed, ignoreCase)
             traversal.walk(root, budget,
                 canDescend = { canSearchDescend(it, ignore, includeDependencies) },
                 shouldContinue = { paths.size < resultLimit }) { file ->
                 work.checkpoint()
                 if (PathSecurity.isSymbolicLink(file) || !file.isFile) return@walk
                 val rel = relPath(file)
-                if (isInternalPath(rel) || SensitivePathPolicy.isSensitive(rel) ||
+                if (isInternalPath(rel) || withheld(rel) ||
                     DependencyDiscoveryPolicy.isExcluded(rel, false, includeDependencies) || ignored(rel, ignore)) return@walk
                 if (matcher.matches(rel, work) || matcher.matches(file.name, work)) paths += rel
             }
@@ -1560,7 +1564,8 @@ class FileRepository internal constructor(
         options: TextSearchOptions = TextSearchOptions(),
         documents: WorkspaceDocumentAuthority? = null,
         includeDependencies: Boolean = false,
-    ): TextSearchPage = searchPageBounded(query, maxResults, excludedPaths, options, documents, includeDependencies)
+        withheld: (String) -> Boolean = SensitivePathPolicy::isSensitive,
+    ): TextSearchPage = searchPageBounded(query, maxResults, excludedPaths, options, documents, includeDependencies, withheld = withheld)
 
     internal suspend fun searchPageBounded(
         query: String,
@@ -1573,6 +1578,7 @@ class FileRepository internal constructor(
         nanoTime: () -> Long = System::nanoTime,
         openInput: (File) -> java.io.InputStream = { it.inputStream() },
         traversal: WorkspaceDiscoveryTraversal = WorkspaceDiscoveryTraversal(),
+        withheld: (String) -> Boolean = SensitivePathPolicy::isSensitive,
     ): TextSearchPage = withContext(Dispatchers.IO) {
         val work = WorkspaceSearchBudget(limits, currentCoroutineContext(), WorkspaceRequestDeadline(limits.durationNanos, nanoTime))
         val budget = DiscoveryBudget(deadline = work.deadline)
@@ -1615,7 +1621,7 @@ class FileRepository internal constructor(
                 // Producer admission must precede normalization; retain a defensive check for custom providers.
                 if (snapshot.path.length > limits.pathChars) work.stop(WorkspaceSearchStopReason.SNAPSHOT_PATH_LIMIT)
                 val rel = runCatching { normalizeRel(snapshot.path).also { resolve(it) } }.getOrNull() ?: continue
-                if (rel.isBlank() || isInternalPath(rel) || SensitivePathPolicy.isSensitive(rel) ||
+                if (rel.isBlank() || isInternalPath(rel) || withheld(rel) ||
                     DependencyDiscoveryPolicy.isExcluded(rel, false, includeDependencies) || ignored(rel, ignore)) continue
                 if (include != null && !include.matches(rel, work) && !include.matches(rel.substringAfterLast('/'), work)) continue
                 excluded += rel // Never show a stale disk match when the editor owns this path.
@@ -1639,7 +1645,7 @@ class FileRepository internal constructor(
                 work.checkpoint()
                 if (PathSecurity.isSymbolicLink(file) || !file.isFile) return@walk
                 val rel = relPath(file)
-                if (rel in excluded || isInternalPath(rel) || SensitivePathPolicy.isSensitive(rel) ||
+                if (rel in excluded || isInternalPath(rel) || withheld(rel) ||
                     DependencyDiscoveryPolicy.isExcluded(rel, false, includeDependencies) || ignored(rel, ignore)) return@walk
                 if (include != null && !include.matches(rel, work) && !include.matches(file.name, work)) return@walk
                 if (file.length() > EditorLargeFilePolicy.MAX_EDITABLE_BYTES) { skippedLarge++; return@walk }
