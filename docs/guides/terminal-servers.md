@@ -25,11 +25,28 @@ If a listener already answers on the Wi-Fi address, use **Copy** or **QR code** 
 
 ## Managed server
 
-1. Save your changes. Choose **Start managed server**. Check the displayed workspace folder. A fresh Ubuntu process starts there with the workspace toolchain and its own environment. Interactive shell exports and later `cd` changes are separate. Shared phone storage such as `/sdcard` is available as in the terminal, under the same **Access shared files** setting.
-2. Select or type a trusted command. Use the supplied `$HOST` and `$PORT` variables. Keep the command in the foreground. Use a separate Ubuntu tab for each server.
+1. Save your changes. Choose **Start managed server**. Check the displayed workspace folder. A fresh Ubuntu process starts there with the workspace toolchain and its own environment. Interactive shell exports and later `cd` changes are separate. From `.bashrc` and the login profile, only `PATH` and toolchain variables such as `JAVA_HOME` or `VIRTUAL_ENV` are loaded. Set other variables in the command, for example `set -a; . ./.env; set +a; exec node server.js`. Shared phone storage such as `/sdcard` is available as in the terminal, under the same **Access shared files** setting.
+2. Select or type a trusted command. Use the supplied `$HOST` and `$PORT` variables. A server that binds to `0.0.0.0`, or to no host at all, is refused on this port and the panel says so. See [Bind to the managed address](#bind-to-the-managed-address). Keep the command in the foreground. Use a separate Ubuntu tab for each server.
 3. Set the port between 1024 and 65535. The HTTPS checkbox describes the link scheme. Configure TLS in the application itself. Click **Start** and check the local URL. Slow builds can be checked again manually. Input stays open, so watch modes that end on a closed stdin keep running.
-4. To share, select **Share on Wi-Fi**, review the displayed address, then confirm. Any peer on that subnet can reach the service subject to network and application controls. The TCP relay adds no authentication or encryption. Open the Wi-Fi link on another device. On the host phone use the local URL. A server that briefly refuses connections while reloading drops those clients and stays shared.
-5. **Stop sharing** closes the relay and existing streams. **Stop** closes the managed process as well. **Restart** starts a fresh local instance after cleanup. Sharing requires a new confirmation. **Server log** provides an on-demand snapshot of recent output. Avoid putting secrets in commands or logs.
+4. To share, select **Share on Wi-Fi**, review the displayed address, then confirm. Any peer on that subnet can reach the service subject to network and application controls. The TCP relay adds no authentication or encryption. The server sees every Wi-Fi visitor as `127.0.0.1`. Review admin pages, debug consoles and rate limits that trust localhost before sharing. Open the Wi-Fi link on another device. On the host phone use the local URL. A server that briefly refuses connections while reloading drops those clients and stays shared.
+5. **Stop sharing** closes the relay and existing streams. **Stop** closes the managed process as well. It sends Ctrl+C first and waits up to five seconds, so a server can save its data. Whatever is still running after that is ended. **Restart** and closing the tab do the same. **Exit** has a five-second limit for the whole app and ends servers at once, so stop a server that needs to save first. **Restart** starts a fresh local instance after cleanup. Sharing requires a new confirmation. **Server log** provides an on-demand snapshot of recent output. Avoid putting secrets in commands or logs.
+
+### Bind to the managed address
+
+A command that works in the terminal may need its address changed here. The terminal itself has no such limit: a server typed there can bind to any address, including `0.0.0.0`.
+
+| Server | Managed command |
+| --- | --- |
+| Vite | `npm run dev -- --host "$HOST" --port "$PORT" --strictPort` |
+| Next.js | `npm run dev -- -H "$HOST" -p "$PORT"` |
+| Django | `python3 manage.py runserver "$HOST:$PORT"`, with `os.environ.get("HOST")` in `ALLOWED_HOSTS` |
+| Flask | `python3 -m flask run -h "$HOST" -p "$PORT"` |
+| Uvicorn | `python3 -m uvicorn main:app --host "$HOST" --port "$PORT"` |
+| PHP | `php -S "$HOST:$PORT"` |
+| Redis | `redis-server --bind "$HOST" --port "$PORT"` |
+| Express | In the code, `app.listen(process.env.PORT, process.env.HOST)`. Without a host, Node opens every address. |
+
+The command runs without a terminal. There are no colors, no key shortcuts such as `r` or `q`, and no prompt to answer. `PYTHONUNBUFFERED=1` is set so that Python `print()` output reaches the server log immediately.
 
 A running managed server does not block folder export, file export, saving, Git or shared storage. As with a command typed in the terminal, pause writes to the exported folder during capture. Starting a managed server while a folder export is running is refused; start it again once the export finishes.
 

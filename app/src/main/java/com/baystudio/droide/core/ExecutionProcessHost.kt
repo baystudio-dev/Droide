@@ -30,6 +30,8 @@ interface HostedStdioProcess : Closeable {
     val stderr: InputStream
     val isAlive: Boolean
     val exitCode: Int?
+    /** Ask the owned process group to finish, like Ctrl+C. False means that no request was delivered. */
+    fun interrupt(): Boolean = false
     /** Wait for the owned process and its host cleanup. close() alone only requests stop. */
     suspend fun awaitExit(): Int
 }

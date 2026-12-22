@@ -326,6 +326,7 @@ private fun ManagedServer(servers: TerminalServers, state: TerminalServers.State
             TerminalServers.Issue.SERVICE -> R.string.ports_error_service
             TerminalServers.Issue.START -> R.string.ports_error_start
             TerminalServers.Issue.PORT -> R.string.ports_error_port
+            TerminalServers.Issue.ADDRESS_IN_USE -> R.string.ports_error_address
             TerminalServers.Issue.NOT_LISTENING -> R.string.ports_error_bind
             TerminalServers.Issue.WIFI -> R.string.ports_error_network
             TerminalServers.Issue.FORWARD -> R.string.ports_error_forward

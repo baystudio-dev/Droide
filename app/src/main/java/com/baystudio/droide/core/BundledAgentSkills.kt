@@ -27,6 +27,10 @@ internal object BundledAgentSkills {
             For a matching Vite project use npm run dev -- --host "${'$'}HOST" --port "${'$'}PORT" --strictPort.
             For Uvicorn use python3 -m uvicorn main:app --host "${'$'}HOST" --port "${'$'}PORT".
             HOST is a dedicated loopback address. Keep HOST and PORT literal in the command sent to the tool.
+            Issue ADDRESS_IN_USE usually means the command opened 0.0.0.0 or omitted the host. Pass HOST
+            explicitly. Express needs app.listen(process.env.PORT, process.env.HOST) in its code.
+            From .bashrc only PATH and toolchain variables are loaded. Load other settings in the command
+            or from the project's own env file. Stop sends Ctrl+C and allows five seconds to save data.
             Do not bind all interfaces, run daemons or serve the project root, .git, .droide, secrets, private
             uploads or unsafe symlinks. Development servers are unsuitable for public production deployments.
 
@@ -41,7 +45,8 @@ internal object BundledAgentSkills {
             Test from a second device. Loopback always means the device opening it. Errno 99 indicates an
             unavailable local bind address. Check the actual Wi-Fi IP, guest isolation, VPN and Android permissions.
             The built-in Wi-Fi test serves only Droide OK. Network changes require fresh sharing. unshare
-            closes the relay and clients while the local server continues. Android can suspend background work.
+            closes the relay and clients while the local server continues. The server sees Wi-Fi visitors as
+            127.0.0.1. Review rules that trust localhost before sharing. Android can suspend background work.
 
             Public access requires a separate explicit user request. Use tunnel to prepare commands only.
             No Wi-Fi sharing is needed. For Cloudflare check cloudflared --version and official Linux ARM64

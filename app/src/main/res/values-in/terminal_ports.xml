@@ -40,10 +40,11 @@
     <string name="ports_refresh">Muat ulang</string>
     <string name="ports_share">Bagikan via Wi-Fi</string>
     <string name="ports_unshare">Hentikan berbagi</string>
-    <string name="ports_warn">Perangkat di subnet ini dapat mengakses %1$s tanpa kata sandi Droide. Periksa izin akses aplikasimu. Jangan sajikan rahasia, .git atau .droide. Berbagi berhenti saat jaringan berubah.</string>
+    <string name="ports_warn">Perangkat di subnet ini dapat mengakses %1$s tanpa kata sandi Droide. Aplikasimu melihatnya sebagai 127.0.0.1, jadi periksa aturan yang memercayai localhost. Jangan sajikan rahasia, .git atau .droide. Berbagi berhenti saat jaringan berubah.</string>
     <string name="ports_error_service">Android gagal memulai sesi pengembang. Periksa notifikasi dan pengaturan baterai.</string>
     <string name="ports_error_start">Server gagal mulai. Periksa log dan alat yang terpasang.</string>
     <string name="ports_error_port">Alamat atau port tidak tersedia. Periksa server lain atau pilih port berbeda.</string>
+    <string name="ports_error_address">Perintah ini memakai alamat yang sudah dicadangkan. Gunakan $HOST, bukan 0.0.0.0 atau host kosong. Droide menahan 0.0.0.0 di port ini agar kamu yang memilih kapan berbagi. Untuk memakai semua alamat, jalankan perintah di terminal.</string>
     <string name="ports_error_bind">Proses belum membuka $HOST dan $PORT. Periksa log, lalu cek port lagi.</string>
     <string name="ports_error_network">Jaringan berubah. Bagikan kembali di Wi-Fi tepercaya.</string>
     <string name="ports_error_forward">Port gagal dibagikan. Periksa alamat server, konflik port, dan izin jaringan.</string>
@@ -68,5 +69,5 @@
     <string name="ports_guard">Perintah dengan 0.0.0.0 pada port terkelola bisa gagal. Port lain dan program yang dijalankan manual tetap berada di bawah kendalimu.</string>
     <string name="ports_remote_note">Masukkan akun dan nama host VPS tanpa kata sandi.</string>
     <string name="ports_no_peer">Periksa port server. Tes ini hanya memeriksa HP ini. Koneksi berhasil belum memastikan respons HTTP atau akses dari perangkat lain.</string>
-    <string name="ports_no_shell">Perintah berjalan di proses Ubuntu baru dalam folder berikut. Perubahan di shell aktif tidak ikut terbawa.</string>
+    <string name="ports_no_shell">Perintah berjalan di proses Ubuntu baru dalam folder berikut. Perubahan di shell aktif tidak ikut terbawa. Dari .bashrc hanya PATH dan variabel toolchain yang dimuat.</string>
 </resources>

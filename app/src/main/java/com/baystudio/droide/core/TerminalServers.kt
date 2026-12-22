@@ -32,7 +32,7 @@ internal class TerminalServers(
     }
 
     enum class Phase { IDLE, STARTING, ACTIVE, STOPPING, EXITED }
-    enum class Issue { SERVICE, START, PORT, NOT_LISTENING, WIFI, FORWARD, CLEANUP }
+    enum class Issue { SERVICE, START, PORT, ADDRESS_IN_USE, NOT_LISTENING, WIFI, FORWARD, CLEANUP }
     data class State(
         val phase: Phase = Phase.IDLE,
         val target: InetSocketAddress? = null,
@@ -168,8 +168,18 @@ internal class TerminalServers(
         }
     }
 
+    /** A command that opened another address than its own HOST. The log tells a refused bind apart. */
+    private fun unopened() = if (TerminalPorts.addressInUse(logs())) Issue.ADDRESS_IN_USE else Issue.NOT_LISTENING
+
     private suspend fun supervise(request: Request, target: InetSocketAddress) = coroutineScope {
-        val child = spawn(this, request, requireNotNull(target.address.hostAddress))
+        // Cancelling the worker must not kill the process before it was asked to finish.
+        val lifetime = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val child = try {
+            spawn(lifetime, request, requireNotNull(target.address.hostAddress))
+        } catch (failure: Throwable) {
+            lifetime.cancel()
+            throw failure
+        }
         try {
             ensureActive()
             synchronized(this@TerminalServers) {
@@ -186,7 +196,7 @@ internal class TerminalServers(
                     if (checkTarget(target, child)) return@launch
                 }
                 synchronized(this@TerminalServers) {
-                    if (!status.value.ready && status.value.issue == null) issue(Issue.NOT_LISTENING)
+                    if (!status.value.ready && status.value.issue == null) issue(unopened())
                 }
             }
             val code = child.awaitExit()
@@ -196,6 +206,9 @@ internal class TerminalServers(
                 status.value = status.value.copy(exit = code, sharing = null, phase = Phase.STOPPING)
             }
             withTimeoutOrNull(500) { readers.joinAll() }
+            synchronized(this@TerminalServers) {
+                if (code != 0 && !status.value.ready && unopened() == Issue.ADDRESS_IN_USE) issue(Issue.ADDRESS_IN_USE)
+            }
         } finally {
             synchronized(this@TerminalServers) {
                 process = null
@@ -203,11 +216,16 @@ internal class TerminalServers(
                 relay?.cancel()
             }
             withContext(NonCancellable) {
+                // Ctrl+C first, so a server can save its data. close() ends whatever is left.
+                runCatching {
+                    if (child.isAlive && child.interrupt()) withTimeoutOrNull(STOP_GRACE_MS) { child.awaitExit() }
+                }
                 try {
                     child.close()
                     child.awaitExit()
                     check(!child.isAlive)
                 } catch (_: Exception) { issue(Issue.CLEANUP) }
+                finally { lifetime.cancel() }
             }
         }
     }
@@ -243,7 +261,7 @@ internal class TerminalServers(
         if (!checkTarget(target, child)) synchronized(this@TerminalServers) {
             if (process === child && !status.value.ready) {
                 relay?.cancel()
-                issue(Issue.NOT_LISTENING)
+                issue(unopened())
             }
         }
     }
@@ -296,6 +314,11 @@ internal class TerminalServers(
 
     companion object {
         private const val LOG_SIZE = 8192
+        internal const val STOP_GRACE_MS = 5000L
+
+        /** Python holds back print() output when stdout is not a terminal, so the server log would stay empty. */
+        internal fun environment(host: String, port: Int) =
+            mapOf("HOST" to host, "PORT" to port.toString(), "PYTHONUNBUFFERED" to "1")
 
         /** Same shared storage access and folder export behavior as a command typed in this tab. */
         internal fun processHost(workspace: File, scope: CoroutineScope) =
@@ -313,7 +336,7 @@ internal class TerminalServers(
                 checkRoot()
                 runtime.start(
                     listOf("/bin/bash", "-c", request.command),
-                    mapOf("HOST" to host, "PORT" to request.port.toString()),
+                    environment(host, request.port),
                 )
             }
         }

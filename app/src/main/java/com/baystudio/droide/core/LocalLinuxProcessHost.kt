@@ -663,6 +663,7 @@ class LocalLinuxProcessHost(
             scope,
             cleanup = { LocalExecutionSubstrate.terminateLease(lease) },
             validateAccess = { LocalExecutionSubstrate.requireStorageLaunchCurrent(spec) },
+            interrupt = { LocalExecutionSubstrate.interruptLease(lease) },
         )
     }
 }
@@ -674,11 +675,12 @@ internal class PreparedLocalNativeProcess(
     private val scope: CoroutineScope,
     private val cleanup: () -> Unit,
     private val validateAccess: () -> Unit = {},
+    private val interrupt: (() -> Unit)? = null,
 ) : () -> LocalHostedProcess {
     fun validateBeforeStart() { validateAccess(); NativeProcessStartPreflight.validate(builder) }
     override fun invoke(): LocalHostedProcess = createOwnedLocalHostedProcess(
         start = { builder.start() }, scope = scope, cleanup = cleanup,
-    )
+    ).also { it.interrupter = interrupt }
 }
 
 // Hold the shared guard only for creation; the caller owns any process rejected at return.
@@ -756,6 +758,7 @@ internal class LocalHostedProcess(
     @Volatile private var waitFailure: Throwable? = null
     @Volatile private var closeFailure: Throwable? = null
     @Volatile private var processPipesClosed = false
+    @Volatile internal var interrupter: (() -> Unit)? = null
     override val stdin get() = process.outputStream
     override val stdout get() = process.inputStream
     override val stderr get() = process.errorStream
@@ -807,6 +810,12 @@ internal class LocalHostedProcess(
             if (!completed.isCompleted) scheduleCleanup()
         }
         waiter.start()
+    }
+    override fun interrupt(): Boolean {
+        val request = interrupter ?: return false
+        if (closed.get() || cleanupStarted.get() || !process.isAlive) return false
+        request()
+        return true
     }
     override fun close() {
         if (!closed.compareAndSet(false, true)) return

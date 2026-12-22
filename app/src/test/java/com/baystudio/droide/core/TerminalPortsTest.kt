@@ -26,6 +26,19 @@ class TerminalPortsTest {
         assertFalse(hints.toString().contains("secret"))
     }
 
+    @Test fun recognizesARefusedWildcardBindFromCommonServers() {
+        for (line in listOf(
+            "Error: listen EADDRINUSE: address already in use :::3000",
+            "OSError: [Errno 98] Address already in use",
+            "[ERROR] [Errno 98] error while attempting to bind on address ('0.0.0.0', 8000): address already in use",
+            "Failed to listen on 0.0.0.0:8000 (reason: Address already in use)",
+            "Could not create server TCP listening socket *:6379: bind: Address already in use",
+            "listen tcp :8080: bind: address already in use",
+        )) assertTrue(line, TerminalPorts.addressInUse(line))
+        for (line in listOf("", "Listening on port 3000", "connect ECONNREFUSED 127.0.0.1:5432", "Errno 99"))
+            assertFalse(line, TerminalPorts.addressInUse(line))
+    }
+
     @Test fun boundedTailAndHints() {
         assertTrue(TerminalPorts.hints("http://localhost:99 " + "a".repeat(200000)).isEmpty())
         assertEquals(listOf(8,7,6,5,4,3), TerminalPorts.hints((1..8).joinToString(" ") {

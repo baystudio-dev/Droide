@@ -114,6 +114,9 @@ internal data class RemoteProcessLease private constructor(
 
     fun terminateCommand(): String = terminateOneCommand(pidFile, token)
 
+    /** One Ctrl+C for the owned group. Its pid file stays for the later terminateCommand. */
+    fun interruptCommand(): String = ownedLeaderCommand(pidFile, token) { pid -> signalOwnedShell(pid, "INT") }
+
     companion object {
         private const val TOKEN_LENGTH = 20
 
@@ -175,7 +178,11 @@ internal data class RemoteProcessLease private constructor(
                 "kill_token_processes() { " + killTokenProcessesShell("${'$'}1") + "; }; " + loop
         }
 
-        private fun terminateOneCommand(pidFile: String, token: String): String {
+        private fun terminateOneCommand(pidFile: String, token: String): String =
+            ownedLeaderCommand(pidFile, token) { pid -> killGroupShell(pid, "${'$'}expected") } +
+                killTokenProcessesShell("${'$'}expected") + "; rm -f \"${'$'}f\""
+
+        private fun ownedLeaderCommand(pidFile: String, token: String, action: (String) -> String): String {
             val qFile = DeviceBridgeManager.shellQuote(pidFile)
             val qToken = DeviceBridgeManager.shellQuote(token)
             return buildString {
@@ -186,10 +193,8 @@ internal data class RemoteProcessLease private constructor(
                 append("case \"${'$'}pid\" in ''|*[!0-9]*) pid='';; esac; fi; ")
                 append("if [ -n \"${'$'}pid\" ] && [ \"${'$'}got\" = \"${'$'}expected\" ] && ")
                 append("(").append(ownedProcessShell("${'$'}pid", "${'$'}expected")).append("); then ")
-                append(killGroupShell("${'$'}pid", "${'$'}expected"))
+                append(action("${'$'}pid"))
                 append("fi; ")
-                append(killTokenProcessesShell("${'$'}expected")).append("; ")
-                append("rm -f \"${'$'}f\"")
             }
         }
 

@@ -10,7 +10,7 @@ import org.junit.Test
 class RemoteProcessLeaseTest {
     @Test fun allCommandFamiliesHaveValidShellSyntax() {
         val lease = RemoteProcessLease.create("syntax-check")
-        listOf(lease.wrap("printf x"), lease.aliveCommand(), lease.terminateCommand(),
+        listOf(lease.wrap("printf x"), lease.aliveCommand(), lease.terminateCommand(), lease.interruptCommand(),
             lease.detachedCommand("sleep 1", DeviceBridgeManager.remoteRoot() + "/run/command.log")).forEach { command ->
             val process = ProcessBuilder(shell(), "-n", "-c", command).redirectErrorStream(true).start()
             assertEquals(process.inputStream.bufferedReader().readText(), 0, process.waitFor())
@@ -106,6 +106,32 @@ class RemoteProcessLeaseTest {
         assertEquals(process.inputStream.bufferedReader().readText(), 0, process.exitValue())
         assertEquals(listOf("-TERM $pid"), signals.readLines())
         assertFalse(File(root, "owned.pid").exists())
+    }
+
+    @Test fun interruptSendsOneCtrlCToTheOwnedGroupOnlyAndKeepsTheLease() = fixture { root ->
+        val lease = RemoteProcessLease.create("interrupt")
+        val owner = lease.environment.getValue("DROIDE_PROCESS_LEASE")
+        val pid = "987654"
+        val proc = File(root, "proc")
+        val environment = File(proc, "$pid/environ").apply { parentFile.mkdirs() }
+        File(proc, "$pid/stat").writeText("$pid (proot) S 1 $pid $pid 0 0 0 0\n")
+        val file = File(root, "owned.pid").apply { writeText("$pid:$owner") }
+        val signals = File(root, "signals.log").apply { writeText("") }
+        val original = Regex("f='([^']+)'").find(lease.interruptCommand())!!.groupValues[1]
+        val command = lease.interruptCommand().replace(original, file.absolutePath)
+            .replace("/system/bin/toybox ", "").replace("/proc/", proc.absolutePath + "/")
+        fun run(processOwner: String): List<String> {
+            environment.writeText("DROIDE_PROCESS_LEASE=$processOwner\u0000")
+            signals.writeText("")
+            val process = ProcessBuilder(shell(), "-c", "kill() { printf '%s\\n' \"$*\" >> '${signals.absolutePath}'; }; $command")
+                .redirectErrorStream(true).start()
+            assertTrue(process.waitFor(10, TimeUnit.SECONDS))
+            assertEquals(process.inputStream.bufferedReader().readText(), 0, process.exitValue())
+            return signals.readLines()
+        }
+        assertEquals(listOf("-INT -$pid"), run(owner))
+        assertTrue("terminateCommand still needs the lease", file.exists())
+        assertEquals(emptyList<String>(), run(token()))
     }
 
     private fun execute(directory: File, procFixture: File? = null): Pair<Int, String> {

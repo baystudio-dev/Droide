@@ -1323,8 +1323,12 @@ object LocalExecutionSubstrate {
             maxOutputBytes = maxOutputBytes, timeoutMs = timeoutMs, cleanup = { terminateLease(lease) }, onOutput = onOutput, keepTail = keepTail)
     }
 
-    internal fun terminateLease(lease: RemoteProcessLease) {
-        val cleanup = ProcessBuilder("/system/bin/sh", "-c", lease.terminateCommand())
+    internal fun terminateLease(lease: RemoteProcessLease) = runLeaseHelper(lease.terminateCommand())
+
+    internal fun interruptLease(lease: RemoteProcessLease) = runLeaseHelper(lease.interruptCommand())
+
+    private fun runLeaseHelper(command: String) {
+        val cleanup = ProcessBuilder("/system/bin/sh", "-c", command)
             .redirectOutput(ProcessBuilder.Redirect.to(File("/dev/null")))
             .redirectError(ProcessBuilder.Redirect.to(File("/dev/null"))).start()
         LocalLeaseCleanup.await(cleanup)

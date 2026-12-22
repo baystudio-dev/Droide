@@ -40,10 +40,11 @@
     <string name="ports_refresh">Refresh</string>
     <string name="ports_share">Share on Wi-Fi</string>
     <string name="ports_unshare">Stop sharing</string>
-    <string name="ports_warn">Devices on this subnet can connect to %1$s without a Droide password. Check access rules in your app and keep secrets, .git and .droide outside served folders. Sharing stops when the network changes.</string>
+    <string name="ports_warn">Devices on this subnet can connect to %1$s without a Droide password. Your app sees them as 127.0.0.1, so check rules that trust localhost. Keep secrets, .git and .droide outside served folders. Sharing stops when the network changes.</string>
     <string name="ports_error_service">Android could not start the developer session. Check notifications and battery settings.</string>
     <string name="ports_error_start">Server could not start. Check the log and installed tools.</string>
     <string name="ports_error_port">Address or port unavailable. Check for another server or choose a different port.</string>
+    <string name="ports_error_address">The command tried an address that is already reserved. Bind to $HOST, not 0.0.0.0 or an empty host. Droide holds 0.0.0.0 on this port so you choose when to share. To use every address, run the command in the terminal.</string>
     <string name="ports_error_bind">The process has not opened $HOST and $PORT. Check the log, then check the port again.</string>
     <string name="ports_error_network">Network changed. Start sharing again on a trusted Wi-Fi network.</string>
     <string name="ports_error_forward">Could not share this port. Check the server bind address, port conflicts and network permissions.</string>
@@ -68,5 +69,5 @@
     <string name="ports_guard">Binding to 0.0.0.0 on the managed port may fail. Other ports and programs launched manually remain under your control.</string>
     <string name="ports_remote_note">Use the VPS account and hostname, without a password.</string>
     <string name="ports_no_peer">Check the server port. The test checks only this phone. A successful connection does not verify HTTP or access from other devices.</string>
-    <string name="ports_no_shell">The command runs in a new Ubuntu process in the folder below. Changes to the current shell are not inherited.</string>
+    <string name="ports_no_shell">The command runs in a new Ubuntu process in the folder below. Changes to the current shell are not inherited. From .bashrc only PATH and toolchain variables are loaded.</string>
 </resources>

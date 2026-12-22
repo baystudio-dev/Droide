@@ -190,6 +190,88 @@ class TerminalServersTest {
         assertNotEquals(TerminalServers.Issue.CLEANUP, servers.state.value.issue)
     }
 
+    /** A shell process whose interrupter is a real signal, chosen so that CI job control cannot mask it. */
+    private fun shellServers(scope: CoroutineScope, script: String, signal: String?, started: (LocalHostedProcess) -> Unit) =
+        TerminalServers(scope, fakeWifi, { ready, _ -> ready(); AutoCloseable {} }) { lifetime, _, _ ->
+            val process = ProcessBuilder("/bin/sh", "-c", script).start()
+            createOwnedLocalHostedProcess({ process }, lifetime, {}).also {
+                if (signal != null) it.interrupter = {
+                    val pid = Process::class.java.getMethod("pid").invoke(process).toString()
+                    assertEquals(0, ProcessBuilder("kill", "-$signal", pid).start().waitFor())
+                }
+                started(it)
+            }
+        }
+
+    @Test fun stopAndRestartLetAServerSaveItsDataFirst() = runBlocking {
+        val folder = Files.createTempDirectory("server-stop-").toFile()
+        try {
+            val saved = folder.resolve("saved")
+            val script = "trap 'sleep 0.7; echo data >> \"${saved.path}\"; exit 0' USR1; echo up; while :; do sleep 0.05; done"
+            val servers = shellServers(this, script, "USR1") {}
+            suspend fun up() = withTimeout(3000) { while (servers.logs() != "up\n") delay(20) }
+            try {
+                servers.start(request()); up()
+                withTimeout(4000) { servers.restart() }; up()
+                assertEquals(listOf("data"), saved.readLines())
+                val began = System.nanoTime()
+                withTimeout(4000) { servers.stop()?.join() }
+                assertTrue("A finished server ends the wait", (System.nanoTime() - began) / 1_000_000 < TerminalServers.STOP_GRACE_MS - 1000)
+            } finally { withTimeout(7000) { servers.close()?.join() } }
+            assertEquals(listOf("data", "data"), saved.readLines())
+            assertNull(servers.state.value.issue)
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun aServerThatIgnoresTheRequestIsStillEndedAfterTheGracePeriod() = runBlocking {
+        lateinit var child: LocalHostedProcess
+        val servers = shellServers(this, "trap '' USR1; echo up; while :; do sleep 0.05; done", "USR1") { child = it }
+        servers.start(request())
+        withTimeout(3000) { while (servers.logs() != "up\n") delay(20) }
+        val began = System.nanoTime()
+        withTimeout(TerminalServers.STOP_GRACE_MS + 2500) { servers.stop()?.join() }
+        assertTrue((System.nanoTime() - began) / 1_000_000 >= TerminalServers.STOP_GRACE_MS)
+        assertFalse(child.isAlive)
+        assertEquals(TerminalServers.Phase.EXITED, servers.state.value.phase)
+        assertNull(servers.state.value.issue)
+    }
+
+    @Test fun appExitDoesNotWaitForTheGracePeriod() = runBlocking {
+        lateinit var child: LocalHostedProcess
+        val servers = shellServers(this, "trap '' USR1; echo up; while :; do sleep 0.05; done", "USR1") { child = it }
+        servers.start(request())
+        withTimeout(3000) { while (servers.logs() != "up\n") delay(20) }
+        val stopping = servers.close()
+        // Exit closes every hosted process directly, next to the terminal's own shutdown.
+        child.close()
+        withTimeout(TerminalServers.STOP_GRACE_MS - 1500) { stopping?.join() }
+        assertFalse(child.isAlive)
+        assertFalse(child.interrupt())
+    }
+
+    @Test fun refusedWildcardBindIsNamedWhetherTheCommandExitsOrKeepsRunning() = runBlocking {
+        for ((script, expected) in listOf(
+            "echo 'Error: listen EADDRINUSE: address already in use 0.0.0.0:3000' >&2; exit 1" to TerminalServers.Issue.ADDRESS_IN_USE,
+            "echo 'Error: listen EADDRINUSE: address already in use 0.0.0.0:3000' >&2; exec sleep 60" to TerminalServers.Issue.ADDRESS_IN_USE,
+            "echo 'module not found' >&2; exit 1" to null,
+        )) {
+            val servers = shellServers(this, script, null) {}
+            try {
+                servers.start(request())
+                if ("exit" in script) withTimeout(4000) { servers.state.first { !it.busy } } else {
+                    withTimeout(3000) { while (servers.logs().isEmpty()) delay(20) }
+                    servers.recheck()
+                }
+                assertEquals(script, expected, servers.state.value.issue)
+            } finally { withTimeout(4000) { servers.close()?.join() } }
+        }
+    }
+
+    @Test fun managedCommandsReceiveTheirAddressAndLivePythonOutput() {
+        assertEquals(mapOf("HOST" to "127.4.5.6", "PORT" to "8080", "PYTHONUNBUFFERED" to "1"),
+            TerminalServers.environment("127.4.5.6", 8080))
+    }
+
     @Test fun stopCompletesOnlyAfterTheNextStartIsPossible() = runBlocking {
         val holding = CompletableDeferred<Unit>()
         val servers = TerminalServers(this, fakeWifi, { _, _ ->

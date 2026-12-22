@@ -36,6 +36,10 @@ internal object TerminalPorts {
     fun invalidBind(output: String): Boolean =
         output.lineSequence().any { unavailable.containsMatchIn(it) && !outgoing.containsMatchIn(it) }
 
+    private val occupied = Regex("(?i)EADDRINUSE|address already in use")
+
+    fun addressInUse(output: String): Boolean = occupied.containsMatchIn(output)
+
     enum class Probe { OPEN, REFUSED, UNAVAILABLE }
 
     /** Explicit, connect-only check of one port on this phone. No DNS, proxy, application bytes or remote scans. */
