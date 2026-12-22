@@ -157,6 +157,9 @@ Landscape uses a desktop-style workbench: editor in the center, optional sidebar
 5. Use **Import file** to choose a file through the system picker. This imports to the workspace; it is not a cloud upload.
 6. Use **Refresh Explorer and linked folder** after an external change if the displayed tree is stale.
 
+**Linked Android folder**
+A failed sync does not lock the project: leaving keeps pending changes in Droide, and reopening can use the saved copy. Conflicts are never resolved automatically. Symbolic links stay in Droide.
+
 **Edit file locations**
 Open the item's menu for **Rename**, **Move to…**, export, or **Delete**. Use the destination browser with **Project root**, **Parent folder**, folder entries and **More folders** when offered. Check the displayed destination before confirming. Paths are project-relative; empty means root. Moving does not rewrite code references. **Explorer options** includes **Undo Move**, **Redo Move**, and **Recover misplaced files**. If an open document has pending changes, resolve the displayed save/conflict flow rather than assuming an operation includes all unsaved editor text. A change on disk may differ from the editor's current buffer. Internal Droide metadata is protected; use the corresponding recovery/settings controls instead of moving it through generic file operations.
 

@@ -549,15 +549,15 @@ private fun FolderImportProgressDialog(
 internal fun FolderSyncQuestionDialog(question: WorkspaceProjectChanges.FolderSyncQuestion) {
     AlertDialog(
         onDismissRequest = { question.answer(false) },
-        title = { Text(stringResource(R.string.project_sync_pending_title, question.project)) },
+        title = { Text(stringResource(if (question.opening) R.string.project_open_unsynced_title else R.string.project_sync_pending_title, question.project)) },
         text = {
             Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.project_sync_pending_note))
+                Text(stringResource(if (question.opening) R.string.project_open_unsynced_note else R.string.project_sync_pending_note))
                 if (question.detail.isNotBlank()) Text(question.detail, style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { question.answer(true) }) { Text(stringResource(R.string.project_sync_pending_leave)) } },
-        dismissButton = { TextButton(onClick = { question.answer(false) }) { Text(stringResource(R.string.project_sync_pending_stay)) } },
+        confirmButton = { TextButton(onClick = { question.answer(true) }) { Text(stringResource(if (question.opening) R.string.project_open_unsynced_open else R.string.project_sync_pending_leave)) } },
+        dismissButton = { TextButton(onClick = { question.answer(false) }) { Text(stringResource(if (question.opening) R.string.ui_cancel else R.string.project_sync_pending_stay)) } },
     )
 }
 

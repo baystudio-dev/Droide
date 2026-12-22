@@ -7,6 +7,9 @@
     <string name="project_sync_pending_note">Salinan proyek yang sudah disimpan tetap ada di perangkat ini. Droide akan mencoba folder tertaut lagi saat proyek dibuka kembali.</string>
     <string name="project_sync_pending_stay">Tetap di sini</string>
     <string name="project_sync_pending_leave">Pindah proyek</string>
+    <string name="project_open_unsynced_title">Buka %1$s tanpa menyinkronkan foldernya?</string>
+    <string name="project_open_unsynced_note">Anda akan bekerja pada salinan proyek yang tersimpan di perangkat ini. Tidak ada yang ditimpa. Droide mencoba folder tertaut lagi saat proyek disegarkan, ditinggalkan, atau dibuka kembali.</string>
+    <string name="project_open_unsynced_open">Buka</string>
     <string name="project_missing_folders">Folder proyek ini sudah tidak ada: %1$s</string>
     <string name="project_missing_note">Kamu bisa mengeluarkannya dari daftar proyek lalu membuka Droide. Tidak ada berkas yang dihapus. Kalau foldernya kembali, pulihkan proyek dari bagian Tersimpan.</string>
     <string name="project_missing_default_note">Folder Default juga hilang. Droide akan membuat yang baru dan kosong.</string>

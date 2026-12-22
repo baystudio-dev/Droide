@@ -87,8 +87,8 @@ data class WorkspaceRuntime(
                 if (cleanup !== failure) failure.addSuppressed(cleanup)
                 throw failure
             }
-            if (failure is SafProviderUnavailable && reconciled.conflicts.isEmpty() && deferUnavailable != null &&
-                deferUnavailable(project.name, failure)) {
+            if (failure is Exception && failure !is kotlinx.coroutines.CancellationException && reconciled.conflicts.isEmpty() &&
+                deferUnavailable != null && deferUnavailable(project.name, failure)) {
                 currentCoroutineContext().ensureActive()
                 check(documentAuthority.dirtySnapshots().isEmpty()) { "Save current editor changes before switching projects" }
                 return null
@@ -373,7 +373,8 @@ class WorkspaceCoordinator internal constructor(
         }
     }
 
-    suspend fun switchProject(id: String, deferUnavailable: (suspend (String, Exception) -> Boolean)? = null) = transitionMutex.withLock {
+    suspend fun switchProject(id: String, openUnsynced: (suspend (String, Exception) -> Boolean)? = null,
+        deferUnavailable: (suspend (String, Exception) -> Boolean)? = null) = transitionMutex.withLock {
         ApplicationWorkAdmission.requireOpen()
         projects.requireSelectionCertain()
         val project = projects.projects.value.firstOrNull { it.id == id } ?: error("Project not found: $id")
@@ -384,7 +385,7 @@ class WorkspaceCoordinator internal constructor(
         awaitEditorHandoff(current)
 
         current?.reconcileSaf(deferUnavailable)
-        val prepared = buildRuntime(project, refreshSaf = true)
+        val prepared = buildRuntime(project, refreshSaf = true, openUnsynced = openUnsynced)
         commitPrepared(current, prepared)
     }
 
@@ -393,6 +394,7 @@ class WorkspaceCoordinator internal constructor(
     suspend fun addSafProject(
         uri: Uri,
         name: String = "SAF project",
+        openUnsynced: (suspend (String, Exception) -> Boolean)? = null,
         deferUnavailable: (suspend (String, Exception) -> Boolean)? = null,
         onProgress: ((SafMirrorProgress) -> Unit)? = null,
     ): DroideProject = transitionMutex.withLock {
@@ -409,7 +411,7 @@ class WorkspaceCoordinator internal constructor(
             else existing ?: projects.add(name = name, treeUri = uri.toString())
         // Refresh may retain uncertain local/provider evidence. Keep the registered
         // workspace on preparation or activation failure for explicit reconciliation.
-        val prepared = buildRuntime(project, refreshSaf = true, safProgress = onProgress)
+        val prepared = buildRuntime(project, refreshSaf = true, safProgress = onProgress, openUnsynced = openUnsynced)
         commitPrepared(current, prepared)
         project
     }
@@ -436,6 +438,7 @@ class WorkspaceCoordinator internal constructor(
         refreshSaf: Boolean,
         safProgress: ((SafMirrorProgress) -> Unit)? = null,
         startupTrace: WorkspaceStartupTrace? = null,
+        openUnsynced: (suspend (String, Exception) -> Boolean)? = null,
     ): WorkspaceRuntime = WorkspaceStartupResources.prepare(Dispatchers.IO) {
         val runtimeApprovals = unassignedApprovals?.also { unassignedApprovals = null } ?: ApprovalManager()
         own { runtimeApprovals.retire().invoke() }
@@ -454,7 +457,11 @@ class WorkspaceCoordinator internal constructor(
                 "Existing workspace is unavailable: ${root.path}. Restore the original folder before reopening; recovery data was preserved."
             }
             val mirror = project.treeUri?.let { SafMirror(context, it, root) }
-            if (refreshSaf && mirror != null) mirror.refreshFromTree(onProgress = safProgress)
+            if (refreshSaf && mirror != null) try { mirror.refreshFromTree(onProgress = safProgress) }
+            catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException || openUnsynced == null ||
+                    !mirror.canOpenUnsynchronized() || !openUnsynced(project.name, failure)) throw failure
+            }
             if (!builtinsOnly) seedDefaultFiles(project, root)
             mirror to ProviderEndpointCatalog.prepare(root)
         }

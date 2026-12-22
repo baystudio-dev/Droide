@@ -319,6 +319,9 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                 report(SafMirrorProgress(SafMirrorPhase.SCANNING_LOCAL))
                 val local = scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled, report)
                 report(SafMirrorProgress(SafMirrorPhase.RESOLVING, external.files, external.bytes))
+                local.links.keys.firstOrNull { it in external.entries || it in admittedLegacy.baselineEntries }?.let {
+                    throw IllegalStateException("SAF sync conflict: '$it' is a symbolic link in Droide but a file or folder in the linked folder")
+                }
                 val previous = SafManifestFile(entries = admittedLegacy.baselineEntries)
                 val resolution = resolve(previous, local.entries, external.entries, checkCancelled)
 
@@ -334,21 +337,26 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                 val desired = resolvedEntries(external.entries, local.entries, resolution.localWinners).toMutableMap()
                 applyLocalWinnersToStage(stage, resolution.localWinners, local.entries, checkCancelled, SafReadBudget(maxBytes))
                 preserveLocalExecutableIntent(stage, local.entries, checkCancelled)
+                val keptLinks = local.links.filterKeys { '/' !in it || desired[it.substringBeforeLast('/')] == DIR }
+                keptLinks.forEach { (path, target) ->
+                    checkCancelled()
+                    Files.createSymbolicLink(File(stage, path).toPath(), java.nio.file.Paths.get(target))
+                }
                 val stagedSnapshot = scanLocal(stage, maxFiles, maxBytes, maxDepth, checkCancelled)
-                check(stagedSnapshot.entries == desired) {
+                check(stagedSnapshot.entries == desired && stagedSnapshot.links == keptLinks) {
                     "SAF staging changed or is incomplete; no new provider mutation was started"
                 }
-                check(scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled).entries == local.entries) {
+                check(scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled).matches(local)) {
                     "Local SAF mirror changed while preparing synchronization"
                 }
                 currentCoroutineContext().ensureActive()
                 report(SafMirrorProgress(SafMirrorPhase.APPLYING, external.files, external.bytes))
                 currentCoroutineContext().ensureActive()
                 // Progress callbacks and other writers can change the live source. Never publish those bytes.
-                check(scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled).entries == local.entries) {
+                check(scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled).matches(local)) {
                     "Local SAF mirror changed before provider publication"
                 }
-                check(scanLocal(stage, maxFiles, maxBytes, maxDepth, checkCancelled).entries == desired) {
+                check(scanLocal(stage, maxFiles, maxBytes, maxDepth, checkCancelled).matches(stagedSnapshot)) {
                     "SAF staging changed before provider publication"
                 }
                 // Validate every affected provider subtree before the first mutation, not just
@@ -359,7 +367,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                     assertExternalUnchanged(path, external.entries, includeTree = true, checkCancelled,
                         verificationBudget, maxFiles, maxDepth, external.identities)
                 }
-                check(scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled).entries == local.entries) {
+                check(scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled).matches(local)) {
                     "Local SAF mirror changed during provider preflight"
                 }
                 checkCancelled()
@@ -388,7 +396,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                 retainActivationEvidence = true
                 admittedLegacy.revalidateAndRequireDisjoint(localRoot, listOf(""), checkCancelled)
                 provider.execute()
-                check(scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled).entries == local.entries) {
+                check(scanLocal(localRoot, maxFiles, maxBytes, maxDepth, checkCancelled).matches(local)) {
                     "Local SAF mirror changed during provider publication; local activation was not started"
                 }
                 report(SafMirrorProgress(SafMirrorPhase.FINALIZING, external.files, external.bytes))
@@ -585,11 +593,12 @@ class SafMirror(private val context: Context, treeUri: String, private val local
         val budget = SafReadBudget(maxBytes)
         var files = 0
         var entries = 0
-        fun enqueue(file: File, path: String, parent: String?, depth: Int) {
+        fun enqueue(file: File, path: String, parent: String?, depth: Int): Boolean {
             poll()
             require(depth <= maxDepth) { "Local SAF mirror nesting exceeds $maxDepth levels" }
             val attributes = requireNotNull(ownedStorage.attributes(file))
-            require(!attributes.isSymbolicLink && (attributes.isRegularFile || attributes.isDirectory)) { "SAF refresh cannot represent symbolic links or special paths" }
+            if (attributes.isSymbolicLink && parent != null) return false
+            require(!attributes.isSymbolicLink && (attributes.isRegularFile || attributes.isDirectory)) { "SAF refresh cannot represent special paths" }
             val key = requireNotNull(attributes.fileKey()).toString()
             val version = SafLocalVersion(if (attributes.isDirectory) SafLocalKind.DIRECTORY else SafLocalKind.FILE,
                 key, attributes.size(), attributes.lastModifiedTime().toString())
@@ -597,6 +606,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
             check(++entries <= entryLimit(maxFiles) + 1) { "Local SAF mirror exceeds its total entry limit" }
             metadata.add(path, file.absolutePath, key, parent.orEmpty(), version.modified, "f:" + "0".repeat(64))
             pending.addLast(Work(file, path, parent, depth, key, attributes.isDirectory, version))
+            return true
         }
         ownedStorage.requireRealAncestors(localRoot)
         check(ownedStorage.attributes(localRoot)?.isDirectory == true)
@@ -614,8 +624,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                         val name = PathSecurity.safeLeafName(child.fileName.toString())
                         val path = if (work.path.isEmpty()) name else "${work.path}/$name"
                         if (isRuntimePath(path)) continue
-                        children++
-                        enqueue(child.toFile(), path, work.key, work.depth + 1)
+                        if (enqueue(child.toFile(), path, work.key, work.depth + 1)) children++
                     }
                 }
                 DIR
@@ -667,10 +676,11 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                     val name = PathSecurity.safeLeafName(child.fileName.toString())
                     val relative = if (path.isEmpty()) name else "$path/$name"
                     if (isRuntimePath(relative)) continue
+                    val version = SafLocalFiles.version(ownedStorage, child.toFile())
+                    if (version?.kind == SafLocalKind.SYMLINK) continue
                     check(++children <= entryLimit(maxFiles))
                     val expected = proof[relative]
-                    check(expected != null && expected.parentKey == node.key &&
-                        SafLocalFiles.version(ownedStorage, child.toFile()) == expected.version) {
+                    check(expected != null && expected.parentKey == node.key && version == expected.version) {
                         "SAF local membership changed during unchanged Refresh"
                     }
                 }
@@ -790,7 +800,8 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                         poll(); check(++localEntries <= entryLimit(MAX_MIRROR_FILES)); return FileVisitResult.CONTINUE
                     }
                     override fun visitFile(node: Path, attrs: BasicFileAttributes): FileVisitResult {
-                        poll(); require(attrs.isRegularFile && !attrs.isSymbolicLink)
+                        poll(); if (attrs.isSymbolicLink && node != file.toPath()) return FileVisitResult.CONTINUE
+                        require(attrs.isRegularFile && !attrs.isSymbolicLink)
                         check(++localEntries <= entryLimit(MAX_MIRROR_FILES) && ++localFiles <= MAX_MIRROR_FILES)
                         localBytes = SafOperationJournal.boundedAdd(localBytes, attrs.size(), Long.MAX_VALUE)
                         return FileVisitResult.CONTINUE
@@ -1051,7 +1062,10 @@ class SafMirror(private val context: Context, treeUri: String, private val local
     }
 
     private data class Snapshot(val entries: Map<String, String>, val files: Int, val bytes: Long,
-        val identities: Map<String, SafProviderIdentity> = emptyMap())
+        val identities: Map<String, SafProviderIdentity> = emptyMap(), val links: Map<String, String> = emptyMap()) {
+        /** Links have no provider representation: they stay on this device and are never published. */
+        fun matches(other: Snapshot) = entries == other.entries && links == other.links
+    }
     private data class Resolution(val localWinners: Set<String>, val conflicts: Set<String>)
 
 
@@ -1182,6 +1196,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
         pathPrefix: String = "",
     ): Snapshot {
         val entries = linkedMapOf<String, String>()
+        val links = linkedMapOf<String, String>()
         var files = 0
         val budget = SafReadBudget(maxBytes)
         var lastProgressBytes = -SAF_PROGRESS_INTERVAL_BYTES
@@ -1203,7 +1218,11 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                 checkCancelled()
                 val rel = base.relativize(file).toString().replace(File.separatorChar, '/')
                 if (isRuntimePath(if (pathPrefix.isEmpty()) rel else "$pathPrefix/$rel")) return FileVisitResult.CONTINUE
-                require(!Files.isSymbolicLink(file)) { "SAF refresh cannot represent symbolic link '$rel'; local data was retained." }
+                if (attrs.isSymbolicLink) {
+                    check(entries.size + links.size < entryLimit(maxFiles)) { "Local SAF mirror exceeds its total entry limit" }
+                    links[rel] = Files.readSymbolicLink(file).toString()
+                    return FileVisitResult.CONTINUE
+                }
                 require(attrs.isRegularFile) { "SAF refresh cannot represent special or over-depth path '$rel'; local data was retained." }
                 check(entries.size < entryLimit(maxFiles)) { "Local SAF mirror exceeds its total entry limit" }
                 if (++files > maxFiles) throw IllegalStateException("Local SAF mirror exceeds $maxFiles files")
@@ -1216,7 +1235,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
             }
         })
         onProgress(SafMirrorProgress(SafMirrorPhase.SCANNING_LOCAL, files, budget.bytes))
-        return Snapshot(entries, files, budget.bytes)
+        return Snapshot(entries, files, budget.bytes, links = links)
     }
 
     private fun resolve(previous: SafManifestFile, local: Map<String, String>, external: Map<String, String>, checkCancelled: () -> Unit = {}): Resolution {
@@ -1439,6 +1458,10 @@ class SafMirror(private val context: Context, treeUri: String, private val local
         return roots.toSet()
     }
 
+    /** The saved project copy is complete: it was synchronized before and no local folder swap was interrupted. */
+    internal fun canOpenUnsynchronized(): Boolean =
+        File(localRoot, ".droide/saf_manifest.json").isFile && runCatching { !checkPendingActivation(null) }.getOrDefault(false)
+
     /** Evidence is a blocker only; paths in this record never authorize cleanup or rollback. */
     private fun checkPendingActivation(paths: List<String>?): Boolean {
         val record = try {
@@ -1516,6 +1539,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                 checkCancelled()
                 val rel = localRoot.toPath().relativize(path).toString().replace(File.separatorChar, '/')
                 if (isRuntimePath(rel)) return FileVisitResult.SKIP_SUBTREE
+                if (attributes.isSymbolicLink && path != root.toPath()) return FileVisitResult.CONTINUE
                 check(++entries <= entryLimit(MAX_MIRROR_FILES)) { "SAF direct preflight exceeds its entry limit" }
                 require(!attributes.isSymbolicLink && (attributes.isDirectory || attributes.isRegularFile)) {
                     "SAF cannot synchronize symbolic links or special paths: $rel"

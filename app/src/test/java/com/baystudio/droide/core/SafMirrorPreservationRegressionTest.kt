@@ -95,18 +95,17 @@ class SafMirrorPreservationRegressionTest {
         }
     }
 
-    @Test fun danglingSymlinkStopsRefreshBeforeAnyProviderMutation() = runBlocking {
+    @Test fun danglingSymlinkStaysOnThisDeviceAndIsNeverPublished() = runBlocking {
         val fixture = fixture()
         val link = fixture.local.resolve("dangling")
         val target = java.nio.file.Paths.get("missing-target")
         Files.createSymbolicLink(link.toPath(), target)
 
-        val failure = runCatching { fixture.mirror().refreshFromTree() }.exceptionOrNull()
+        repeat(2) { fixture.mirror().refreshFromTree() }
 
-        assertNotNull(failure)
-        assertTrue(failure!!.message.orEmpty().contains("symbolic link"))
         assertTrue(Files.isSymbolicLink(link.toPath()))
         assertEquals(target, Files.readSymbolicLink(link.toPath()))
+        assertEquals(listOf("sentinel.bin"), fixture.external.list()!!.toList())
         assertEquals(0, fixture.provider.mutations)
         assertArrayEquals(original, fixture.local.resolve("sentinel.bin").readBytes())
         assertArrayEquals(original, fixture.external.resolve("sentinel.bin").readBytes())
@@ -120,10 +119,8 @@ class SafMirrorPreservationRegressionTest {
         val link = fixture.local.resolve("linked-directory")
         Files.createSymbolicLink(link.toPath(), outside.toPath())
 
-        val failure = runCatching { fixture.mirror().refreshFromTree() }.exceptionOrNull()
+        fixture.mirror().refreshFromTree()
 
-        assertNotNull(failure)
-        assertTrue(failure!!.message.orEmpty().contains("symbolic link"))
         assertTrue(Files.isSymbolicLink(link.toPath()))
         assertEquals(outside.toPath(), Files.readSymbolicLink(link.toPath()))
         assertArrayEquals(original, outside.resolve("outside-sentinel").readBytes())
@@ -133,13 +130,75 @@ class SafMirrorPreservationRegressionTest {
         assertFalse(fixture.external.resolve("linked-directory").exists())
     }
 
+    @Test fun ordinaryFilesKeepSynchronizingAroundPackageManagerLinks() = runBlocking {
+        val fixture = fixture()
+        val bin = fixture.local.resolve("node_modules/.bin").apply { mkdirs() }
+        fixture.local.resolve("node_modules/pkg/index.js").apply { parentFile!!.mkdirs(); writeText("v1") }
+        val link = bin.resolve("pkg").toPath()
+        Files.createSymbolicLink(link, java.nio.file.Paths.get("../pkg/index.js"))
+        fun requireLink() {
+            assertEquals(java.nio.file.Paths.get("../pkg/index.js"), Files.readSymbolicLink(link))
+            assertFalse(fixture.external.resolve("node_modules/.bin/pkg").exists())
+            assertFalse(fixture.local.resolve(".droide/saf_manifest.json").readText().contains(".bin/pkg"))
+            assertFalse(fixture.marker.exists())
+            assertTrue(fixture.artifacts("stage").isEmpty() && fixture.artifacts("backup").isEmpty())
+        }
+        fixture.mirror().refreshFromTree()
+        assertEquals("v1", fixture.external.resolve("node_modules/pkg/index.js").readText())
+        requireLink()
+
+        fixture.local.resolve("node_modules/pkg/index.js").writeText("local v2")
+        fixture.external.resolve("phone.txt").writeText("from the phone")
+        fixture.mirror().refreshFromTree()
+        assertEquals("local v2", fixture.external.resolve("node_modules/pkg/index.js").readText())
+        assertEquals("from the phone", fixture.local.resolve("phone.txt").readText())
+        requireLink()
+
+        // An unchanged project with links still takes the read-only path.
+        val before = fixture.provider.mutations
+        fixture.mirror().refreshFromTree()
+        assertEquals(before, fixture.provider.mutations)
+        requireLink()
+
+        assertTrue(fixture.local.resolve("node_modules").renameTo(fixture.local.resolve("vendor")))
+        fixture.mirror().apply(FileRepository.Mutation.Move("node_modules", "vendor"))
+        assertEquals("local v2", fixture.external.resolve("vendor/pkg/index.js").readText())
+        assertFalse(fixture.external.resolve("node_modules").exists())
+        assertFalse(fixture.external.resolve("vendor/.bin/pkg").exists())
+        assertTrue(Files.isSymbolicLink(fixture.local.resolve("vendor/.bin/pkg").toPath()))
+    }
+
+    @Test fun aLinkNeverReplacesOrDeletesASynchronizedFile() = runBlocking {
+        val replaced = fixture()
+        replaced.mirror().refreshFromTree()
+        val sentinel = replaced.local.resolve("sentinel.bin")
+        assertTrue(sentinel.delete())
+        Files.createSymbolicLink(sentinel.toPath(), java.nio.file.Paths.get("elsewhere"))
+        val collided = fixture()
+        collided.mirror().refreshFromTree()
+        Files.createSymbolicLink(collided.local.resolve("shared").toPath(), java.nio.file.Paths.get("elsewhere"))
+        collided.external.resolve("shared").writeText("phone file")
+        for ((fixture, name) in listOf(replaced to "sentinel.bin", collided to "shared")) {
+            val before = fixture.provider.mutations
+            val failure = runCatching { fixture.mirror().refreshFromTree() }.exceptionOrNull()
+            assertTrue(failure?.message.orEmpty(), failure?.message.orEmpty().contains("SAF sync conflict: '$name'"))
+            assertEquals(before, fixture.provider.mutations)
+            assertTrue(Files.isSymbolicLink(fixture.local.resolve(name).toPath()))
+            assertArrayEquals(original, fixture.external.resolve("sentinel.bin").readBytes())
+            assertTrue(fixture.mirror().canOpenUnsynchronized())
+        }
+        assertEquals("phone file", collided.external.resolve("shared").readText())
+    }
+
     @Test fun partialActivationRetainsOriginalsAndBlocksOnlyOverlappingNewInstanceRetries() = runBlocking {
         val fixture = fixture(faultingRoot = true)
         fixture.local.resolve("a.bin").writeBytes(original)
         fixture.external.resolve("a.bin").writeBytes(original)
         fixture.local.resolve("b.bin").writeBytes(original)
         fixture.external.resolve("b.bin").writeBytes(original)
+        assertFalse(fixture.mirror().canOpenUnsynchronized())
         fixture.mirror().refreshFromTree()
+        assertTrue(fixture.mirror().canOpenUnsynchronized())
         val manifestBefore = fixture.local.resolve(".droide/saf_manifest.json").readText()
         val externalNew = byteArrayOf(40, 41, 42)
         fixture.external.resolve("a.bin").writeBytes(externalNew)
@@ -155,6 +214,7 @@ class SafMirrorPreservationRegressionTest {
         assertArrayEquals(externalNew, stage.resolve("a.bin").readBytes())
         assertArrayEquals(original, fixture.local.resolve("b.bin").readBytes())
         assertEquals(manifestBefore, fixture.local.resolve(".droide/saf_manifest.json").readText())
+        assertFalse(fixture.mirror().canOpenUnsynchronized())
         val markerBefore = fixture.marker.readBytes()
         val newerLocal = byteArrayOf(90, 91, 92)
         fixture.local.resolve("a.bin").writeBytes(newerLocal)

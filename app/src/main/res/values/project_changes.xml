@@ -7,6 +7,9 @@
     <string name="project_sync_pending_note">Your saved project copy stays on this device. Droide will retry the linked folder when you reopen it.</string>
     <string name="project_sync_pending_stay">Stay here</string>
     <string name="project_sync_pending_leave">Switch project</string>
+    <string name="project_open_unsynced_title">Open %1$s without syncing its folder?</string>
+    <string name="project_open_unsynced_note">You will work on the project copy saved on this device. Nothing is overwritten. Droide tries the linked folder again the next time you refresh, leave, or reopen the project.</string>
+    <string name="project_open_unsynced_open">Open</string>
     <string name="project_missing_folders">These project folders no longer exist: %1$s</string>
     <string name="project_missing_note">You can take them off the project list and open Droide. No files are deleted. If a folder comes back, restore the project from Stored projects.</string>
     <string name="project_missing_default_note">The Default folder is gone too. Droide will create a new, empty one.</string>

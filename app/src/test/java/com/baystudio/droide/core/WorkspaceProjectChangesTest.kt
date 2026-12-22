@@ -171,6 +171,42 @@ class WorkspaceProjectChangesTest {
             assertNull(f.changes.folderSyncQuestion.value)
         }
 
+    @Test fun aProjectLeftWithPendingSyncCanBeOpenedAgainFromItsSavedCopy() =
+        fixture(Uri.parse("content://offline.example/tree/root")) { f ->
+            val second = f.projects.add("Second")
+            val root = File(checkNotNull(f.coordinator.runtime.value).project.rootPath)
+            File(root, "work.txt").writeText("saved work")
+            val manifest = File(root, ".droide/saf_manifest.json").apply { parentFile!!.mkdirs(); writeText("{}") }
+            suspend fun leave() {
+                f.changes.switch(second.id)
+                eventually { f.changes.folderSyncQuestion.value != null }
+                checkNotNull(f.changes.folderSyncQuestion.value).also { assertFalse(it.opening) }.answer(true)
+                eventually { f.projects.activeId.value == second.id && f.changes.folderSyncQuestion.value == null }
+            }
+            leave()
+            f.changes.switch("default")
+            eventually { f.changes.folderSyncQuestion.value != null }
+            checkNotNull(f.changes.folderSyncQuestion.value).also { assertTrue(it.opening) }.answer(false)
+            eventually { f.changes.notice.value?.message == R.string.project_switch_failed }
+            assertEquals(second.id, f.projects.activeId.value)
+            f.changes.consume(checkNotNull(f.changes.notice.value))
+            f.changes.switch("default")
+            eventually { f.changes.folderSyncQuestion.value != null }
+            checkNotNull(f.changes.folderSyncQuestion.value).answer(true)
+            eventually { f.projects.activeId.value == "default" }
+            assertEquals("saved work", File(root, "work.txt").readText())
+
+            // An interrupted folder swap may be incomplete here, so only leaving is offered.
+            File(root, ".droide/saf_activation_pending.json").writeText("{")
+            leave()
+            f.changes.switch("default")
+            eventually { f.changes.notice.value != null }
+            assertNull(f.changes.folderSyncQuestion.value)
+            assertEquals(second.id, f.projects.activeId.value)
+            assertTrue(manifest.isFile)
+            assertEquals("saved work", File(root, "work.txt").readText())
+        }
+
     @Test fun exitStopsAWaitingChangeAndRefusesNewOnes() =
         fixture(Uri.parse("content://offline.example/tree/root")) { f ->
             val second = f.projects.add("Second")
