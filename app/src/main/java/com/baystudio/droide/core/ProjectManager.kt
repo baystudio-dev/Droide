@@ -75,6 +75,16 @@ class ProjectCatalogUncertainException private constructor(cause: Throwable, mes
             "Last recovery location: ${recovery.path}. Inspect both locations before retrying.")
 }
 
+/** Registered folders that no longer exist. Startup changes nothing until the user has reviewed this exact list. */
+internal class MissingProjectFolders(val projects: List<DroideProject>) : IllegalStateException(
+    "Saved workspace is unavailable: ${projects.first().rootPath}. " +
+        "Restore the original folder before reopening; catalog and recovery were preserved.",
+)
+
+/** Creation finished but opening did not. Repeating the creation would only add a second project. */
+internal class ProjectNotOpenedException(val project: DroideProject, cause: Throwable) : IllegalStateException(
+    "${project.name} was created but could not be opened. Choose it in Projects to try again. ${cause.message.orEmpty()}".trim(), cause)
+
 // The recovery path is a location hint, not proof of the current directory's ownership or contents.
 data class WorkspaceRemoval(val projectId: String, val recoveryPath: String?)
 
@@ -159,14 +169,21 @@ class ProjectManager private constructor(
 
     private var startupCleanup: List<File> = emptyList()
 
-    suspend fun init(readOnlyExisting: Boolean = false, emptySetupGeneration: String? = null) = withContext(Dispatchers.IO) { registryMutex.withLock(readOnly = readOnlyExisting) {
+    /** [reviewedMissing] is the exact [MissingProjectFolders] list the user agreed to take off the project list. */
+    suspend fun init(readOnlyExisting: Boolean = false, emptySetupGeneration: String? = null,
+                     reviewedMissing: List<DroideProject>? = null) = withContext(Dispatchers.IO) { registryMutex.withLock(readOnly = readOnlyExisting) {
         requireSelectionCertain()
         resolveCatalogForStartup()
         relocation.recover(store, readOnlyExisting)
         if (emptySetupGeneration != null) {
             check(!readOnlyExisting && defaultStartup != null) { "Review the current project catalog before continuing setup." }
         }
-        if (!readOnlyExisting) defaultStartup?.prepare(emptySetupGeneration)
+        if (!readOnlyExisting) defaultStartup?.let { first ->
+            // The first-registration receipt pins the original Default folder, so its loss is reviewed before that check.
+            if (first.hasCatalog && missingFolders(store.load().map(::restoredProject), reviewedMissing).any { it.id == "default" })
+                first.retireFirstRegistration()
+            first.prepare(emptySetupGeneration)
+        }
         val startup = requireCatalogStartupReady()
         if (readOnlyExisting) {
             initializeExistingLocked(startup)
@@ -175,18 +192,16 @@ class ProjectManager private constructor(
         val projectsRoot = ProjectWorkspacePolicy.projectsRoot(appFilesDir)
         val snapshot = loadStartupCatalog()
         var nextRevision = snapshot?.revision
-        val loaded = (snapshot?.projects ?: store.load()).map { project ->
-            val safeId = PathSecurity.safeLeafName(project.id)
-            val root = if (project.workspaceRemoved)
-                ProjectWorkspacePolicy.requireDirectChild(projectsRoot, File(project.rootPath))
-                else ProjectWorkspacePolicy.restoreRoot(projectsRoot, safeId, project.rootPath)
-            project.copy(id = safeId, rootPath = root.canonicalPath)
-        }.toMutableList()
-        val historical = loaded.filterNot { it.workspaceRemoved }
+        val loaded = (snapshot?.projects ?: store.load()).map(::restoredProject).toMutableList()
         val def = defaultProject()
+        val registered = loaded.toList()
         if (loaded.none { it.id == def.id }) loaded.add(0, def)
         // Validate ownership and every historical root before recovery, creation, or publication.
         ProjectWorkspacePolicy.requireDistinctRoots(projectsRoot, loaded)
+        val missing = missingFolders(registered, reviewedMissing)
+        // Same membership change as Remove Workspace: the record stays restorable. Default is recreated empty below.
+        loaded.replaceAll { if (it in missing && it.id != def.id) it.copy(workspaceRemoved = true) else it }
+        val historical = registered.filterNot { it.workspaceRemoved || it in missing }
         historical.forEach { project ->
             val root = File(project.rootPath)
             val available = workspaceDirectory(root)
@@ -257,6 +272,24 @@ class ProjectManager private constructor(
         _recentIds.value = recentIds
         refreshProjectPresentation()
     } }
+
+    private fun restoredProject(project: DroideProject): DroideProject {
+        val projectsRoot = ProjectWorkspacePolicy.projectsRoot(appFilesDir)
+        val safeId = PathSecurity.safeLeafName(project.id)
+        val root = if (project.workspaceRemoved)
+            ProjectWorkspacePolicy.requireDirectChild(projectsRoot, File(project.rootPath))
+            else ProjectWorkspacePolicy.restoreRoot(projectsRoot, safeId, project.rootPath)
+        return project.copy(id = safeId, rootPath = root.canonicalPath)
+    }
+
+    /** Absent folders only. A file, link or interrupted deletion at the same place keeps its own recovery path. */
+    private fun missingFolders(registered: List<DroideProject>, reviewed: List<DroideProject>?): List<DroideProject> {
+        val projectsRoot = ProjectWorkspacePolicy.projectsRoot(appFilesDir)
+        val missing = registered.filter { !it.workspaceRemoved && workspaceDirectory(File(it.rootPath)) == null &&
+            workspaceDirectory(File(projectsRoot, ".delete-${it.id}")) != true }
+        if (missing.isNotEmpty() && missing != reviewed) throw MissingProjectFolders(missing)
+        return missing
+    }
 
     private fun workspaceDirectory(file: File): Boolean? = try {
         Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).isDirectory
@@ -452,9 +485,11 @@ class ProjectManager private constructor(
         p
     } }
 
-    suspend fun createFromTemplate(name: String, templateId: String): Pair<DroideProject, String?> {
+    suspend fun createFromTemplate(name: String, templateId: String,
+                                   onRegistered: (DroideProject) -> Unit = {}): Pair<DroideProject, String?> {
         val template = ProjectTemplateRegistry.byId(templateId) ?: error("Unknown project template: $templateId")
         val project = add(name.ifBlank { template.name })
+        onRegistered(project)
         // Committed projects and partial work remain available if preparation fails.
         withContext(Dispatchers.IO) { ProjectTemplateWriter.write(File(project.rootPath), template) }
         return project to template.primaryFile

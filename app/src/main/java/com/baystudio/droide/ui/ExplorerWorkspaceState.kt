@@ -13,9 +13,19 @@ import com.baystudio.droide.core.FileRepository
 import com.baystudio.droide.core.ExplorerFilePolicy
 import com.baystudio.droide.core.ExplorerSortOrder
 import com.baystudio.droide.core.DirectoryListingOptions
+import com.baystudio.droide.core.ProjectHistoryPolicy
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** Default and every project Recent can list keep their Explorer view; the least recently opened one leaves first. */
+internal class ExplorerStateHistory {
+    private val states = object : LinkedHashMap<String, ExplorerWorkspaceState>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ExplorerWorkspaceState>) =
+            size > ProjectHistoryPolicy.MAX_RECENTS + 1
+    }
+
+    fun forProject(id: String): ExplorerWorkspaceState = states.getOrPut(id) { ExplorerWorkspaceState() }
+}
 
 
 

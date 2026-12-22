@@ -503,6 +503,8 @@ For non-Android projects use the project's real build command or an advertised B
 **Startup and editor restoration**
 Loading presentation accompanies real initialization/restoration; it is not an intentional delay on every launch. Project catalog restoration, workspace setup, document recovery, native editor creation and browser initialization are different stages. Capture the last visible stage and exact error. The last file appearing before a crash does not by itself identify Sora as the cause.
 
+If a project folder was deleted outside Droide, for example with `rm -rf`, startup stops and names it. **Remove from list and open Droide** takes it off the list without deleting files. Restore it from **Stored projects** if the folder comes back. A missing Default is created again, empty.
+
 On supported Android versions Droide can use previous-exit information to enter a conservative recovery path, defer automatic editor reopening and retain dirty drafts. That is not deletion of the project. Java exceptions, native aborts, ANRs and memory kills need different evidence. A Java editor boundary cannot catch every native abort. Ask for the file type/size and reproducible action; obtain a relevant Android crash trace if available rather than repeatedly reopening the same failing surface. Binary content should use its non-text presentation, not be sanitized into an empty file to force the editor to load.
 
 **Which state belongs where?**

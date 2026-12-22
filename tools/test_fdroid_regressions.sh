@@ -28,6 +28,12 @@ suites=(
     ui.SearchTextStateSaverTest
     ui.AgentExitDraftRecoveryR64Test
     ui.ExternalPendingRecoveryTest
+    core.WorkspaceProjectChangesTest
+    core.AgentPreferencesTest
+    core.ProjectManagerRootAvailabilityTest
+    core.DefaultProjectStartupTest
+    ui.NewProjectChangesTest
+    ui.ExplorerStateHistoryTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.
 # The release gate must run them even on a freshly provisioned runner.
@@ -45,7 +51,8 @@ cc -O2 -fPIC -shared -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     app/src/main/cpp/droide_files.c -o "$host_jni/libdroide_files.so"
 export LD_LIBRARY_PATH="$host_jni${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-framework_args=()
+# A JVM loads this library once. Suites that need it from different class loaders get their own JVM.
+framework_args=(-Ddroide.test.isolate=true)
 if [[ -n "${DROIDE_TEST_ROBOLECTRIC_DIR:-}" ]]; then
     framework_args+=("-Ddroide.robolectric.dir=$DROIDE_TEST_ROBOLECTRIC_DIR")
 fi

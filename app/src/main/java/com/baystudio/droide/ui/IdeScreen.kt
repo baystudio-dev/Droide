@@ -505,7 +505,7 @@ internal fun IdeScreen(
     fun requestProjectSwitch(id: String) {
         if (id == activeProject) return
         captureActiveForLsp()
-        if (editorState.allDocuments().any { it.persistenceRequired || it.saveSynchronizationPending }) pendingProjectSwitch = id else onProjectSwitch(id)
+        if (editorState.unfinishedDocuments().isNotEmpty()) pendingProjectSwitch = id else onProjectSwitch(id)
     }
     fun onPathRenamed(oldPath: String, newPath: String) {
         val prefix = oldPath.trimEnd('/') + "/"
@@ -542,6 +542,14 @@ internal fun IdeScreen(
         // The coordinator rechecks native/editor changes after recovery persistence
         // suspends, immediately before Build/Run/Debug/close or project handoff.
         return saves.saveAllBefore { persistEditorState() }.continuationFailure()
+    }
+    val projectEdits = ProjectCreationEdits(editorState, editorBridge, saves, { recoveryReady },
+        ::saveAllDirty, ::persistEditorState, ::closeFileNow)
+    fun discardBeforeLeaving(leave: () -> Unit) {
+        launchUserAction {
+            projectEdits.resolve(projectEdits.review(), save = false)
+            leave()
+        }
     }
     fun requestSaveAll() {
         launchUserAction {
@@ -1662,11 +1670,10 @@ internal fun IdeScreen(
                 onPickSaf = {
                     drawer = false
                     captureActiveForLsp()
-                    if (editorState.dirtyDocuments().isNotEmpty()) pendingSafPick = true else onPickSaf()
+                    if (editorState.unfinishedDocuments().isNotEmpty()) pendingSafPick = true else onPickSaf()
                 },
                 onSwitch = { id -> drawer = false; requestProjectSwitch(id) },
-                creationEdits = ProjectCreationEdits(editorState, editorBridge, saves, { recoveryReady },
-                    ::saveAllDirty, ::persistEditorState, ::closeFileNow),
+                creationEdits = projectEdits,
                 onCreateProject = { name, template ->
                     onProjectCreate(name, template).also { drawer = false }
                 },
@@ -1939,12 +1946,12 @@ internal fun IdeScreen(
             )
         }
         pendingProjectSwitch?.let { targetId ->
-            val dirty = editorState.dirtyDocuments()
+            val unfinished = editorState.unfinishedDocuments()
             val targetName = projects.firstOrNull { it.id == targetId }?.name ?: "project"
             AlertDialog(
                 onDismissRequest = { pendingProjectSwitch = null },
                 title = { Text(stringResource(R.string.ui_unsaved_changes)) },
-                text = { Text(uiString(R.string.ui_x_file_s_have_unsaved_changes_save_them_befo, dirty.size, targetName)) },
+                text = { Text(uiString(R.string.ui_x_file_s_have_unsaved_changes_save_them_befo, unfinished.size, targetName)) },
                 confirmButton = {
                     Button(onClick = {
                         launchUserAction {
@@ -1959,12 +1966,7 @@ internal fun IdeScreen(
                 dismissButton = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = {
-                            launchUserAction {
-                                editorState.dirtyDocuments().forEach { it.discardUnsaved() }
-                                persistEditorState()
-                                pendingProjectSwitch = null
-                                onProjectSwitch(targetId)
-                            }
+                            discardBeforeLeaving { pendingProjectSwitch = null; onProjectSwitch(targetId) }
                         }) { Text(stringResource(R.string.ui_discard_switch)) }
                         OutlinedButton(onClick = { pendingProjectSwitch = null }) { Text(stringResource(R.string.ui_cancel)) }
                     }
@@ -1972,11 +1974,11 @@ internal fun IdeScreen(
             )
         }
         if (pendingSafPick) {
-            val dirty = editorState.dirtyDocuments()
+            val unfinished = editorState.unfinishedDocuments()
             AlertDialog(
                 onDismissRequest = { pendingSafPick = false },
                 title = { Text(stringResource(R.string.ui_unsaved_changes)) },
-                text = { Text(uiString(R.string.ui_x_file_s_have_unsaved_changes_save_them_befo_2, dirty.size)) },
+                text = { Text(uiString(R.string.ui_x_file_s_have_unsaved_changes_save_them_befo_2, unfinished.size)) },
                 confirmButton = {
                     Button(onClick = {
                         launchUserAction {
@@ -1991,12 +1993,7 @@ internal fun IdeScreen(
                 dismissButton = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = {
-                            launchUserAction {
-                                editorState.dirtyDocuments().forEach { it.discardUnsaved() }
-                                persistEditorState()
-                                pendingSafPick = false
-                                onPickSaf()
-                            }
+                            discardBeforeLeaving { pendingSafPick = false; onPickSaf() }
                         }) { Text(stringResource(R.string.ui_discard_open)) }
                         OutlinedButton(onClick = { pendingSafPick = false }) { Text(stringResource(R.string.ui_cancel)) }
                     }

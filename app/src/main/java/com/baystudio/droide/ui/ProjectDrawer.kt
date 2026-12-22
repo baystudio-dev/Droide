@@ -43,6 +43,7 @@ import com.baystudio.droide.R
 import com.baystudio.droide.core.DroideProject
 import com.baystudio.droide.core.GitClonePolicy
 import com.baystudio.droide.core.ProjectManager
+import com.baystudio.droide.core.ProjectNotOpenedException
 import com.baystudio.droide.core.ProjectTemplateRegistry
 import com.baystudio.droide.core.ThemeFileIcons
 import kotlinx.coroutines.launch
@@ -76,7 +77,9 @@ fun ProjectDrawer(
     var templateId by rememberSaveable(manager) { mutableStateOf("empty") }
     var templateMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    // Not saved on purpose: the creation survives rotation, and a restored form would offer a second one.
+    var submitted by remember(manager) { mutableStateOf<Pair<String, String>?>(null) }
+    val creating = submitted != null
     var reviewed by remember(manager) { mutableStateOf<List<ProjectCreationEdits.Buffer>?>(null) }
     var submitAfterDecision by rememberSaveable(manager) { mutableStateOf(false) }
     var decisionOpen by rememberSaveable(manager) { mutableStateOf(false) }
@@ -94,7 +97,7 @@ fun ProjectDrawer(
     }
 
     fun openOrCreate(submit: Boolean) {
-        if (creating) return
+        if (submitted != null) return
         error = null
         val pending = try { creationEdits?.review().orEmpty() } catch (failure: Exception) {
             error = failure.message ?: "Cannot read the editor state"
@@ -104,18 +107,23 @@ fun ProjectDrawer(
             showDecision(pending, submit)
         } else if (!submit) showNewProject = true
         else {
-            creating = true
+            val request = newName to templateId
+            submitted = request
+            showNewProject = false
+            newName = ""
+            templateId = "empty"
             scope.launch {
-                try {
-                    onCreateProject(newName, templateId)
-                    showNewProject = false
-                    newName = ""
-                    templateId = "empty"
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                try { onCreateProject(request.first, request.second) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (failure: Exception) {
                     error = failure.message ?: "Project creation failed"
-                    showNewProject = true
-                } finally { creating = false }
+                    // A registered project is opened from the list; creating it again would only duplicate it.
+                    if (failure !is ProjectNotOpenedException) {
+                        newName = request.first
+                        templateId = request.second
+                        showNewProject = true
+                    }
+                } finally { submitted = null }
             }
         }
     }
@@ -330,8 +338,9 @@ fun ProjectDrawer(
             })
     }
 
-    if (showNewProject) {
-        val template = ProjectTemplateRegistry.byId(templateId) ?: ProjectTemplateRegistry.all.first()
+    if (showNewProject || creating) {
+        val (shownName, shownTemplate) = submitted ?: (newName to templateId)
+        val template = ProjectTemplateRegistry.byId(shownTemplate) ?: ProjectTemplateRegistry.all.first()
         AlertDialog(
             onDismissRequest = { if (!creating) showNewProject = false },
             title = { Text(stringResource(R.string.ui_new_project)) },
@@ -339,7 +348,7 @@ fun ProjectDrawer(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     OutlinedTextField(
-                        value = newName,
+                        value = shownName,
                         onValueChange = { newName = it.take(120) },
                         label = { Text(stringResource(R.string.ui_project_name)) },
                         placeholder = { Text(template.name) },

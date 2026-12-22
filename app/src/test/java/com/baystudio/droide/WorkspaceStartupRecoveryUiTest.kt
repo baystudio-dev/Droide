@@ -58,6 +58,38 @@ class WorkspaceStartupRecoveryUiTest {
         compose.runOnIdle { assertEquals(1, normal); assertEquals(1, builtins) }
     }
 
+    @Test fun missingFoldersAreNamedAndOnlyLeaveTheListWhenAsked() {
+        var removals = 0
+        val project = DroideProject("p-gone", "Gone", "/projects/p-gone")
+        val default = DroideProject("default", "Default", "/projects/default")
+        var missing by mutableStateOf(listOf(project))
+        compose.setContent { MaterialTheme {
+            WorkspaceStartupFailureContent("Saved workspace is unavailable", {}, {}, missingProjects = missing, onRemoveMissing = { removals++ })
+        } }
+        compose.onNodeWithText("no longer exist: Gone", substring = true).assertExists()
+        compose.onNodeWithText("Stored projects", substring = true).assertExists()
+        compose.runOnIdle { assertEquals(0, removals) }
+        compose.onNodeWithText("Remove from list and open Droide").performClick()
+        compose.runOnIdle { assertEquals(1, removals); missing = listOf(default) }
+        compose.onNodeWithText("Remove from list and open Droide").assertDoesNotExist()
+        compose.onNodeWithText("Create an empty Default and open Droide").performClick()
+        compose.runOnIdle { assertEquals(2, removals); missing = listOf(default, project) }
+        compose.onNodeWithText("no longer exist: Default, Gone", substring = true).assertExists()
+        compose.onNodeWithText("Remove from list and open Droide").assertExists()
+        compose.runOnIdle { missing = emptyList() }
+        compose.onNodeWithText("Remove from list and open Droide").assertDoesNotExist()
+        compose.onNodeWithText("Retry normal startup").assertExists()
+    }
+
+    @Test fun folderSyncQuestionAnswersOnceFromItsButtons() {
+        val question = WorkspaceProjectChanges.FolderSyncQuestion("Notes", "The folder is offline")
+        compose.setContent { MaterialTheme { FolderSyncQuestionDialog(question) } }
+        compose.onNodeWithText("Leave Notes with folder sync pending?").assertExists()
+        compose.onNodeWithText("The folder is offline").assertExists()
+        compose.onNodeWithText("Switch project").performClick()
+        compose.runOnIdle { assertTrue(runBlocking { question.decision.await() }) }
+    }
+
     @Test fun recoveryPaneExplainsReasonWithoutMarketplaceOrLifecycleRefreshAccess() {
         val root = Files.createTempDirectory("recovery-pane-").toFile()
         val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {

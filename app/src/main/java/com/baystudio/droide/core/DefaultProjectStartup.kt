@@ -1,6 +1,7 @@
 package com.baystudio.droide.core
 
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -23,6 +24,8 @@ internal class DefaultProjectStartup(
     private val membership = File(storage, "catalog-membership.json")
 
     internal fun requireDefaultMode() = modeGuard.requireDefaultMode()
+    /** An interrupted first registration has no catalog yet and keeps its own resume path in [prepare]. */
+    val hasCatalog: Boolean get() = File(metadata, "projects.json").isFile
 
     private fun checkedCheckpoint(point: String) {
         requireDefaultMode()
@@ -125,6 +128,27 @@ internal class DefaultProjectStartup(
             requireDefaultMode()
             context.ensureActive()
             guard.requireRoot(app)
+        }
+    }
+
+    /** The user reviewed that the registered Default folder is gone. Its receipts are kept aside and the existing
+     * catalog then opens like one from before first registration was recorded. */
+    suspend fun retireFirstRegistration() = withContext(Dispatchers.IO) {
+        WorkspaceFileMutationLocks.withRoot(app) { guard ->
+            requireDefaultMode()
+            guard.requireRoot(app)
+            AnchoredWorkspaceFiles(app).use { files ->
+                if (files.kind(storage.name) == AnchoredWorkspaceFiles.Kind.ABSENT) return@withRoot
+                check(files.kind(".droide/projects.json") == AnchoredWorkspaceFiles.Kind.FILE) {
+                    "Registered project catalog is missing. Existing records were preserved."
+                }
+                val retired = "${storage.name}-retired-${UUID.randomUUID()}"
+                check(files.moveNoReplaceDurable(storage.name, files, retired).durable) {
+                    "First registration records could not be set aside; existing project data was preserved"
+                }
+            }
+            modeGuard.storageRetired()
+            requireDefaultMode()
         }
     }
 

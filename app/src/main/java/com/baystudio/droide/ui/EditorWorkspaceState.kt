@@ -1093,6 +1093,9 @@ class EditorWorkspaceState {
     fun allDocuments(): List<EditorDocument> = documents.values.toList()
     internal fun hasDirtyDocuments(): Boolean = documents.values.any { it.dirty }
     fun dirtyDocuments(): List<EditorDocument> = documents.values.filter { it.dirty }
+    /** What must be saved, finished or discarded before leaving the project: also never-saved files and pending folder sync. */
+    internal fun unfinishedDocuments(): List<EditorDocument> =
+        documents.values.filter { it.persistenceRequired || it.saveSynchronizationPending }
 
     /** Called without suspension on the editor dispatcher so the captured tuple stays coherent. */
     internal fun captureSearchSnapshots(request: WorkspaceSearchCaptureRequest): WorkspaceSearchCapture {

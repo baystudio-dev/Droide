@@ -5,7 +5,8 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.ViewRootForTest
@@ -61,15 +62,22 @@ class NewProjectChangesTest {
         return doc
     }
 
+    private var panelOpen by mutableStateOf(true)
+    private var create: suspend (String, String) -> Pair<com.baystudio.droide.core.DroideProject, String?> = { name, template ->
+        manager.createFromTemplate(name, template).also { created += name to template }
+    }
+
     private fun mount(): StateRestorationTester {
         runBlocking { manager.init() }
         compose.mainClock.autoAdvance = false
         val restore = StateRestorationTester(compose)
         restore.setContent {
             DroideTheme {
-                ProjectDrawer(manager, onPickSaf = {}, onSwitch = {}, creationEdits = decisions, onCreateProject = { name, template ->
-                    manager.createFromTemplate(name, template).also { created += name to template }
-                })
+                val panels = rememberSaveableStateHolder()
+                if (panelOpen) panels.SaveableStateProvider("projects") {
+                    ProjectDrawer(manager, onPickSaf = {}, onSwitch = {}, creationEdits = decisions,
+                        onCreateProject = { name, template -> create(name, template) })
+                }
             }
         }
         return restore
@@ -106,6 +114,9 @@ class NewProjectChangesTest {
     }
 
     private fun awaitText(text: String) = awaitCondition { nodes().any { label(it).contains(text) } }
+    private fun awaitName(text: String) = awaitCondition {
+        nodes().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == text }
+    }
     private fun click(text: String) {
         awaitCondition { nodes().any { label(it) == text && it.config.contains(SemanticsActions.OnClick) && !it.config.contains(SemanticsProperties.Disabled) } }
         compose.runOnUiThread {
@@ -238,6 +249,60 @@ class NewProjectChangesTest {
         recoveryFailure = false
         click("Retry")
         awaitText("Project name")
+    }
+
+    @Test fun aRunningCreationShowsProgressAndIsNotOfferedAgainAfterRestoration() {
+        val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var requests = 0
+        create = { name, template -> requests++; finish.await(); manager.createFromTemplate(name, template) }
+        dirty("late.txt")
+        mount()
+        click("New Project")
+        click("Discard")
+        awaitText("Project name")
+        name("Only once")
+        click("Create")
+        awaitText("Creating")
+        awaitName("Only once")
+        // The endless progress animation never idles, so save and restore the panel state directly.
+        compose.runOnUiThread { panelOpen = false }
+        awaitCondition { nodes().none { label(it) == "New Project" } }
+        compose.runOnUiThread { panelOpen = true }
+        awaitText("New Project")
+        repeat(5) { frame() }
+        assertTrue(compose.runOnUiThread { nodes().none { label(it) == "Create" } })
+        assertEquals(1, requests)
+        finish.complete(Unit)
+    }
+
+    @Test fun aProjectThatExistsButDidNotOpenClosesTheFormAndExplainsWhy() {
+        create = { name, template ->
+            val project = manager.createFromTemplate(name, template).first
+            throw com.baystudio.droide.core.ProjectNotOpenedException(project, IllegalStateException("Folder is busy"))
+        }
+        mount()
+        click("New Project")
+        awaitText("Project name")
+        name("Kept")
+        click("Create")
+        awaitText("Kept was created but could not be opened")
+        assertTrue(compose.runOnUiThread { nodes().none { label(it) == "Create" } })
+        assertEquals(1, manager.projects.value.count { it.name == "Kept" })
+    }
+
+    @Test fun aRejectedCreationReturnsToTheFilledForm() {
+        create = { _, _ -> error("Storage is full") }
+        mount()
+        click("New Project")
+        awaitText("Project name")
+        name("Try again")
+        click("Create")
+        awaitText("Storage is full")
+        awaitName("Try again")
+        create = { name, template -> manager.createFromTemplate(name, template).also { created += name to template } }
+        click("Create")
+        awaitCondition { created.size == 1 }
+        assertEquals(listOf("Try again" to "empty"), created)
     }
 
     private fun checkTransition(animate: Boolean) {

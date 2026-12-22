@@ -109,6 +109,49 @@ class DefaultProjectStartupTest {
         assertArrayEquals(byteArrayOf(0, -1, 3), app.resolve("projects/default/keep.bin").readBytes())
     }
 
+    @Test fun aDeletedProjectFolderCanBeReviewedWithoutTouchingTheRegistration() = fixture { app ->
+        val manager = ProjectManager.forApplication(app).apply { init() }
+        val gone = manager.createFromTemplate("Gone", "empty").first
+        manager.switch(gone.id)
+        assertTrue(PathSecurity.deleteTreeNoFollow(File(gone.rootPath)))
+        val registration = snapshot(app.resolve("catalog-startup"))
+        val before = snapshot(app)
+        val missing = runCatching { ProjectManager.forApplication(app).init() }.exceptionOrNull() as MissingProjectFolders
+        assertEquals(before, snapshot(app))
+        assertEquals(listOf(gone), missing.projects)
+        val reopened = ProjectManager.forApplication(app)
+        reopened.init(reviewedMissing = missing.projects)
+        assertEquals("default", reopened.activeId.value)
+        assertEquals(listOf(gone.id), reopened.storedProjects.value.map { it.id })
+        assertEquals(registration, snapshot(app.resolve("catalog-startup")))
+        ProjectManager.forApplication(app).init()
+    }
+
+    @Test fun aDeletedDefaultFolderIsRecreatedOnlyAfterReviewAndTheAppKeepsWorking() = fixture { app ->
+        val manager = ProjectManager.forApplication(app).apply { init() }
+        val kept = manager.createFromTemplate("Kept", "empty").first
+        File(kept.rootPath, "keep.txt").writeText("saved work")
+        manager.switch(kept.id)
+        assertTrue(PathSecurity.deleteTreeNoFollow(app.resolve("projects/default")))
+        val receipts = snapshot(app.resolve("catalog-startup"))
+        val before = snapshot(app)
+        val missing = runCatching { ProjectManager.forApplication(app).init() }.exceptionOrNull() as MissingProjectFolders
+        assertEquals(before, snapshot(app))
+        assertEquals(listOf("default"), missing.projects.map { it.id })
+        val reopened = ProjectManager.forApplication(app)
+        reopened.init(reviewedMissing = missing.projects)
+        assertEquals(kept.id, reopened.activeId.value)
+        assertTrue(app.resolve("projects/default").isDirectory)
+        assertEquals("saved work", File(kept.rootPath, "keep.txt").readText())
+        val retired = checkNotNull(app.listFiles()).single { it.name.startsWith("catalog-startup-retired-") }
+        assertEquals(receipts, snapshot(retired))
+        val next = reopened.add("Next")
+        reopened.switch(next.id)
+        val again = ProjectManager.forApplication(app).apply { init() }
+        assertEquals(next.id, again.activeId.value)
+        assertEquals(listOf("default", kept.id, next.id), again.projects.value.map { it.id })
+    }
+
     @Test fun updateEvidenceBeforeFirstRegistrationIsPreservedWithoutStartupMutation() = fixture { app ->
         app.resolve("catalog-startup").mkdir()
         app.resolve("catalog-startup/catalog-updates").mkdir()
