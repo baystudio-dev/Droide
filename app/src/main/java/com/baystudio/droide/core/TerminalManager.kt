@@ -88,6 +88,12 @@ class TerminalManager private constructor(
 
     data class Snapshot(val tabs: List<Tab>, val activeId: String?) {
         val activeTab: Tab? get() = tabs.firstOrNull { it.id == activeId }
+        val hasRunningCommand: Boolean get() = tabs.any { tab ->
+            when ((tab.session as? TerminalCommandActivitySession)?.commandActivity?.value?.phase) {
+                TerminalCommandPhase.AWAITING_RESPONSE, TerminalCommandPhase.RUNNING -> true
+                else -> false
+            }
+        }
     }
 
     // Android-shell launch history belongs to a different backend. Preserve it on disk,

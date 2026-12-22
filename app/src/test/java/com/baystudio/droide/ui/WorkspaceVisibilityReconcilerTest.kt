@@ -3,6 +3,7 @@ package com.baystudio.droide.ui
 import com.baystudio.droide.core.FileRepository
 import com.baystudio.droide.core.PathSecurity
 import com.baystudio.droide.core.WorkspaceDocumentAuthority
+import com.baystudio.droide.core.WorkspaceDocumentAuthorityBridge
 import com.baystudio.droide.core.WorkspaceDocumentConflictException
 import com.baystudio.droide.core.WorkspaceDocumentSnapshot
 import com.baystudio.droide.core.WorkspacePersistedReconciliation
@@ -160,6 +161,35 @@ class WorkspaceVisibilityReconcilerTest {
         advanceUntilIdle()
         assertEquals(listOf("current.txt"), paths)
         owner.close()
+    }
+
+    @Test fun movingBetweenUnchangedTabsNeverInvalidatesTheWorkspace() = runTest {
+        val root = Files.createTempDirectory("droide-visible-tabs-").toFile()
+        try {
+            root.resolve("a.kt").writeText("a"); root.resolve("b.kt").writeText("b")
+            val files = FileRepository(root)
+            val state = EditorWorkspaceState()
+            listOf("a.kt", "b.kt").forEach { state.document(it).ensureLoaded(files) }
+            var invalidations = 0
+            val bridge = WorkspaceDocumentAuthorityBridge { invalidations++ }
+            bridge.bind(EditorWorkspaceDocumentAuthority(state, Dispatchers.Unconfined, files))
+            var checks = 0
+            var checked = CompletableDeferred<Unit>()
+            val owner = WorkspaceVisibilityReconciler(this, bridge, {}, { checks++; checked.complete(Unit) },
+                { _, failure -> throw AssertionError(failure) }, observe = { bridge.observeDocument(it) })
+            suspend fun visit(path: String) {
+                checked = CompletableDeferred()
+                owner.update(visible(path)); checked.await()
+            }
+            repeat(10) { visit(if (it % 2 == 0) "a.kt" else "b.kt") }
+            assertEquals(10, checks)
+            assertEquals(0L to 0, bridge.persistedRevision.value to invalidations)
+            root.resolve("a.kt").writeText("terminal")
+            visit("a.kt")
+            assertEquals("terminal", state.peek("a.kt")?.content)
+            assertEquals(1L to 1, bridge.persistedRevision.value to invalidations)
+            owner.close()
+        } finally { PathSecurity.deleteTreeNoFollow(root) }
     }
 
     private open class StubAuthority : WorkspaceDocumentAuthority {

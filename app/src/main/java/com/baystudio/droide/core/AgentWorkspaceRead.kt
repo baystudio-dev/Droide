@@ -17,7 +17,7 @@ class AgentWorkspaceReader(
         require(offset == null || offset >= 0) { "offset must be non-negative" }
         require(offset == null || (start == null && end == null)) { "offset cannot be combined with start/end" }
         val normalizedPath = canonicalRelativePath(path)
-        val snapshot = documents?.snapshot(normalizedPath)
+        val snapshot = documents?.currentSnapshot(normalizedPath)
         if (snapshot?.loaded == true && snapshot.kind == WorkspaceDocumentKind.LARGE && snapshot.dirty) {
             return "[DROIDE_DOCUMENT_STATE source=large_file_performance_buffer dirty=true]\n" +
                 "This large file has unsaved editor changes. Save it before Agent file reads so Droide never exposes stale disk content."

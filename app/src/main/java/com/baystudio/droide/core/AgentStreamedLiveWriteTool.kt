@@ -72,7 +72,7 @@ internal object AgentStreamedLiveWriteTool {
         try {
             val hookOutput = hooks.toolSource(toolName, input, owner = hookOwner) {
                 current()
-                val before = documents.snapshot(path)
+                val before = documents.currentSnapshot(path)
                 if (before == null || before.version != version || !before.loaded || !before.editable || before.kind != WorkspaceDocumentKind.TEXT) {
                     result = LiveResult.Rejected("The reviewed live document changed or is not editable; no write was performed")
                     return@toolSource requireNotNull(result).output

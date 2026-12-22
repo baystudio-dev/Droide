@@ -193,6 +193,8 @@ class ProvisioningLspManager(
         delegate.didSaveSnapshot(path, savedText, currentText)
     override suspend fun didClose(path: String) = delegate.didClose(path)
     override fun workspaceFilesChanged() = delegate.workspaceFilesChanged()
+    override fun workspaceFilesChanged(paths: List<String>) = delegate.workspaceFilesChanged(paths)
+    override fun checkWorkspaceFiles(reported: Boolean) = delegate.checkWorkspaceFiles(reported)
     override fun serverStatus(path: String): String = delegate.serverStatus(path)
     override fun documentSupportStatus(path: String, currentText: String?): LspDocumentSupportStatus? = delegate.documentSupportStatus(path, currentText)
     override fun projectAnalysisStatus(path: String): LspProjectAnalysisStatus? = delegate.projectAnalysisStatus(path)

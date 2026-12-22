@@ -32,7 +32,7 @@ class AgentWorkspaceMutation(
 
     suspend fun inspect(path: String): Target {
         val normalized = canonicalRelativePath(path)
-        val live = documents?.snapshot(normalized)
+        val live = documents?.currentSnapshot(normalized)
             ?.takeIf { it.loaded && it.kind == WorkspaceDocumentKind.TEXT }
         if (live != null) return Target.Live(normalized, live)
         val existed = files.exists(normalized)

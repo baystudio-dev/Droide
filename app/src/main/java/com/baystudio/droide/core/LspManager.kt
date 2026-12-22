@@ -70,6 +70,10 @@ interface LspManager : AutoCloseable {
     suspend fun didClose(path: String) {}
     /** Persisted IDE mutations may invalidate a server-owned disk index; never starts tools. */
     fun workspaceFilesChanged() {}
+    /** Droide itself changed exactly these workspace-relative files or folders. */
+    fun workspaceFilesChanged(paths: List<String>) = workspaceFilesChanged()
+    /** Something else may have changed files; [reported] when it certainly did. */
+    fun checkWorkspaceFiles(reported: Boolean = false) { if (reported) workspaceFilesChanged() }
     fun environmentInvalidated() {}
     fun startupFailure(path: String): LspStartupFailure? = null
     suspend fun retryStartup(path: String): String = "No failed language-server startup to retry."
@@ -589,6 +593,8 @@ class ProfessionalLspManager(
     private val documents = ConcurrentHashMap<String, DocumentSnapshot>()
     private val unmanagedAdmissions = ConcurrentHashMap<String, Any>()
     private val documentMutex = Mutex()
+    internal val disk = LspDiskChanges(root, managerScope, ::followsDisk,
+        { documents.entries.mapNotNull { (path, snapshot) -> path.takeIf { snapshot.text != null } } }, onChecked = ::diskChecked)
     private val _diagnostics = MutableStateFlow<Map<String, List<LspDiagnostic>>>(emptyMap())
     override val diagnostics: StateFlow<Map<String, List<LspDiagnostic>>> = _diagnostics.asStateFlow()
     init {
@@ -598,7 +604,7 @@ class ProfessionalLspManager(
         managerScope.launch { graphql.statusRevision.collect { statusChanged() } }
     }
 
-    override suspend fun diagnose(relPath: String): String = if (isElp(relPath)) elp.diagnose(relPath) else if (isGraphql(relPath)) graphql.diagnose(relPath) else if (isToml(relPath)) toml.diagnose(relPath) else if (isCSharp(relPath)) csharp.diagnose(relPath) else diagnoseRequest(relPath)
+    override suspend fun diagnose(relPath: String): String = disk.awaitPending().let { if (isElp(relPath)) elp.diagnose(relPath) else if (isGraphql(relPath)) graphql.diagnose(relPath) else if (isToml(relPath)) toml.diagnose(relPath) else if (isCSharp(relPath)) csharp.diagnose(relPath) else diagnoseRequest(relPath) }
 
     private fun usesLocalDocumentFeatures(path: String): Boolean = LocalDocumentIntelligence.supports(path) &&
         LanguageServerRegistry.forPath(path, extraLanguageServers()).isEmpty()
@@ -731,7 +737,7 @@ class ProfessionalLspManager(
         } else LspDiagnosticsProtocol.format(path, report.items) + "\nSource: $source") + featureNote
     }
 
-    override suspend fun lsp(op: String, path: String, line: Int, col: Int): String = if (isElp(path)) elp.lsp(op, path, line, col) else if (isGraphql(path)) graphql.lsp(op, path, line, col) else if (isToml(path)) toml.lsp(op, path, line, col) else if (isCSharp(path)) csharp.lsp(op, path, line, col) else lspText(op, path, line, col)
+    override suspend fun lsp(op: String, path: String, line: Int, col: Int): String = disk.awaitPending().let { if (isElp(path)) elp.lsp(op, path, line, col) else if (isGraphql(path)) graphql.lsp(op, path, line, col) else if (isToml(path)) toml.lsp(op, path, line, col) else if (isCSharp(path)) csharp.lsp(op, path, line, col) else lspText(op, path, line, col) }
 
     override suspend fun heldTextResult(op: String, path: String, line: Int, col: Int): LspHeldTextResult {
         if (isElp(path)) return elp.heldTextResult(op, path, line, col)
@@ -1914,6 +1920,9 @@ class ProfessionalLspManager(
     }
 
     override suspend fun enableProjectAnalysis(path: String): String {
+        if (isElp(path)) disk.begin()
+        // Changes from before this consent must not withdraw it later.
+        if (isCSharp(path)) { disk.begin(); disk.awaitPending(5_000) }
         if (isElp(path)) return elp.enableProjectAnalysis(path)
         if (isGraphql(path)) return graphql.enableProjectAnalysis(path)
         if (isToml(path)) return toml.enableProjectAnalysis(path)
@@ -2109,10 +2118,77 @@ class ProfessionalLspManager(
     }
 
     override fun workspaceFilesChanged() {
+        csharp.workspaceFilesChanged()
+        refreshPersistedMutation()
+    }
+
+    override fun workspaceFilesChanged(paths: List<String>) {
+        if (closed) return
+        csharp.filesChanged(paths)
+        refreshPersistedMutation()
+        disk.record(paths) { changes, unknown ->
+            // Named files were handled above; a folder is only known by what it contains.
+            if (unknown) csharp.workspaceFilesChanged() else csharp.filesChanged(changes.paths - paths.toSet())
+            notifyFileChanges(changes)
+        }
+    }
+
+    override fun checkWorkspaceFiles(reported: Boolean) {
+        if (closed) return
+        if (reported) {
+            if (followsDisk()) {
+                // These two keep their own exact input observation.
+                graphql.workspaceFilesChanged()
+                toml.workspaceFilesChanged()
+            } else workspaceFilesChanged()
+        }
+        disk.check(reported)
+    }
+
+    private fun followsDisk(): Boolean = !closed && (csharp.consented || elp.active || synchronized(lifetimeLock) {
+        servers.values.any { LspDiskInputs.follows(it.spec) } || analysisStartups.any { LspDiskInputs.follows(it.spec) }
+    })
+
+    private suspend fun diskChecked(result: LspDiskChanges.Result) {
+        if (closed) return
+        val paths = result.changes.paths
+        csharp.filesChanged(paths)
+        if (result.unknown && result.reported) workspaceFilesChanged()
+        else {
+            if (result.unknown) csharp.filesUnverified()
+            if (elp.active && paths.any { LspDiskInputs.affectsElp(it) }) elp.workspaceFilesChanged()
+            refreshDiskIndexes { spec -> paths.any { LspDiskInputs.affects(spec, it) } }
+        }
+        notifyFileChanges(result.changes)
+    }
+
+    private suspend fun notifyFileChanges(changes: LspFileChanges) {
+        if (changes.isEmpty) return
+        servers.values.toList().filter { LspDiskInputs.notifies(it.spec) && it.rpc.isRunning }.forEach { state ->
+            val events = listOf(changes.created to 1, changes.changed to 2, changes.deleted to 3).flatMap { (paths, type) ->
+                paths.filter { LspDiskInputs.affects(state.spec, it) }.map { path ->
+                    val file = File(root, path)
+                    buildJsonObject { put("uri", state.pathMapper?.remoteUriFor(file) ?: file.toURI().toString()); put("type", type) }
+                }
+            }
+            events.chunked(1_000).forEach { batch ->
+                runSuspendCatching { withTimeoutOrNull(5_000) {
+                    state.rpc.notify("workspace/didChangeWatchedFiles", buildJsonObject { put("changes", JsonArray(batch)) })
+                } }
+            }
+        }
+    }
+
+    private fun refreshPersistedMutation() {
         elp.workspaceFilesChanged()
         graphql.workspaceFilesChanged()
         toml.workspaceFilesChanged()
-        csharp.workspaceFilesChanged()
+        refreshDiskIndexes { true }
+    }
+
+    private fun refreshDiskIndexes(affected: (LanguageServerSpec) -> Boolean) {
+        if (LanguageServerRegistry.builtIns.none { LspServerProfiles.refreshAfterPersistedMutation(it) && affected(it) }) return
+        fun obsolete(spec: LanguageServerSpec) = LspServerProfiles.refreshAfterPersistedMutation(spec) && affected(spec)
         val obsolete = synchronized(lifetimeLock) {
             if (closed) return
             diskIndexMutationEpoch++
@@ -2122,10 +2198,9 @@ class ProfessionalLspManager(
             prismaAdmissions.clear()
             sqruffAdmissions.clear()
             // Retain readiness for servers that synchronize edits/saves in place (such as R).
-            clojureWarmups.entries.removeAll { LspServerProfiles.refreshAfterPersistedMutation(it.value.spec) }
+            clojureWarmups.entries.removeAll { obsolete(it.value.spec) }
             statusChanged()
-            servers.values.filter { LspServerProfiles.refreshAfterPersistedMutation(it.spec) } to
-                analysisStartups.filter { LspServerProfiles.refreshAfterPersistedMutation(it.spec) }
+            servers.values.filter { obsolete(it.spec) } to analysisStartups.filter { obsolete(it.spec) }
                     .map { it.task to it.rpc }
         }
         // Freshness is independent of project consent. Capture exact owners under
@@ -2382,7 +2457,11 @@ class ProfessionalLspManager(
         if (isElp(path)) return elp.retryProjectAnalysis(path)
         if (isGraphql(path)) return graphql.retryProjectAnalysis(path)
         if (isToml(path)) return toml.retryProjectAnalysis(path)
-        if (isCSharp(path)) return csharp.retryProjectAnalysis(path)
+        // A project file changed outside Droide must withdraw its consent before anything starts.
+        if (isCSharp(path)) {
+            if (!disk.settle()) csharp.filesUnverified()
+            return csharp.retryProjectAnalysis(path)
+        }
         val document = canonicalPath(path)
         retireObservedClojure(document)
         val (spec, _) = analysisTarget(document) ?: return "Project analysis is disabled."
@@ -2481,6 +2560,7 @@ class ProfessionalLspManager(
 
     private suspend fun startServer(spec: LanguageServerSpec, key: ServerKey, path: String, permit: LspProjectAnalysisConsent.Permit?,
                                     startupAdmission: (() -> Unit)? = null): ServerState? {
+        if (LspDiskInputs.follows(spec)) disk.begin()
         val sqlToken = if (LspServerProfiles.isSqruff(spec)) documents[path]?.takeIf { it.text != null } ?: sqruffAdmissions[path] else null
         val sqlAdmission: (() -> Unit)? = if (LspServerProfiles.isSqruff(spec)) ({
             startupAdmission?.invoke()

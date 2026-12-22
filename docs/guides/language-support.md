@@ -13,6 +13,20 @@ Language registration, file artwork, syntax highlighting and local completion ar
 
 Local document analysis uses the current unsaved editor buffer. It is read-only, bounded to 256 Ki characters and 2,000 symbols/diagnostics, and never scans the project. Held navigation results are invalidated when their document changes or closes. Local INI/Properties checks cover the rules listed above; a clean result does not certify application configuration. Batch local support does not claim syntax validation. Explicit custom server declarations take precedence.
 
+## Files changed outside the editor
+
+Language servers learn about saves, agent edits, moves and deletions in Droide right away, from the exact paths. Changes from a terminal command, Git, a linked folder or an external agent are found by one check when that work finishes. While a command keeps running, returning to the editor also starts a check.
+
+A check compares the size and time of files that language servers use and never reads their contents. It runs only while a server that needs it is alive. There is no periodic scan, and changing tabs or focus does not start one. Hidden folders, `node_modules`, `site-packages`, `__pycache__`, `obj` and `intermediates` are skipped. A project with more than 50,000 entries or 10,000 such files is compared once. After that, only the folders of open files are.
+
+| Server | After a change |
+| --- | --- |
+| Pyright, gopls, Intelephense | Receives the changed paths and keeps running |
+| Servers with an index that cannot be refreshed | Restart on the next request, only when one of their own files changed |
+| C# | Code changes stop the current analysis and keep your consent, so **Retry project analysis** is enough. A changed project file (`.csproj`, `.sln`, `.props`, `.targets`, `nuget.config`, `global.json` and similar) needs a new consent, because it decides what analysis may run. |
+
+Packages installed into a Python environment are outside this check. Pyright finds them after the next Python file is added to the project, or when the project is opened again.
+
 ## Path suggestions
 
 Typing a path in one of these places lists the files and folders of the project with their file icons. No language server is needed.

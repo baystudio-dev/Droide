@@ -24,6 +24,9 @@ internal class WorkspaceVisibilityReconciler(
     watchFactory: WorkspaceDocumentWatchFactory? = null,
     watchIo: CoroutineDispatcher = Dispatchers.IO,
     watchCoalesceMillis: Long = 150,
+    private val observe: suspend (String) -> Unit = { documents.persistedMutation(FileRepository.Mutation.Sync(it)) },
+    /** The editor or the app came back into view; changing tabs or focus is not a return. */
+    private val onReturn: () -> Unit = {},
 ) : AutoCloseable {
     data class Visibility(
         val resumed: Boolean,
@@ -59,6 +62,7 @@ internal class WorkspaceVisibilityReconciler(
             job = null
             return
         }
+        if (before != null && visibility.editor && (!before.resumed || !before.editor)) onReturn()
         val shouldRefresh = before == null || !before.resumed ||
             (visibility.editor && !before.editor) || (visibility.explorer && !before.explorer) ||
             (visibility.editorFocused && !before.editorFocused) || visibility.activePath != before.activePath
@@ -87,7 +91,7 @@ internal class WorkspaceVisibilityReconciler(
                     if (path.isNotBlank() && ownsRequest()) {
                         // Direct authority reconciliation observes disk only; FileRepository's
                         // outbound SAF mutation callback must not run for a visibility refresh.
-                        documents.persistedMutation(FileRepository.Mutation.Sync(path))
+                        observe(path)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled

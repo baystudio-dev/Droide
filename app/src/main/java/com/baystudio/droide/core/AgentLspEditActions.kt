@@ -71,7 +71,7 @@ class AgentLspEditActions(
         // Style detection is not edit ownership: prepare() still captures/revalidates
         // the server proposal against the current live/disk document afterwards.
         val defaults = codeStyleDefaults()
-        val live = documents?.snapshot(path)?.takeIf { it.loaded }
+        val live = documents?.currentSnapshot(path)?.takeIf { it.loaded }
         val style = withContext(Dispatchers.IO) {
             val content = if (live != null) {
                 require(live.kind == WorkspaceDocumentKind.TEXT && live.editable) { "Document is not editable: $path" }

@@ -21,20 +21,11 @@ internal class LspIndexInputWatch(private val spec: LanguageServerSpec, private 
         val watched = try { subscribe(directory) { event, name ->
             val affectsIndex = event and (FileObserver.MOVE_SELF or FileObserver.DELETE_SELF) != 0 ||
                 event and (WorkspaceDirectoryEvents.STRUCTURE or FileObserver.CLOSE_WRITE) != 0 &&
-                name != null && relevant(name)
+                name != null && LspDiskInputs.affects(spec, name)
             if (!closed && affectsIndex && invalidated.compareAndSet(false, true)) changed()
         } } catch (_: Exception) { null }
         if (watched != null) subscriptions[directory] = watched
     }
-
-    private fun relevant(name: String): Boolean =
-        name.substringAfterLast('.', "") in spec.extensions || name in spec.filenames || when (spec.id) {
-            "terraform-ls" -> name.endsWith(".tf.json") || name.endsWith(".tfvars.json") || name == ".terraform.lock.hcl"
-            "buf" -> name in setOf("buf.yaml", "buf.work.yaml", "buf.lock")
-            "zls" -> name == ".zigversion" || name == "zls.json"
-            "lemminx" -> name.endsWith(".xsd") || name.endsWith(".dtd") || name.endsWith(".xsl")
-            else -> false
-        }
 
     @Synchronized override fun close() {
         closed = true
