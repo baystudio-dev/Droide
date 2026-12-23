@@ -133,6 +133,8 @@ class AgentService(
         documentAuthority?.reconcileAfterExternalCommand()
     })
     private val webResearch = AgentWebResearch(workDir)
+    private val liveVersions = AgentLiveVersions()
+    private val editProblems = AgentEditProblems(lsp, workDir.canonicalFile)
     private val lifecycleScope = CoroutineScope(
         (runtimeScope?.coroutineContext?.minusKey(Job) ?: Dispatchers.Default) +
             SupervisorJob(runtimeScope?.coroutineContext?.get(Job))
@@ -1099,7 +1101,8 @@ class AgentService(
                     ensureRunCurrent(generation, runSessionId)
                     if (_mode.value != requestMode) continue
                     val systemText = AgentRuntimePrompt.compose(requestMode, modeInstruction, projectBrief, systemOverlay,
-                        finalStep, toolDefinitions, greetingOnly, stepBudgetReached = stepBudgetReached)
+                        finalStep, toolDefinitions, greetingOnly, stepBudgetReached = stepBudgetReached,
+                        environment = AgentEnvironmentFacts.describe(terminal, workDir))
                     val typedRequest = withRunPublication(owner) { typedCheckpoint }
                     val activeHistory = withRunPublication(owner) {
                         if (typedRequest == null) conversationHistory.strictActiveForProvider() else emptyList()
@@ -1861,6 +1864,8 @@ class AgentService(
                     }
                     val callImages = mutableListOf<AgentImageRef>()
                     val callMedia = mutableListOf<ChatMediaRef>()
+                    val editing = AgentEditProblems.isEdit(fname)
+                    val problemsBefore = if (editing) editProblems.before() else emptyMap()
                     val ctx = AgentTools.Ctx(
                         files, terminal, git, approvals, questions, editHistory, perms,
                         _mode.value, llm, activeConfig, workDir, todos, runSessionId, lsp, backgroundCommands, subagentManager,
@@ -1886,6 +1891,7 @@ class AgentService(
                         onMediaReady = { ref -> publication.produced(ref); callMedia.add(ref) },
                         appContext = appContext, providerConfiguration = providerConfiguration,
                     ) { progress ->
+                        if (editing) progress.fileChanges?.let { changes -> editProblems.edited(changes.map { it.path }, problemsBefore) }
                         publishToolPart(call.partId) { part ->
                             val mergedOutput = if (progress.outputDelta.isBlank()) part.output else
                                 (part.output + progress.outputDelta).takeLast(MAX_STREAM_TOOL_OUTPUT_CHARS)
@@ -1906,6 +1912,9 @@ class AgentService(
                     ctx.handbookBudget = handbookBudget
                     ctx.lspResultPages = lspResultPages
                     ctx.searchResultPages = searchResultPages
+                    ctx.liveVersions = liveVersions
+                    ctx.readPageChars = AgentReadPage.chars(ContextBudget.effectiveInputTokens(activeConfig.providerId,
+                        activeConfig.model, AgentRequestSupport.outputTokens(activeConfig)), prepared.count { AgentReadPage.isRead(it.name) })
                     if (call.input is PreparedToolInput.SourceCommand) {
                         check(privateAssistantRecorded) {"Source execution requires durable native history"}
                         val source=checkNotNull(mixedSourceCalls[call.id] as? SourceCommandCall)
@@ -2106,7 +2115,8 @@ class AgentService(
                         // Do not publish raw text or attachment refs with revoked authority.
                         val result = ctx.browserPublication.denial()?.also {
                             callMedia.clear(); callImages.clear()
-                        } ?: rawResult
+                        } ?: if (editing && !rawResult.startsWith("ERROR") && !rawResult.startsWith("DENIED") && prepared.none { it.index > call.index && AgentEditProblems.isEdit(it.name) })
+                            rawResult + editProblems.report() else rawResult
                         val evidence = if (call.argumentError != null)
                             AgentToolEvidence(AgentToolEvidenceState.FAILED, false, false, "Invalid provider tool arguments; execution refused")
                             else AgentToolResultSemantics.classify(fname, result, AgentToolResultSemantics.operationFor(fname, fargs))
@@ -2172,13 +2182,16 @@ class AgentService(
                     }
                     ensureRunCurrent(generation, runSessionId)
                     val retainedOriginal = outcome.result
+                    val finishedCommands = if (call.id in mixedSourceCalls) "" else
+                        AgentCommandSessions.finishedNotice(backgroundCommands.takeFinished(runSessionId))
                     fun toolEntry(): JsonObject {
                         // Source-call replay is bound to the exact private settled receipt, never
                         // a workspace-authored or retained-preview approximation of that receipt.
                         mixedSourceCalls[id]?.let { return checkNotNull(it.settledResult) }
                         return buildJsonObject {
                             put("role", "tool"); put("tool_call_id", id)
-                            put("content", if (outcome.result == retainedOriginal) retainedPreview else AgentWebTools.forAgentHistory(call.name, outcome.result))
+                            put("content", (if (outcome.result == retainedOriginal) retainedPreview
+                                else AgentWebTools.forAgentHistory(call.name, outcome.result)) + finishedCommands)
                         }
                     }
                     mixedSourceCalls[call.id]?.let { source ->
@@ -2682,7 +2695,8 @@ class AgentService(
             val mode = _mode.value
             val projectBrief = loadProjectBrief()
             val system = AgentRuntimePrompt.compose(mode, AgentRequestScope.modeInstruction(mode), projectBrief,
-                systemOverlay, false, null, false, stepBudgetReached = false)
+                systemOverlay, false, null, false, stepBudgetReached = false,
+                environment = AgentEnvironmentFacts.describe(terminal, workDir))
             val result = compactTypedContext(config, owner, "manual", system, null)
             return when {
                 result.blockedReason.isNotBlank() -> "Compaction blocked by project hook: ${result.blockedReason}"

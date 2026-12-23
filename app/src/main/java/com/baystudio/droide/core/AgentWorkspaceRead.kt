@@ -12,6 +12,8 @@ import java.io.File
 class AgentWorkspaceReader(
     private val files: FileRepository,
     private val documents: WorkspaceDocumentAuthority? = null,
+    private val pageChars: Int = AgentReadPage.MIN_CHARS,
+    private val onLiveRead: (String, WorkspaceDocumentVersion) -> Unit = { _, _ -> },
 ) {
     suspend fun read(path: String, start: Int? = null, end: Int? = null, offset: Int? = null): String {
         require(offset == null || offset >= 0) { "offset must be non-negative" }
@@ -32,10 +34,11 @@ class AgentWorkspaceReader(
                 val until = pageEnd(live.content, offset)
                 renderOffset(TextReadPage(live.content.substring(offset, until), until, until < live.content.length), offset)
             } else if (start != null || end != null) {
-                renderRange(live.content, start ?: 1, end ?: ((start ?: 1) + 199))
+                renderRange(live.content, start ?: 1, end ?: ((start ?: 1) + AgentReadPage.MAX_LINES - 1))
             } else {
                 renderFull(live.content)
             }
+            onLiveRead(normalizedPath, live.version)
             return buildString {
                 append("[DROIDE_DOCUMENT_STATE source=editor_buffer dirty=")
                 append(live.dirty)
@@ -53,13 +56,13 @@ class AgentWorkspaceReader(
         }
 
         return if (offset != null) {
-            renderOffset(files.readTextPage(normalizedPath, offset, MAX_FULL_READ_CHARS), offset)
+            renderOffset(files.readTextPage(normalizedPath, offset, pageChars), offset)
         } else if (start != null || end != null) {
-            files.readRange(normalizedPath, start ?: 1, end ?: ((start ?: 1) + 199), MAX_FULL_READ_CHARS)
+            files.readRange(normalizedPath, start ?: 1, end ?: ((start ?: 1) + AgentReadPage.MAX_LINES - 1), pageChars)
         } else {
             try { renderFull(files.readText(normalizedPath)) }
             catch (_: LargeFileException) {
-                "[DROIDE_READ_PAGE large_file=true; ranged read]\n" + files.readRange(normalizedPath, 1, 200, MAX_FULL_READ_CHARS)
+                "[DROIDE_READ_PAGE large_file=true; ranged read]\n" + files.readRange(normalizedPath, 1, AgentReadPage.MAX_LINES, pageChars)
             }
         }
     }
@@ -73,14 +76,14 @@ class AgentWorkspaceReader(
 
      
     private fun renderFull(content: String): String {
-        if (content.length <= MAX_FULL_READ_CHARS) return content
+        if (content.length <= pageChars) return content
         val part = content.substring(0, pageEnd(content, 0))
         val nextLine = part.lineSequence().count()
         return "[DROIDE_READ_PAGE truncated=true next_start=$nextLine next_offset=${part.length} offset_unit=utf16; use read_file offset=next_offset for exact continuation]\n" + part
     }
 
     private fun pageEnd(content: String, offset: Int): Int {
-        var end = minOf(content.length.toLong(), offset.toLong() + MAX_FULL_READ_CHARS).toInt()
+        var end = minOf(content.length.toLong(), offset.toLong() + pageChars).toInt()
         if (end > offset && end < content.length && content[end - 1].isHighSurrogate() && content[end].isLowSurrogate()) end--
         return end
     }
@@ -90,11 +93,11 @@ class AgentWorkspaceReader(
 
     private fun renderRange(content: String, start: Int, end: Int): String {
         val s = start.coerceAtLeast(1)
-        val e = end.coerceIn(s, s + MAX_RANGE_SPAN)
+        val e = end.coerceIn(s, s + (AgentReadPage.MAX_LINES - 1))
         if (content.isEmpty()) return "(range $s–$e is beyond end of file)"
 
         val lines = content.lineSequence().iterator()
-        var budget = MAX_FULL_READ_CHARS
+        var budget = pageChars
         val renderedLines = mutableListOf<String>()
         var nextLine = s
         var clippedLine = false
@@ -130,8 +133,6 @@ class AgentWorkspaceReader(
     }
 
     private companion object {
-        const val MAX_FULL_READ_CHARS = 10_000
-        const val MAX_RANGE_SPAN = 500
         const val MAX_RENDERED_LINE_CHARS = 2_000
     }
 }

@@ -3,6 +3,8 @@ package com.baystudio.droide.core
 /** Retention failure must never be reclassified as tool failure or cause a retry. */
 internal object AgentRetainedToolOutputProjection {
     fun project(tool: String, output: String, retain: (String) -> AgentToolOutputStore.Retained): String {
+        // A read is already one bounded page. Cutting it again would only make the model fetch it twice.
+        if (AgentReadPage.isRead(tool) && output.length <= AgentReadPage.MAX_RESULT_CHARS) return output
         if (output.length <= AgentToolHistoryProjection.MAX_CHARS || tool in setOf("web", "webfetch", "websearch", "browser"))
             return AgentWebTools.forAgentHistory(tool, output)
         val retained = try { retain(output) } catch (cancelled: java.util.concurrent.CancellationException) { throw cancelled }

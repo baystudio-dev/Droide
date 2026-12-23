@@ -79,7 +79,20 @@ class BackgroundCommandManager private constructor(
     private val counter = AtomicLong(0)
     private val identity = UUID.randomUUID().toString().substring(0, 12)
     private val entries = LinkedHashMap<String, Entry>()
+    private val awaited = LinkedHashMap<String, String?>()
     private var closed = false
+
+    /** The agent saw [job]. If it was still running, its end is reported once to the same conversation. */
+    internal fun shown(job: Snapshot, conversation: String?): Unit = synchronized(lock) {
+        if (job.state == State.RUNNING) awaited[job.id] = conversation else awaited.remove(job.id)
+    }
+
+    /** Commands that ended by themselves since the agent last saw them. */
+    internal fun takeFinished(conversation: String?): List<Snapshot> = synchronized(lock) {
+        val ended = awaited.filter { (id, owner) -> owner == conversation && entries[id]?.state != State.RUNNING }.keys.toList()
+        ended.forEach(awaited::remove)
+        ended.mapNotNull { entries[it]?.toSnapshot() }.filter { it.state != State.KILLED }
+    }
 
     fun start(
         command: String,

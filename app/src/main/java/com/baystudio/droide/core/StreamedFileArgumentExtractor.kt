@@ -154,7 +154,8 @@ internal object StreamedFileArgumentExtractor {
             val texts = mutableMapOf<String, String>()
             val numbers = mutableMapOf<String, Int>()
             val required = if (tool == Tool.WRITE_FILE) setOf("path", "content") else setOf("path", "search", "replace")
-            val fields = required + setOf("expected_document_id", "expected_revision", "expected_change_version")
+            val fields = required + setOf("expected_document_id", "expected_revision", "expected_change_version") +
+                if (tool == Tool.EDIT_FILE) setOf("replace_all") else emptySet()
             whitespace(); expect('{'); whitespace()
             if (peek() != '}'.code) while (true) {
                 whitespace()
@@ -166,6 +167,8 @@ internal object StreamedFileArgumentExtractor {
                     "path" -> texts[name] = smallString(4096)
                     "expected_document_id" -> texts[name] = smallString(128)
                     "expected_revision", "expected_change_version" -> numbers[name] = counter()
+                    // Edits this large replace one place; "replace every occurrence" uses the ordinary path.
+                    "replace_all" -> "false".forEach { if (take() != it.code) throw UnsupportedSchemaException() }
                     else -> largeString(name) { sink -> string(sink) }
                 }
                 whitespace()

@@ -68,13 +68,47 @@ not removed to obtain a smaller benchmark.
 
 | Component | Bound and behavior |
 | --- | --- |
-| Project instructions | 28,000 body characters in the automatic brief; incomplete sources are identified for explicit follow-up reads |
+| Project instructions and lasting notes | 28,000 body characters in the automatic brief, 8,000 per file; incomplete sources are identified for explicit follow-up reads |
 | IDE context | Up to 8,000 optional characters; exact admitted user text takes priority |
 | Skills | Metadata catalog first; bodies/resources loaded explicitly with bounded, versioned continuation |
 | Handbook | One bounded reference section on demand |
 | Long tool output | Bounded model preview; retained output can be read by session-owned reference; truncation is disclosed |
 | Native history | Complete call/result groups; exact original history remains separate from the compacted model window |
 | Unknown models | No invented context window; independent mobile working-set guard and provider overflow recovery |
+
+## What the model receives between steps
+
+- **Reads.** One `read_file` page holds 10,000 characters for a small or unknown model
+  and up to 60,000 for a known larger one: an eighth of the input window, or an equal share of
+  a quarter when several reads are requested together. The page enters the history whole.
+- **Search.** `search_files` accepts `regex=true` and `context_lines` (0..10). Both use the
+  same single pass over ignore rules, unsaved buffers and existing limits. Expressions run on
+  Joni, which the editor grammars already include, because it stops at the five-second search
+  deadline even inside one line.
+- **Edits.** `edit_file` replaces one exact match, or every match with `replace_all=true`.
+  An open file needs no version numbers: the matched text proves what is replaced, and other
+  unsaved work stays. `write_file` on an open file uses the version that this conversation last
+  read or wrote, and is refused when the text is newer.
+- **New errors.** After the last edit of a step, a language server that already runs checks
+  the changed files, at most eight, waiting about one second (two for a requested report). Only
+  errors that the edit added are returned. Droide never starts a server for this, and closes a
+  file again when the editor does not show it. No message means that no new error was reported,
+  not that the project builds.
+- **Commands.** When a command that was still running ends by itself, the next tool result in
+  the same conversation names it once, with its exit code and last output. An idle agent is not
+  started by this.
+- **Environment.** Each request states the date, Android version, processor, project folder
+  and the kind of terminal that is selected. No command runs to learn this.
+- **Lasting notes.** `.droide/memory.md` is an ordinary file, written with the file tools under
+  the usual edit permission and included after the project rules, up to 8,000 characters.
+  Git ignores `.droide/` by default, so the notes stay on the device.
+
+## Conversation cache
+
+Providers that cache automatically need nothing. Anthropic models need marks: the native
+adapter marks the newest user or tool turn and the one before it, besides the two marks in the
+system prompt. OpenRouter receives its documented top-level `cache_control` field for
+`anthropic/` models. Other and custom endpoints receive no such field.
 
 ## Token estimates and images
 

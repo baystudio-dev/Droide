@@ -414,9 +414,9 @@ class FileRepository internal constructor(
 
 
     /** Bounded character paging also works for minified files larger than readText's limit. */
-    internal suspend fun readTextPage(rel: String, offset: Int, maxChars: Int = 10_000): TextReadPage = withContext(Dispatchers.IO) {
+    internal suspend fun readTextPage(rel: String, offset: Int, maxChars: Int = AgentReadPage.MIN_CHARS): TextReadPage = withContext(Dispatchers.IO) {
         require(offset >= 0) { "offset must be non-negative" }
-        require(maxChars in 2..10_000) { "Invalid text page size" }
+        require(maxChars in 2..AgentReadPage.MAX_CHARS) { "Invalid text page size" }
         val file = resolve(rel)
         require(file.isFile) { "Not a file: $rel" }
         require(offset.toLong() <= file.length()) { "offset is beyond end of file" }
@@ -458,7 +458,7 @@ class FileRepository internal constructor(
         require(f.isFile) { "Not a file: $rel" }
         rejectBinary(f, rel)
         val s = start.coerceAtLeast(1)
-        val e = end.coerceIn(s, s + 500)
+        val e = end.coerceIn(s, s + AgentReadPage.MAX_LINES - 1)
         val selected = ArrayList<Pair<Int, String>>()
         var lineNo = 1
         var sawAnyByte = false

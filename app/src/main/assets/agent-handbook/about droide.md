@@ -294,6 +294,9 @@ Provider credentials, GitHub sign-in, and an external CLI's login are separate. 
 
 For 9Router setup, use `nine_router`. For external CLI setup, permission and file review, and session controls, see `agent_workflow`. For provider and context errors, see `troubleshooting_agent`.
 
+**Project rules and notes (built-in agent)**
+Requests include the root `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`. Ask the agent to remember something: after edit approval it writes a short line to `.droide/memory.md`, which later conversations in this project read. Ask it to show, change or delete notes.
+
 ## 8. Web preview, Git, and connected accounts
 
 **Web**
@@ -681,6 +684,9 @@ In external CLI chat, **Stop** gives the CLI up to three seconds to finish the c
 The attachment + stays fixed beside scrolling model/reasoning/mode controls. `/mcp`, `/plugins` and `/skills` open local management. Skill tags (`/skill/name` or `@skill/name`) insert a reference without sending; see `skills`. Mentions grant no permissions. `/compact` compacts built-in context, not every CLI. Context occupancy differs from cumulative billing. See `troubleshooting_agent` for provider/context/history failures and `integrations` for MCP/browser scopes.
 
 All nine external agents support publisher updates through Extensions. Each install records exact versions/checksums; failed updates retain the prior package. Muse uses a community ACP adapter, official Meta SDK and owned native executable; keep SDK mode and dependent runtimes. Kimi uses `@moonshot-ai/kimi-code`. DeepSeek Harness is public preview: `dsh --profile acp`, Node.js 24.9+, native resume but no Plan mode. Configure providers in `dsh web --no-open`. Report native sandbox failures; never silently disable it.
+
+**While the built-in agent works**
+After an edit, a language server that already runs reports new errors to the agent; none is started for this. When a command left running ends, the agent learns it with its next tool result; it does not resume by itself after its answer. A busy provider is retried up to five times within one minute; Stop ends the wait. Exhausted credit or quota is not retried.
 
 **Themes by request:** `theme` (built-in) and `droide_theme` (external) check the active color/file-icon theme, apply themes, create, edit or delete project themes and install a `.json`/`.zip` from a visible project path, with edit permission. Built-in Droide themes are read-only and never deleted; customize a copy under a new name. Extension themes stay in Extensions. Skill `droide-theme-creator` covers colors and artwork.
 

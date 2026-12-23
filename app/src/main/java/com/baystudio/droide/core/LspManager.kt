@@ -20,6 +20,8 @@ interface LspManager : AutoCloseable {
     val diagnostics: StateFlow<Map<String, List<LspDiagnostic>>>
     val statusRevision: StateFlow<Long> get() = INERT_LSP_STATUS_REVISION
     suspend fun diagnose(relPath: String): String
+    /** Problems in [path] as it is now, from a server that already runs. Never starts one; null when none answered in time. */
+    suspend fun checkEdited(path: String, waitMillis: Long): List<LspDiagnostic>? = null
     suspend fun lsp(op: String, path: String, line: Int = 1, col: Int = 1): String
     suspend fun completionItems(path: String, line: Int, col: Int): List<LspCompletionItem> = emptyList()
     suspend fun completionItems(
@@ -626,6 +628,38 @@ class ProfessionalLspManager(
         val guard = localDocumentGuard(request)
         return if (guard.isCurrent()) result.map { it.copy(activationGuard = guard) } else emptyList()
     }
+
+    override suspend fun checkEdited(path: String, waitMillis: Long): List<LspDiagnostic>? {
+        if (closed || isElp(path) || isGraphql(path) || isToml(path) || isCSharp(path)) return null
+        val key = canonicalPath(path)
+        if (builtinCMake(key) != null) return null
+        if (usesLocalDocumentFeatures(key)) return localDocumentResult(admitDocument(key))?.takeIf { it.limit == null }?.diagnostics
+        val state = existingServerFor(key)?.takeUnless { ownsProjectDocuments(it.spec) } ?: return null
+        val open = documents[key]?.text != null
+        val uri = uriFor(state, key)
+        val alreadySent = state.documentSync.version(uri) != null
+        try {
+            val request = admitDocument(key)
+            val local = localUri(uri, state)
+            fun current() = diagnosticReports[local]?.takeIf { it.state === state && it.text == request.text }
+            if (state.capabilities.pullDiagnostics) diagnoseRequest(key) else {
+                prepareDocument(state, request) ?: return null
+                // A pushed report that names its version is final. Others may still describe the text before the edit.
+                withTimeoutOrNull(waitMillis) { diagnostics.first { current()?.verifiedVersion == true } }
+            }
+            return current()?.items
+        } finally {
+            // Do not make the server keep files that the editor does not show.
+            if (!open && !alreadySent) withContext(NonCancellable) {
+                documentMutex.withLock { if (documents[key]?.text == null && servers[state.key] === state) closeServerDocument(state, key) }
+            }
+        }
+    }
+
+    /** These servers accept only documents open in the editor, or tie their life to them. */
+    private fun ownsProjectDocuments(spec: LanguageServerSpec) = usesBackgroundPreparation(spec) || LspServerProfiles.isVue(spec) ||
+        LspServerProfiles.isSvelte(spec) || LspServerProfiles.isAsm(spec) || LspServerProfiles.isSqruff(spec) ||
+        LspServerProfiles.isCMake(spec) || LspServerProfiles.isNim(spec) || LspServerProfiles.isPrisma(spec)
 
     private suspend fun diagnoseExistingVue(state: ServerState, path: String): String = diagnoseRequest(path, state)
 

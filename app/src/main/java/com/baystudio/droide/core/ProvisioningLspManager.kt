@@ -101,6 +101,8 @@ class ProvisioningLspManager(
         provisioned(relPath) { delegate.diagnose(relPath) }
     }
 
+    override suspend fun checkEdited(path: String, waitMillis: Long) = delegate.checkEdited(path, waitMillis)
+
     override suspend fun lsp(op: String, path: String, line: Int, col: Int): String =
         userFacingTextFailure("LSP $op", path) { provisioned(path) { delegate.lsp(op, path, line, col) } }
 

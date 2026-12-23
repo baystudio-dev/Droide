@@ -6,6 +6,7 @@ internal object AgentCommandSessions {
     const val STOP_REQUEST_NOTICE = "Stop requested; process exit and cleanup are unconfirmed. Detached processes may still be running."
     const val FINAL_AGENT_CHARS = 12_000
     const val EVIDENCE_RESERVE_CHARS = 128
+    private const val FINISHED_TAIL_CHARS = 500
     const val HOOK_OMITTED = "\n[hook context omitted: result size limit]"
     const val HOOK_TRUNCATED = "\n[hook context truncated: result size limit]"
     const val COMMAND_BODY_CHARS = FINAL_AGENT_CHARS - EVIDENCE_RESERVE_CHARS
@@ -51,6 +52,14 @@ internal object AgentCommandSessions {
             else ""
         return renderPage(job, cursor, interrupted, prefix,
             continuation + job.workspaceNotice.ifEmpty { reconciliation.agentCommandReconciliationNotice(operation) }, PRIMARY_COMMAND_CHARS)
+    }
+
+    /** Added to the next tool result, so that the agent neither polls nor misses the end of a command. */
+    fun finishedNotice(jobs: List<BackgroundCommandManager.Snapshot>): String = jobs.joinToString("") { job ->
+        val seconds = job.finishedAtMs?.let { " seconds=${(it - job.createdAtMs).coerceAtLeast(0) / 1000}" }.orEmpty()
+        "\n[DROIDE_COMMAND_FINISHED id=${job.id} state=${job.state.name.lowercase()}${job.exitCode?.let { " exit=$it" }.orEmpty()}$seconds]\n" +
+            "Command: ${safePrefix(job.command, 200)}\nLast output:\n${job.output.trim().takeLast(FINISHED_TAIL_CHARS).dropWhile { it.isLowSurrogate() }.ifEmpty { "(none)" }}\n" +
+            "Full output: write_stdin(session_id=\"${job.id}\", output_cursor=0)"
     }
 
     /** Embedded callers have no cursor. Retain their exit wrapper and mark clipping explicitly. */

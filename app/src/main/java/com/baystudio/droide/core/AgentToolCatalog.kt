@@ -93,18 +93,19 @@ internal object AgentToolCatalog {
             buildJsonObject {
                 put("path", buildJsonObject { put("type", "string") })
                 put("content", buildJsonObject { put("type", "string") })
-                put("expected_document_id", buildJsonObject { put("type", "string"); put("description", "Required for a live editor buffer; copy document_id from read_file DROIDE_DOCUMENT_STATE. Never reuse a token after reopening/replacing the document.") })
-                put("expected_revision", buildJsonObject { put("type", "integer"); put("description", "Required for a live editor buffer; copy revision from read_file DROIDE_DOCUMENT_STATE.") })
-                put("expected_change_version", buildJsonObject { put("type", "integer"); put("description", "Required for a live editor buffer; copy change_version from read_file DROIDE_DOCUMENT_STATE.") })
+                put("expected_document_id", buildJsonObject { put("type", "string"); put("description", "Optional. document_id from read_file DROIDE_DOCUMENT_STATE, to require exactly that editor version. Omit all three to use the version you last read or edited.") })
+                put("expected_revision", buildJsonObject { put("type", "integer"); put("description", "Optional; supply with expected_document_id.") })
+                put("expected_change_version", buildJsonObject { put("type", "integer"); put("description", "Optional; supply with expected_document_id.") })
             }, listOf("path", "content")))
         add(tool("edit_file", "Search-replace in file",
             buildJsonObject {
                 put("path", buildJsonObject { put("type", "string") })
                 put("search", buildJsonObject { put("type", "string") })
                 put("replace", buildJsonObject { put("type", "string") })
-                put("expected_document_id", buildJsonObject { put("type", "string"); put("description", "Required for a live editor buffer; copy document_id from read_file DROIDE_DOCUMENT_STATE. Never reuse a token after reopening/replacing the document.") })
-                put("expected_revision", buildJsonObject { put("type", "integer"); put("description", "Required for a live editor buffer; copy revision from read_file DROIDE_DOCUMENT_STATE.") })
-                put("expected_change_version", buildJsonObject { put("type", "integer"); put("description", "Required for a live editor buffer; copy change_version from read_file DROIDE_DOCUMENT_STATE.") })
+                put("replace_all", buildJsonObject { put("type", "boolean"); put("description", "Replace every occurrence of search. Default false: search must match exactly once.") })
+                put("expected_document_id", buildJsonObject { put("type", "string"); put("description", "Optional. document_id from read_file DROIDE_DOCUMENT_STATE, to require exactly that editor version. Omit all three to use the version you last read or edited.") })
+                put("expected_revision", buildJsonObject { put("type", "integer"); put("description", "Optional; supply with expected_document_id.") })
+                put("expected_change_version", buildJsonObject { put("type", "integer"); put("description", "Optional; supply with expected_document_id.") })
             }, listOf("path", "search", "replace")))
         add(tool("save_files", "Save 1..32 explicitly reviewed live editor versions. Agent edits to clean documents autosave; use this to resolve a reported unsaved draft. Read each current document first. Never guesses versions or saves unrelated tabs.",
             buildJsonObject {
@@ -455,7 +456,8 @@ internal object AgentToolCatalog {
                 put("path", buildJsonObject { put("type", "string") })
                 put("search", buildJsonObject { put("type", "string") })
                 put("replace", buildJsonObject { put("type", "string") })
-                put("expected_document_id", buildJsonObject { put("type", "string"); put("description", "Required for a live editor buffer; copy document_id from read_file DROIDE_DOCUMENT_STATE. Never reuse a token after reopening/replacing the document.") })
+                put("replace_all", buildJsonObject { put("type", "boolean") })
+                put("expected_document_id", buildJsonObject { put("type", "string"); put("description", "Optional. document_id from read_file DROIDE_DOCUMENT_STATE, to require exactly that editor version. Omit all three to use the version you last read or edited.") })
                 put("expected_revision", buildJsonObject { put("type", "integer") })
                 put("expected_change_version", buildJsonObject { put("type", "integer") })
             }, listOf("path", "search", "replace")))
@@ -463,7 +465,7 @@ internal object AgentToolCatalog {
             buildJsonObject {
                 put("path", buildJsonObject { put("type", "string") })
                 put("content", buildJsonObject { put("type", "string") })
-                put("expected_document_id", buildJsonObject { put("type", "string"); put("description", "Required for a live editor buffer; copy document_id from read_file DROIDE_DOCUMENT_STATE. Never reuse a token after reopening/replacing the document.") })
+                put("expected_document_id", buildJsonObject { put("type", "string"); put("description", "Optional. document_id from read_file DROIDE_DOCUMENT_STATE, to require exactly that editor version. Omit all three to use the version you last read or edited.") })
                 put("expected_revision", buildJsonObject { put("type", "integer") })
                 put("expected_change_version", buildJsonObject { put("type", "integer") })
             }, listOf("path", "content")))

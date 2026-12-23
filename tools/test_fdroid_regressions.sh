@@ -61,6 +61,11 @@ suites=(
     core.MirrorVersionCleanupTest
     core.SkillImportTest
     core.SkillLibraryRequestTest
+    core.WorkspaceRegexSearchTest
+    core.AgentOpenFileEditTest
+    core.AgentEditProblemsTest
+    core.AgentProjectContextTest
+    core.AgentStepFeedbackTest
     core.SkillManagementTest
     core.SkillToolOperationsTest
     ui.SkillManagementWorkflowTest

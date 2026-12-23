@@ -280,6 +280,35 @@ class LspDocumentAuthorityTest {
         }
     }
 
+    @Test(timeout=10000) fun checkingAnEditNeverStartsAServer() = runBlocking {
+        Fixture().use { f ->
+            assertNull(f.manager.checkEdited("main.py", 200))
+            assertEquals(0, f.host.starts.get())
+        }
+    }
+    @Test(timeout=10000) fun aRunningServerReportsTheEditedTextAndForgetsFilesThatAreNotOpen() = runBlocking {
+        Fixture().use { f ->
+            f.manager.didOpen("main.py", "value = 1\n")
+            f.manager.completionItems("main.py", 1, 1)
+            f.root.resolve("other.py").writeText("broken(\n")
+            val check = async { f.manager.checkEdited("other.py", 5_000) }
+            var opened: JsonObject
+            do { opened = f.host.next("textDocument/didOpen")["params"]!!.jsonObject["textDocument"]!!.jsonObject }
+            while (opened["uri"]!!.jsonPrimitive.content != "file:///workspace/other.py")
+            assertEquals("broken(\n", opened["text"]!!.jsonPrimitive.content)
+            f.host.publish("file:///workspace/other.py", "never closed", opened["version"]!!.jsonPrimitive.int)
+            assertEquals("A report that names its version ends the wait", listOf("never closed"), withTimeout(3_000) { check.await() }!!.map { it.message })
+            assertEquals("file:///workspace/other.py", f.host.next("textDocument/didClose")["params"]!!.jsonObject["textDocument"]!!.jsonObject["uri"]!!.jsonPrimitive.content)
+
+            f.manager.didChange("main.py", "value = (\n")
+            val open = async { f.manager.checkEdited("main.py", 400) }
+            delay(100); f.host.publish("file:///workspace/main.py", "unversioned")
+            assertEquals(listOf("unversioned"), open.await()!!.map { it.message })
+            assertEquals("The open file stays open", 1, f.host.messages("textDocument/didClose").size)
+            assertNull("Silence is not a clean result", f.manager.also { it.didChange("main.py", "value = 2\n") }.checkEdited("main.py", 100))
+        }
+    }
+
     private class Fixture(extra: List<LanguageServerSpec> = emptyList()) : AutoCloseable {
         val root = Files.createTempDirectory("droide-lsp-lifetime-").toFile()
         val parent = SupervisorJob()

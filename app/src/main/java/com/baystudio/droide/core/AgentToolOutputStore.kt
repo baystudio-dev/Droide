@@ -233,7 +233,7 @@ internal class AgentToolOutputStore(
         }
         return file
     }
-    fun read(session: String, reference: String, offset: Int = 0): String = synchronized(lock) {
+    fun read(session: String, reference: String, offset: Int = 0, pageChars: Int = PAGE_CHARS): String = synchronized(lock) {
         RandomAccessFile(ownedFile(session, reference), "r").use { input ->
             val index = index(input, reference)
             require(offset in 0..index.chars) { "offset is outside the retained output" }
@@ -254,7 +254,7 @@ internal class AgentToolOutputStore(
             }
             if (offset > 0 && offset < index.chars)
                 require(!(charAt(offset-1).isHighSurrogate() && charAt(offset).isLowSurrogate())) { "offset splits a Unicode code point" }
-            var end = minOf(index.chars.toLong(), offset.toLong()+PAGE_CHARS).toInt()
+            var end = minOf(index.chars.toLong(), offset.toLong()+pageChars).toInt()
             if (end > offset && end < index.chars && charAt(end-1).isHighSurrogate() && charAt(end).isLowSurrogate()) end--
             val data = CharArray(end-offset) { charAt(offset+it) }
             "[DROIDE_RETAINED_OUTPUT offset=$offset next_offset=$end complete=${end == index.chars} original_utf16_chars=${index.chars}]\n" + String(data)

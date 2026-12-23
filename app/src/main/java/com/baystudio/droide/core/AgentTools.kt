@@ -314,6 +314,8 @@ object AgentTools {
         internal var handbookBudget = DroideHandbookBudget()
         internal var lspResultPages = AgentLspResultPages()
         internal var searchResultPages = AgentSearchResultPages()
+        internal var readPageChars = AgentReadPage.MIN_CHARS
+        internal var liveVersions = AgentLiveVersions()
         // Bound by the owning AgentService call; absent in unowned/direct contexts.
         internal var localRecoveryOwner: HookInvocationAuthority? = null
         internal var localRecoveryCache: java.io.File? = null
@@ -496,12 +498,15 @@ object AgentTools {
                         val owner = requireNotNull(c.sessionId) { "Active conversation required for retained output" }
                         return "[DROIDE_READ_RESULT returned=true]\n" +
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                AgentToolOutputStore.forWorkspace(c.workDir).read(owner, p, offset ?: 0)
+                                AgentToolOutputStore.forWorkspace(c.workDir).read(owner, p, offset ?: 0,
+                                    if (c.readPageChars > AgentReadPage.MIN_CHARS) c.readPageChars else AgentToolOutputStore.PAGE_CHARS)
                             }
                     }
                     "[DROIDE_READ_RESULT returned=true]\n" + if (p.startsWith(".droide/chat-media/blobs/"))
                         AgentMediaTextReader.read(c.workDir, p, s, e, offset, c.sessionId)
-                    else AgentWorkspaceReader(c.files, c.documentAuthority).read(p, s, e, offset)
+                    else AgentWorkspaceReader(c.files, c.documentAuthority, c.readPageChars) { path, version ->
+                        c.liveVersions.record(c.sessionId, path, version)
+                    }.read(p, s, e, offset)
                 }
             }
             "project_instructions" -> {
@@ -570,7 +575,8 @@ object AgentTools {
                 val mutation = AgentWorkspaceMutation(c.files, c.documentAuthority)
                 when (val target = mutation.inspect(requestedPath)) {
                     is AgentWorkspaceMutation.Target.Live -> {
-                        val expected = mutation.expectedVersion(args) ?: return mutation.versionRequired(target)
+                        val expected = mutation.expectedVersion(args) ?: c.liveVersions.find(c.sessionId, target.path)
+                            ?.takeUnless { mutation.expectsLiveDocument(args) } ?: return mutation.versionRequired(target)
                         if (target.snapshot.version != expected) return mutation.versionConflict(target.path, target.snapshot)
                         val change = AgentFileChanges.preview(target.path, target.content, content)
                         gateWithPreview("edit", target.path, "write_file", "Write ${target.path}", change.diff, c, AgentFileChanges.totals(listOf(change)))?.let { return it }
@@ -580,6 +586,7 @@ object AgentTools {
                             { mutation.replaceLive(target, expected, content, "Agent write") },
                             target.path, "write", requireSaveCurrent = { c.requireSavePermission(target.path, "write_file") },
                         ) { result ->
+                            c.liveVersions.record(c.sessionId, target.path, result.after.version)
                             c.onProgress(AgentToolProgress(fileChanges = listOf(change)))
                             "OK: updated live editor buffer ${target.path}; document_id=${result.after.documentId} revision=${result.after.revision} change_version=${result.after.changeVersion}"
                         }
@@ -599,15 +606,18 @@ object AgentTools {
                 val requestedPath = req(args, "path")
                 val search = req(args, "search")
                 val replace = req(args, "replace")
+                val all = args["replace_all"]?.jsonPrimitive?.booleanOrNull == true
                 require(search.isNotEmpty()) { "search must not be empty" }
                 val mutation = AgentWorkspaceMutation(c.files, c.documentAuthority)
                 when (val target = mutation.inspect(requestedPath)) {
                     is AgentWorkspaceMutation.Target.Live -> {
-                        val expected = mutation.expectedVersion(args) ?: return mutation.versionRequired(target)
+                        // The text itself proves what is replaced, as in apply_patch; other unsaved edits stay.
+                        val expected = mutation.expectedVersion(args)
+                            ?: if (mutation.expectsLiveDocument(args)) return mutation.versionRequired(target) else target.snapshot.version
                         if (target.snapshot.version != expected) return mutation.versionConflict(target.path, target.snapshot)
                         val occurrences = countOccurrences(target.content, search)
-                        if (occurrences != 1) return "ERROR: search must match exactly once in ${target.path} (found $occurrences)"
-                        val updated = target.content.replaceFirst(search, replace)
+                        if (occurrences != 1 && !(all && occurrences > 1)) return AgentTextMatches.error(target.path, target.content, search, occurrences)
+                        val updated = if (all) target.content.replace(search, replace) else target.content.replaceFirst(search, replace)
                         val change = AgentFileChanges.preview(target.path, target.content, updated)
                         gateWithPreview("edit", target.path, "edit_file", "Edit ${target.path}", change.diff, c, AgentFileChanges.totals(listOf(change)))?.let { return it }
                         val undo = c.history.prepareLive(target.path, target.content)
@@ -616,20 +626,21 @@ object AgentTools {
                             { mutation.replaceLive(target, expected, updated, "Agent edit") },
                             target.path, "edit", requireSaveCurrent = { c.requireSavePermission(target.path, "edit_file") },
                         ) { result ->
+                            c.liveVersions.record(c.sessionId, target.path, result.after.version)
                             c.onProgress(AgentToolProgress(fileChanges = listOf(change)))
-                            "OK: 1 replacement(s) in live editor buffer ${target.path}; document_id=${result.after.documentId} revision=${result.after.revision} change_version=${result.after.changeVersion}"
+                            "OK: $occurrences replacement(s) in live editor buffer ${target.path}; document_id=${result.after.documentId} revision=${result.after.revision} change_version=${result.after.changeVersion}"
                         }
                     }
                     is AgentWorkspaceMutation.Target.Disk -> {
                         if (mutation.expectsLiveDocument(args)) return mutation.liveDocumentUnavailable(target.path)
                         val occurrences = countOccurrences(target.content, search)
-                        if (occurrences != 1) return "ERROR: search must match exactly once in ${target.path} (found $occurrences)"
-                        val updated = target.content.replaceFirst(search, replace)
+                        if (occurrences != 1 && !(all && occurrences > 1)) return AgentTextMatches.error(target.path, target.content, search, occurrences)
+                        val updated = if (all) target.content.replace(search, replace) else target.content.replaceFirst(search, replace)
                         val change = AgentFileChanges.preview(target.path, target.content, updated)
                         gateWithPreview("edit", target.path, "edit_file", "Edit ${target.path}", change.diff, c, AgentFileChanges.totals(listOf(change)))?.let { return it }
                         val syncPending = writeReviewedDisk(c, target.path, target.content, updated)
                         publishDiskChanges(c, listOf(change))
-                        "OK: 1 replacement(s) in ${target.path}" + savedSyncNote(syncPending)
+                        "OK: $occurrences replacement(s) in ${target.path}" + savedSyncNote(syncPending)
                     }
                 }
             }
@@ -679,11 +690,12 @@ object AgentTools {
                     val diskState = AgentDiskExecutionState.capture(c.documentAuthority)
                     val manager = commandManager ?: return "ERROR: background command manager unavailable"
                     val job = startManagedCommand(c,manager,cmd,requestedTimeout,diskState,tty=requiresTty)
+                    manager.shown(job, c.sessionId)
                     diskState.annotate(
                         "run_command(background)",
                         "BACKGROUND_JOB_STARTED id=${job.id} state=${job.state.name.lowercase()}" +
                             (job.timeoutMs?.let { " timeout_ms=$it" } ?: " timeout=none") +
-                            "\nContinue independent work; use background_job(action=\"status\"|\"output\"|\"kill\", job_id=\"${job.id}\") when needed.",
+                            "\nContinue independent work; a later tool result reports when it ends. Use background_job(action=\"status\"|\"output\"|\"kill\", job_id=\"${job.id}\") when needed.",
                     ).also { c.sourceCommand?.recordNormalReturn(it) }
                 } else {
                     c.onProgress(AgentToolProgress(detail = "Running command"))
@@ -709,6 +721,7 @@ object AgentTools {
                             withContext(NonCancellable) { manager.kill(job.id) }
                             throw cancelled
                         }
+                        manager.shown(current, c.sessionId)
                         AgentCommandSessions.renderForAgent(current, 0, "run_command",
                             reconciliation = if (manager.reconcilesWorkspace) null else c.documentAuthority?.reconcilePersistedWorkspace(),
                             includeContinuation = true).also { c.sourceCommand?.recordNormalReturn(it) }
@@ -745,6 +758,7 @@ object AgentTools {
                     withContext(NonCancellable) { manager.kill(job.id) }
                     throw cancelled
                 }
+                manager.shown(current, c.sessionId)
                 AgentCommandSessions.renderForAgent(current, 0, "exec_command",
                     reconciliation = if (manager.reconcilesWorkspace) null else c.documentAuthority?.reconcilePersistedWorkspace(),
                     includeContinuation = true).also { c.sourceCommand?.recordNormalReturn(it) }
@@ -786,6 +800,7 @@ object AgentTools {
                         c.onProgress(AgentToolProgress(outputDelta = chunk, detail = "Streaming command output"))
                     }
                 } else manager.awaitOutput(id, cursor, yieldMs)
+                manager.shown(result, c.sessionId)
                 AgentCommandSessions.renderForAgent(result, cursor, "write_stdin", interrupt, includeContinuation = true)
             }
             "environment_probe" -> AgentEnvironmentProbe.run(args, c)
@@ -817,11 +832,13 @@ object AgentTools {
                     "status" -> {
                         val id = req(args, "job_id")
                         val job = manager.snapshot(id) ?: return "ERROR: background job not found: $id"
+                        manager.shown(job, c.sessionId)
                         job.agentSummary(includeDiskNotice = true)
                     }
                     "output" -> {
                         val id = req(args, "job_id")
                         val job = manager.snapshot(id) ?: return "ERROR: background job not found: $id"
+                        manager.shown(job, c.sessionId)
                         job.agentSummary(includeDiskNotice = true) + "\n" + job.output.ifBlank { "(no output yet)" }
                     }
                     "kill" -> {

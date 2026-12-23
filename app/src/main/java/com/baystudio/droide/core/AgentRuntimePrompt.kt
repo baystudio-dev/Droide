@@ -16,6 +16,7 @@ internal object AgentRuntimePrompt {
         tools: JsonArray?,
         greetingOnly: Boolean = false,
         stepBudgetReached: Boolean = finalStep,
+        environment: String = "",
     ): String {
         val overlay = systemOverlay.takeIf { it.isNotBlank() }?.let { "\n\nSUBAGENT PROFILE:\n$it" }.orEmpty()
         val lifecycle = if (stepBudgetReached) "\n\n" + AgentService.FINAL_STEP_INSTRUCTION else ""
@@ -39,7 +40,7 @@ internal object AgentRuntimePrompt {
         val base = if (greetingOnly && tools == null && !finalStep && !stepBudgetReached)
             AgentSystemPrompt.GREETING_TEXT else AgentSystemPrompt.forTools(names.toSet())
         return base + overlay + "\n\nCurrent mode: $mode. " + modeInstruction + projectBrief +
-            capability + handbook + lifecycle + intent + "\n\n" + AgentRequestScope.AUTHORITY_BOUNDARY.trimIndent()
+            (if (greetingOnly) "" else environment) + capability + handbook + lifecycle + intent + "\n\n" + AgentRequestScope.AUTHORITY_BOUNDARY.trimIndent()
     }
 
     internal fun toolNames(tools: JsonArray): List<String> = tools.mapNotNull { element ->

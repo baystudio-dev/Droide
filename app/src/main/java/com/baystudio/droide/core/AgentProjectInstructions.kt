@@ -20,6 +20,10 @@ object AgentProjectInstructions {
     private const val MAX_RULE_FILE_BYTES = 12_000L
     private const val MAX_RULES = 24
     private const val MAX_TOTAL_CHARS = 28_000
+    private val SCOPED_NAMES = listOf("AGENTS.md", "CLAUDE.md")
+    /** Notes that the agent keeps between conversations with its ordinary file tools. */
+    const val MEMORY_PATH = ".droide/memory.md"
+    private val importLine = Regex("(?m)^\\s*@[\\w./~-]+\\s*$")
 
     /** Only instructions along the requested path apply; sibling directory rules do not. */
     fun scopedPaths(files: FileRepository, path: String): List<String> {
@@ -33,19 +37,18 @@ object AgentProjectInstructions {
             require(ancestors.size <= 32) { "Instruction path is too deep" }
             directory = directory.parentFile
         }
-        return ancestors.asReversed().mapNotNull { dir ->
-            val candidate = File(dir, "AGENTS.md")
-            if (!candidate.isFile || PathSecurity.isSymbolicLink(candidate)) null else
-                root.toPath().relativize(candidate.toPath()).toString().replace(File.separatorChar, '/')
+        return ancestors.asReversed().flatMap { dir ->
+            SCOPED_NAMES.map { File(dir, it) }.filter { it.isFile && !PathSecurity.isSymbolicLink(it) }
+                .map { root.toPath().relativize(it.toPath()).toString().replace(File.separatorChar, '/') }
         }
     }
 
     suspend fun loadScoped(files: FileRepository, path: String, expectedPaths: List<String>? = null): String {
         val paths = scopedPaths(files, path)
         require(expectedPaths == null || paths == expectedPaths) { "Applicable instructions changed after approval; retry to review current permissions" }
-        if (paths.isEmpty()) return "No scoped AGENTS.md instructions found for $path. Root workspace/plugin rules still apply."
+        if (paths.isEmpty()) return "No scoped ${SCOPED_NAMES.joinToString(" or ")} instructions found for $path. Root workspace/plugin rules still apply."
         val content = buildString {
-            appendLine("Applicable AGENTS.md files for $path (root to nearest directory; nearer rules override broader rules in their scope):")
+            appendLine("Applicable instruction files for $path (root to nearest directory; nearer rules override broader rules in their scope):")
             for (rel in paths) {
                 appendLine("\n--- $rel ---")
                 appendLine(files.readText(rel, MAX_BRIEF_FILE_BYTES))
@@ -75,25 +78,30 @@ object AgentProjectInstructions {
         // a previous load: files may have changed, or that brief may no longer be active.
         val sameInstructionRoot = runCatching { files.root.canonicalFile == workDir.canonicalFile }.getOrDefault(false)
         var completeRootAgents: String? = null
-        var interveningDroideSource = false
-        for (rel in listOf("AGENTS.md", ".droide/AGENTS.md", "GEMINI.md")) {
+        var intervening = false
+        for (rel in listOf("AGENTS.md", ".droide/AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md", "GEMINI.md")) {
             val file = runCatching { PathSecurity.resolveWithin(workDir, rel) }.getOrNull() ?: continue
             if (!file.isFile || PathSecurity.isSymbolicLink(file) || file.length() == 0L) continue
             sources += rel
-            if (rel == ".droide/AGENTS.md") interveningDroideSource = true
+            if ('/' in rel) intervening = true
             if (file.length() > MAX_BRIEF_FILE_BYTES) {
                 incomplete[rel] = "file_limit"
+                if (rel != "AGENTS.md") intervening = true
                 continue
             }
             val text = runSuspendCatching { files.readText(rel, maxBytes = MAX_BRIEF_FILE_BYTES) }.getOrNull()
-            if (text == null) incomplete[rel] = "unreadable"
-            else {
-                // These two names are in the SAME directory.
-                val reference = "[Exact full-text duplicate in this request: GEMINI.md has the same verbatim body as AGENTS.md above. " +
-                    "Apply that body independently as GEMINI.md at the project root, in this source position; preserve its source-relative meaning.]"
-                val duplicate = sameInstructionRoot && rel == "GEMINI.md" && !interveningDroideSource &&
+            if (text == null) {
+                incomplete[rel] = "unreadable"
+                if (rel != "AGENTS.md") intervening = true
+            } else {
+                // These names are in the SAME directory.
+                val reference = "[Exact full-text duplicate in this request: $rel has the same verbatim body as AGENTS.md above. " +
+                    "Apply that body independently as $rel at the project root, in this source position; preserve its source-relative meaning.]"
+                val duplicate = sameInstructionRoot && '/' !in rel && rel != "AGENTS.md" && !intervening &&
                     completeRootAgents == text && text.length > reference.length
-                appendPart("Project instructions ($rel)", rel, if (duplicate) reference else text, 8_000)
+                val label = "Project instructions ($rel)" + if (importLine.containsMatchIn(text)) "; a line such as @path names another file, read it when it matters" else ""
+                appendPart(label, rel, if (duplicate) reference else text, 8_000)
+                if (rel != "AGENTS.md" && !duplicate) intervening = true
                 if (rel == "AGENTS.md" && text.length <= 8_000 && incomplete.isEmpty()) completeRootAgents = text
             }
         }
@@ -120,6 +128,12 @@ object AgentProjectInstructions {
         pluginRules.values.forEach { rule ->
             appendPart("Always-on Agent plugin rule (${rule.name}; ${rule.sourceLabel})",
                 "plugin rule ${rule.name}", rule.body, MAX_RULE_FILE_BYTES.toInt())
+        }
+        val memory = runCatching { PathSecurity.resolveWithin(workDir, MEMORY_PATH) }.getOrNull()
+        if (memory != null && memory.isFile && !PathSecurity.isSymbolicLink(memory) && memory.length() > 0L) {
+            val text = runSuspendCatching { files.readText(MEMORY_PATH, maxBytes = MAX_BRIEF_FILE_BYTES) }.getOrNull()
+            if (text == null) { sources += MEMORY_PATH; incomplete[MEMORY_PATH] = "unreadable" }
+            else appendPart("Notes from earlier conversations ($MEMORY_PATH): user preferences and project facts, which may have changed", MEMORY_PATH, text, 8_000)
         }
         if (body.length + ruleNotice.length > MAX_TOTAL_CHARS) incomplete["plugin rule diagnostics"] = "total_limit"
         if (incomplete.isEmpty()) return@withContext ruleNotice + body.take((MAX_TOTAL_CHARS - ruleNotice.length).coerceAtLeast(0))
