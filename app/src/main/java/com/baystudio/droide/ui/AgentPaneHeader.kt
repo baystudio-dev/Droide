@@ -159,17 +159,12 @@ internal fun AgentPaneHeader(
                         )
                         Icon(Icons.Default.ExpandMore, null, Modifier.size(18.dp), tint = DroideColors.Muted)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (subtitleBusy) {
-                            CircularProgressIndicator(Modifier.size(10.dp), color = DroideColors.Warning, strokeWidth = 1.5.dp)
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            subtitle, style = MaterialTheme.typography.labelSmall,
-                            color = if (subtitleBusy) DroideColors.Warning else DroideColors.Muted,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    // The transcript and composer already animate running work.
+                    Text(
+                        subtitle, style = MaterialTheme.typography.labelSmall,
+                        color = if (subtitleBusy) DroideColors.Warning else DroideColors.Muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 titleMenu()
             }

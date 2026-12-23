@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -63,7 +64,8 @@ class AgentPaneHeaderSwitcherTest {
         compose.setContent { DroideTheme { Surface { Box(Modifier.width(360.dp).height(780.dp)) {
             var open by remember { mutableStateOf(false) }
             AgentPaneHeader(
-                title = "Fix the db", subtitle = "droide-app · No messages yet", subtitleBusy = false, status = status,
+                title = "Fix the db", subtitle = "droide-app · No messages yet",
+                subtitleBusy = status == AgentHeaderStatus.WORKING, status = status,
                 pluginId = null, onTitleClick = { open = true }, onClose = { closed++ },
                 titleMenu = {
                     AgentSessionSwitcherMenu(open, { open = false }, manager, history, currentDroide, null, selectionEnabled, actions,
@@ -156,6 +158,7 @@ class AgentPaneHeaderSwitcherTest {
         selectionEnabled = false
         mount(status = AgentHeaderStatus.WORKING)
         compose.onNodeWithContentDescription("Agent working").assertExists()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
         openSwitcher()
         waitFor("Builtin conversation")
         waitFor("Codex conversation")
