@@ -59,6 +59,11 @@ suites=(
     core.MirrorInterruptedSettlementTest
     core.MirrorHistoryGrowthTest
     core.MirrorVersionCleanupTest
+    core.SkillImportTest
+    core.SkillLibraryRequestTest
+    core.SkillManagementTest
+    core.SkillToolOperationsTest
+    ui.SkillManagementWorkflowTest
     ui.AgentVersionCleanupUiTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.

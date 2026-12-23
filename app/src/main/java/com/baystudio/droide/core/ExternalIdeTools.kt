@@ -87,7 +87,8 @@ internal class ExternalIdeTools(
 
     override fun forAcp(session: AcpBrowserSession): ExternalIdeToolRegistry.Provider? {
         val browser = super.forAcp(session)
-        if (storage == null && themes == null) return browser
+        val workingFiles = session.workingFiles.takeIf { skills != null }
+        if (storage == null && themes == null && workingFiles == null) return browser
         val base = browser ?: this
         // Storage and theme calls take the prompt's mode; a Plan or Ask turn cannot change either.
         val bound = setOf("droide_storage", "droide_theme")
@@ -95,6 +96,7 @@ internal class ExternalIdeTools(
             override val definitions get() = base.definitions
             override fun close() = session.close()
             override suspend fun call(name: String, arguments: JsonObject): String {
+                if (name == "droide_skill") return execute(name, arguments, null, workingFiles)
                 if (name !in bound) return base.call(name, arguments)
                 return session.use { turn, _ ->
                     if (name == "droide_storage") turn.grants.onRevoke(releaseAcpStorage)
@@ -106,13 +108,14 @@ internal class ExternalIdeTools(
             // lolos, nang HP ambyar. Lek sampek ilang maneh, tak sambatno nang grup sak RT.
             // Browser screenshots reach the client as images only through callResult.
             override suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult =
-                if (name in bound) ExternalIdeToolResult(call(name, arguments)) else base.callResult(name, arguments)
+                if (name in bound || name == "droide_skill") ExternalIdeToolResult(call(name, arguments)) else base.callResult(name, arguments)
         }
     }
 
     override suspend fun call(name: String, arguments: JsonObject) = execute(name, arguments, null)
 
-    private suspend fun execute(name: String, arguments: JsonObject, turn: AcpBrowserSession.Turn?): String = withContext(Dispatchers.IO) {
+    private suspend fun execute(name: String, arguments: JsonObject, turn: AcpBrowserSession.Turn?,
+                                workingFiles: FileRepository? = null): String = withContext(Dispatchers.IO) {
         checkCurrent()
         val native = names[name] ?: error("Unknown IDE tool: $name")
         require(native != "toolchain" || arguments["operation"] != JsonPrimitive("refresh_environment")) {
@@ -150,7 +153,15 @@ internal class ExternalIdeTools(
                     }
                 }
                 "document", "audio" -> requireNotNull(media).execute(native, arguments, AgentMode.BUILD, current = ::checkCurrent) { action, resource -> allow(action, resource); null }
-                "skill" -> SkillToolOperations.execute(arguments, requireNotNull(skills), AgentMode.BUILD) { action, resource ->
+                "skill" -> SkillToolOperations.execute(arguments, requireNotNull(skills), AgentMode.BUILD, workingFiles = workingFiles, editAll = { targets ->
+                    checkCurrent()
+                    check(PermissionApprovalGate.approvedTogether(permissions, approvals, "edit", targets, reads.permissionScope,
+                        "skill_import", "External CLI · add skills: ${targets.size}", AgentRequestProvenance.primary(approvalId))) {
+                        "Permission denied: edit ${targets.joinToString()}"
+                    }
+                    checkCurrent()
+                    null
+                }) { action, resource ->
                     allow(action, resource)
                     null
                 }
@@ -263,7 +274,10 @@ internal class ExternalIdeTools(
             "droide_help" -> "Read a bundled Droide reference section when asked about the app."
             "toolchain" -> "Inspect and manage Droide Ubuntu toolchains. Keep install running during SDK approval and preserve required SDK versions. Reconnect the CLI or open a new Droide terminal after setup to get updated mounts."
             "skill" -> "Find and load SKILL.md from the project or user library. Load explicitly selected skills. For paging and updates, reuse expected_sha256 from load. " +
-                "Save complete instructions, import a synchronized project folder with resources, or use copy_resource for a new project file. Requests allow 4096 UTF-8 bytes."
+                "When the user asks to add a skill, save up to 2000 characters, or write the skill folder in your working directory and import its path. " +
+                "import accepts a folder or ZIP/.skill file with one or more skill folders (SKILL.md plus any files); save a chat attachment first. " +
+                "scope=user is the user's personal library for every project; workspace is this project. Installed names are kept unless replace=true. " +
+                "copy_resource copies a skill file or whole folder to a new path. Requests allow 4096 UTF-8 bytes."
             ThemeToolOperations.NAME -> "Check, apply, create, edit, delete or install Droide color themes on the user's request. status lists themes and the active color/icon theme; read returns a theme's JSON and sha256. " +
                 "create copies base (any theme) or uses background+foreground, plus colors. update patches a workspace/imported theme: colors sets keys (empty string removes), new_name renames. " +
                 "apply/apply_icons select themes; delete removes a workspace/imported theme; import installs a .json/.zip from a visible Droide editor project path (CLI working copy may differ: synchronize first). " +

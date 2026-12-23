@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skill_imported">%1$s sudah diimpor (file: %2$d)</string>
+    <string name="skill_not_imported">Tidak diimpor: %1$s</string>
+    <string name="skill_replace_title">Ganti skill yang terpasang?</string>
+    <string name="skill_replace_effect">File dengan nama skill ini sudah ada: %1$s. Mengganti akan menghapusnya, termasuk perubahan Anda sendiri.</string>
+    <string name="skill_replace">Ganti</string>
+    <string name="skill_files">File di skill ini: %1$d</string>
+</resources>

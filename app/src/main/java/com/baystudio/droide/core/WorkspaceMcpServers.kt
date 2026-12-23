@@ -54,6 +54,7 @@ internal object WorkspaceMcpServers {
                 var name = "droide-ide"
                 var suffix = 2
                 while (name in existing) name = "droide-ide-${suffix++}"
+                browserSession?.workingFiles = (processHost as? LocalAgentWorkspaceProcessHost)?.executionWriteFiles()
                 val connection = browserSession?.let { ExternalIdeToolRegistry.forAcp(binding, it) } ?: binding
                 add(ExternalIdeProtocol.configuration(connection, cli, shell, name))
             }

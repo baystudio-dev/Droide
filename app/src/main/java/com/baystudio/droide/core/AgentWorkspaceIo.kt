@@ -268,7 +268,7 @@ internal class LocalAgentWorkspaceProcessHost private constructor(
 
     private fun executionFile(path: String): File = File(mirror.directory, executionRelativePath(path))
 
-    private fun executionWriteFiles(): FileRepository =
+    internal fun executionWriteFiles(): FileRepository =
         FileRepository.forAdmittedStreamWrites(mirror.directory, mirror::requireExecutionWriteAdmission)
 
     /** ELP always observes and launches the approved source root, never the CLI mirror. */

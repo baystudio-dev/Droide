@@ -861,7 +861,12 @@ object AgentTools {
                 c.git.push()
             }
             "skill" -> SkillToolOperations.execute(args,
-                SkillManagement(c.files, c.pluginSource, SkillManagement.personalRoot(c.appContext)), c.mode,
+                SkillManagement(c.files, c.pluginSource, SkillManagement.personalRoot(c.appContext)), c.mode, owner = c.sessionId,
+                editAll = { targets ->
+                    if (PermissionApprovalGate.approvedTogether(c.perms, c.approvals, "edit", targets, c.permissionScope,
+                            "skill_import", "Add skills: ${targets.size}", c.provenance)) null
+                    else "DENIED: edit ${targets.joinToString()}"
+                },
             ) { action, resource -> gate(action, resource, c) }
             ThemeToolOperations.NAME -> ThemeToolOperations.execute(args,
                 WorkspaceThemeAuthoring(ThemeManager(c.files.root)) { c.appContext?.cacheDir ?: java.io.File(System.getProperty("java.io.tmpdir")) },

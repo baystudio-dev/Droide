@@ -70,6 +70,19 @@ class SkillManagementWorkflowTest {
     }
 
 
+    /** Opening a dialog reads files first, so its window has to exist before its layout can settle. */
+    private fun awaitDialog() {
+        val end = System.nanoTime() + 10_000_000_000
+        fun showing() = org.robolectric.shadows.ShadowDialog.getLatestDialog()?.isShowing == true
+        while (!showing() && System.nanoTime() < end) {
+            compose.mainClock.advanceTimeByFrame()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue("The dialog did not open", showing())
+        traverseNativeDialogWindow()
+    }
+
     @Test fun createAndOpenSkillThroughSettingsOnNarrowScreen() {
         mount()
         compose.waitUntil(5000) { compose.onAllNodes(hasContentDescription("Create skill") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -79,7 +92,7 @@ class SkillManagementWorkflowTest {
         compose.waitUntil(10000) { root.resolve(".droide/skills/my-skill/SKILL.md").isFile }
         compose.waitUntil(5000) { compose.onAllNodesWithText("my-skill", substring = false).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("my-skill", substring = false).performScrollTo().performClick()
-        traverseNativeDialogWindow()
+        awaitDialog()
         compose.onNodeWithText("Remove skill", substring = false).assertExists()
         compose.onNodeWithText("Cancel", substring = false).performClick()
     }
@@ -89,7 +102,7 @@ class SkillManagementWorkflowTest {
         mount()
         compose.waitUntil(5000) { compose.onAllNodesWithText("review-code", substring = false).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("review-code", substring = false).performScrollTo().performClick()
-        traverseNativeDialogWindow()
+        awaitDialog()
         val input = compose.onAllNodes(hasSetTextAction()).onLast()
         input.performSemanticsAction(SemanticsActions.RequestFocus)
         traverseNativeDialogWindow()
@@ -100,5 +113,40 @@ class SkillManagementWorkflowTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Skill already exists or changed", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(root.resolve(".droide/skills/review-code/SKILL.md").readText().contains("Newer file edit"))
         compose.onNodeWithText("Unsaved dialog draft", substring = true).assertExists()
+    }
+
+    private fun pick(uri: android.net.Uri) {
+        compose.waitUntil(5000) { compose.onAllNodes(hasContentDescription("Import skill") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Import skill").performClick()
+        val request = Shadows.shadowOf(compose.activity).nextStartedActivityForResult
+        compose.runOnIdle { assertTrue(compose.activity.activityResultRegistry.dispatchResult(request.requestCode, android.app.Activity.RESULT_OK,
+            android.content.Intent().setData(uri))) }
+    }
+    private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun importingAnArchiveNamesEverySkillAndAsksBeforeReplacingOne() {
+        val uri = android.net.Uri.parse("content://downloads/skills")
+        var body = "First version"
+        Shadows.shadowOf(compose.activity.contentResolver).registerInputStreamSupplier(uri) {
+            skillZip("one/SKILL.md" to skillMarkdown("one", body).toByteArray(), "one/references/guide.md" to "Guide".toByteArray(),
+                "two/SKILL.md" to skillMarkdown("two").toByteArray()).inputStream()
+        }
+        mount(); pick(uri)
+        waitFor("Imported one (files: 2)"); compose.onNodeWithText("Imported two (files: 1)").assertExists()
+        compose.onNodeWithText("one", substring = false).performScrollTo().performClick()
+        awaitDialog()
+        compose.onNodeWithText("Files in this skill: 2").assertExists()
+        compose.onNodeWithText("references/guide.md").assertExists()
+        compose.onNodeWithText("Cancel", substring = false).performClick()
+
+        body = "Second version"; pick(uri)
+        awaitDialog()
+        compose.onNodeWithText("already here: one, two", substring = true).assertExists()
+        compose.onNodeWithText("Cancel", substring = false).performClick()
+        assertTrue(root.resolve(".droide/skills/one/SKILL.md").readText().contains("First version"))
+        pick(uri); awaitDialog()
+        compose.onNodeWithText("Replace", substring = false).performClick()
+        waitFor("Imported one (files: 2)")
+        assertTrue(root.resolve(".droide/skills/one/SKILL.md").readText().contains("Second version"))
     }
 }

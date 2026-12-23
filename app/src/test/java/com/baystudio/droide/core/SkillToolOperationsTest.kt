@@ -16,7 +16,7 @@ class SkillToolOperationsTest {
     }
     private suspend fun call(management: SkillManagement, operation: String, mode: AgentMode = AgentMode.BUILD,
         arguments: JsonObjectBuilder.() -> Unit = {}, permission: suspend (String, String) -> String? = { _, _ -> null }) =
-        SkillToolOperations.execute(buildJsonObject { put("operation", operation); arguments() }, management, mode, permission)
+        SkillToolOperations.execute(buildJsonObject { put("operation", operation); arguments() }, management, mode, permission = permission)
 
     @Test fun listSearchesMetadataWithoutReturningInstructionsAndSaveUsesEditPermission() = runBlocking { fixture { _, management ->
         val gates = mutableListOf<Pair<String, String>>()

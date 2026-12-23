@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skill_imported">Imported %1$s (files: %2$d)</string>
+    <string name="skill_not_imported">Not imported: %1$s</string>
+    <string name="skill_replace_title">Replace installed skills?</string>
+    <string name="skill_replace_effect">Files with these skill names are already here: %1$s. Replacing deletes them, including your own changes.</string>
+    <string name="skill_replace">Replace</string>
+    <string name="skill_files">Files in this skill: %1$d</string>
+</resources>

@@ -7,7 +7,7 @@ import kotlinx.coroutines.withContext
 /** One contract for the built-in agent and the terminal/chat external-CLI MCP bridge. */
 internal object SkillToolOperations {
     private val operations = setOf("list", "load", "list_resources", "read_resource", "copy_resource", "save", "import")
-    private val fields = setOf("operation", "name", "query", "path", "destination", "scope", "content", "expected_sha256", "offset")
+    private val fields = setOf("operation", "name", "query", "path", "destination", "scope", "content", "expected_sha256", "offset", "replace")
     private class Denied(val result: String) : IllegalStateException(result)
 
     fun definition(catalog: List<SkillSummary> = emptyList(), hasMore: Boolean = false): JsonObject = buildJsonObject {
@@ -16,9 +16,9 @@ internal object SkillToolOperations {
             put("name", "skill")
             put("description", buildString {
                 append("Discover/load reusable SKILL.md instructions on demand. Explicit /skill/name or @skill/name selects a skill: load it before following it. ")
-                append("Use list with query/offset to find skills; load/read_resource return bounded pages; continue using offset plus expected_sha256 from the first page. Save full SKILL.md frontmatter+body to workspace (default) or user library. Reads combine libraries unless scope is supplied. ")
-                append("Updating requires expected_sha256 from the current load. Import a saved project skill folder, preserving resources. Import never executes scripts or grants permissions. ")
-                append("Use copy_resource to materialize an asset/script at a new project destination before using ordinary file/shell tools. ")
+                append("Use list with query/offset to find skills; load/read_resource return bounded pages; continue using offset plus expected_sha256 from the first page. Save full SKILL.md frontmatter+body to scope=workspace (this project, default) or scope=user (the user's personal library, available in every project). Reads combine libraries unless scope is supplied. ")
+                append("Updating requires expected_sha256 from the current load. When the user asks to add skills, import a project folder, ZIP/.skill file or this conversation's attachment path: every folder with SKILL.md becomes one skill with all its files. Installed names are kept and reported; use replace=true only if the user wants them replaced. Import never executes scripts or grants permissions. ")
+                append("Use copy_resource to copy a resource file or whole folder to a new project destination before using ordinary file/shell tools. ")
                 var listed = 0
                 var remainingBytes = 8_000
                 for (item in catalog.take(40)) {
@@ -38,6 +38,7 @@ internal object SkillToolOperations {
                         put(key, buildJsonObject { put("type", "string"); put("maxLength", 500) })
                     put("scope", buildJsonObject { put("type", "string"); put("enum", JsonArray(listOf("workspace", "user").map(::JsonPrimitive))) })
                     put("content", buildJsonObject { put("type", "string"); put("maxLength", SkillDocumentFormat.MAX_BYTES) })
+                    put("replace", buildJsonObject { put("type", "boolean"); put("description", "import only. Default: false") })
                     put("offset", buildJsonObject { put("type", "integer"); put("minimum", 0); put("maximum", SkillDocumentFormat.MAX_BYTES) })
                 })
             })
@@ -48,18 +49,22 @@ internal object SkillToolOperations {
         args: JsonObject,
         management: SkillManagement,
         mode: AgentMode,
+        owner: String? = null,
+        workingFiles: FileRepository? = null,
+        editAll: (suspend (List<String>) -> String?)? = null,
         permission: suspend (String, String) -> String?,
-    ): String = withContext(Dispatchers.IO) { executeOnIo(args, management, mode, permission) }
+    ): String = withContext(Dispatchers.IO) { executeOnIo(args, management, mode, owner, workingFiles, editAll, permission) }
 
-    private suspend fun executeOnIo(args: JsonObject, management: SkillManagement, mode: AgentMode,
-        permission: suspend (String, String) -> String?): String = try {
+    /** [owner] opens attachments of its conversation. [workingFiles] is the copy an external CLI works in, reviewed when its turn ends. */
+    private suspend fun executeOnIo(args: JsonObject, management: SkillManagement, mode: AgentMode, owner: String?, workingFiles: FileRepository?,
+        editAll: (suspend (List<String>) -> String?)?, permission: suspend (String, String) -> String?): String = try {
         require(args.keys.all { it in fields }) { "Unknown skill argument" }
         fun text(key: String, default: String = ""): String {
             val value = args[key] ?: return default
             require(value is JsonPrimitive && value.isString && value.content.length <= if (key == "content") SkillDocumentFormat.MAX_BYTES else 500) { "Invalid $key" }
             return value.content
         }
-        args.keys.filter { it != "offset" }.forEach { text(it) }
+        args.keys.filter { it != "offset" && it != "replace" }.forEach { text(it) }
         fun required(key: String) = text(key).also { require(it.isNotBlank()) { "Missing $key" } }
         suspend fun allow(action: String, resource: String) { permission(action, resource)?.let { throw Denied(it) } }
         val operation = text("operation", "load")
@@ -71,6 +76,9 @@ internal object SkillToolOperations {
             value.intOrNull!!
         } ?: 0
         require(offset in 0..SkillDocumentFormat.MAX_BYTES)
+        val replace = args["replace"]?.let { value ->
+            requireNotNull((value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull) { "Invalid replace" }
+        } ?: false
         allow("skill", name.ifBlank { "catalog" })
         val requestedScope = text("scope").takeIf { "scope" in args }
         require(requestedScope == null || requestedScope in setOf("workspace", "user")) { "Invalid skill scope" }
@@ -101,9 +109,12 @@ internal object SkillToolOperations {
             "list_resources" -> {
                 val paths = management.resources(required("name"), requestedScope)
                 require(offset <= paths.size) { "Resources changed. Start at offset 0." }
+                var characters = 0
+                val page = paths.drop(offset).takeWhile { path -> characters.also { characters += path.length + 3 } < 6_000 }
                 buildJsonObject {
-                    put("paths", JsonArray(paths.drop(offset).take(16).map(::JsonPrimitive)))
-                    put("next_offset", if (offset + 16 < paths.size) JsonPrimitive(offset + 16) else JsonNull)
+                    put("total", paths.size)
+                    put("paths", JsonArray(page.map(::JsonPrimitive)))
+                    put("next_offset", if (offset + page.size < paths.size) JsonPrimitive(offset + page.size) else JsonNull)
                 }.toString()
             }
             "read_resource" -> {
@@ -114,8 +125,10 @@ internal object SkillToolOperations {
             }
             "copy_resource" -> {
                 allow("read", "skill:${required("name")}/${required("path")}")
-                allow("edit", required("destination"))
-                "Saved skill resource to " + management.copyResource(name, required("path"), required("destination"), requestedScope)
+                val destination = required("destination")
+                if (workingFiles == null) allow("edit", destination)
+                val copied = management.copyResource(name, required("path"), destination, requestedScope, workingFiles ?: management.files)
+                "Copied ${copied.size} file(s) to $destination" + if (workingFiles == null) "" else " in the CLI working directory"
             }
             "save" -> {
                 val markdown = required("content")
@@ -126,7 +139,10 @@ internal object SkillToolOperations {
             }
             else -> {
                 allow("read", required("path"))
-                receipt(management.importDirectory(required("path"), scope) { skillName -> allow("edit", destination(skillName)) })
+                receipt(scope, management.importPath(required("path"), scope, replace, workingFiles?.root, owner) { names ->
+                    val targets = names.map(::destination)
+                    if (editAll == null) targets.forEach { allow("edit", it) } else editAll(targets)?.let { throw Denied(it) }
+                })
             }
         }
     } catch (denied: Denied) { denied.result }
@@ -140,6 +156,19 @@ internal object SkillToolOperations {
     private fun receipt(document: SkillDocument): String = buildJsonObject {
         put("saved", true); put("name", document.skill.name); put("scope", document.managedScope)
         put("sha256", document.version.sha256); put("scriptsExecuted", false)
+    }.toString()
+
+    private fun receipt(scope: String, result: SkillImport): String = buildJsonObject {
+        put("saved", result.installed.isNotEmpty()); put("scope", scope)
+        put("skills", JsonArray(result.installed.map { buildJsonObject {
+            put("name", it.document.skill.name); put("files", it.files); put("sha256", it.document.version.sha256)
+        } }))
+        if (result.existing.isNotEmpty()) {
+            put("already_installed", JsonArray(result.existing.map(::JsonPrimitive)))
+            put("note", "These skills were left unchanged. Ask the user before importing again with replace=true.")
+        }
+        if (result.rejected.isNotEmpty()) put("not_imported", JsonArray(result.rejected.take(20).map { JsonPrimitive(clip(it, 300)) }))
+        put("scriptsExecuted", false)
     }.toString()
 
     private fun page(text: String, offset: Int, expectedHash: String?, actualHash: String): String {

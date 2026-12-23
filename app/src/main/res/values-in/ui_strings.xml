@@ -1002,7 +1002,7 @@
     <string name="ui_refresh_skills">Muat ulang skill</string>
     <string name="ui_available_across_your_projects_a_project_ski">Tersedia di semua proyek Anda. Skill proyek dengan nama yang sama lebih diutamakan.</string>
     <string name="ui_saved_in_droide_skills_standard_project_fold">Disimpan di .droide/skills. Folder proyek standar dan plugin yang aktif juga ditampilkan.</string>
-    <string name="ui_import_skill_md_or_a_zip_containing_one_skil">Impor SKILL.md atau ZIP berisi satu folder skill. File pendukung tetap bersama skill; impor tidak menjalankannya.</string>
+    <string name="ui_import_skill_md_or_a_zip_containing_one_skil">Impor SKILL.md atau ZIP berisi satu atau beberapa folder skill. Referensi, skrip, dan file lain tetap bersama skill-nya; impor tidak menjalankannya.</string>
     <string name="ui_select_skill_name_or_skill_name_in_chat_conn">Pilih /skill/nama atau @skill/nama di chat. Agen CLI yang terhubung bisa memakai droide_skill lewat MCP Droide.</string>
     <string name="ui_find_skills">Cari skill</string>
     <string name="ui_no_skills_in_this_scope_yet">Belum ada skill di cakupan ini.</string>

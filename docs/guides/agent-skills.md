@@ -12,10 +12,17 @@ available across projects; workspace skills are saved in
 `.droide/skills/<name>/SKILL.md`. A workspace skill overrides a personal skill with
 the same name. Each scope in Settings can still manage its own copy.
 
-Create a skill using the editable Markdown form, or import `SKILL.md` / a ZIP with
-one skill folder. ZIP imports retain relative references, scripts, and other assets.
-Imports do not execute scripts. Existing skills open for inspection; managed skills
-can be edited or removed. Removing a skill deletes only its entry point, preserving
+Create a skill using the editable Markdown form, or import `SKILL.md` / a ZIP (also
+named `.skill`) with one or more skill folders. Every folder with a `SKILL.md` becomes
+one skill including everything below it: references, scripts, templates and other
+assets keep their relative paths. Files outside such folders and packaging leftovers
+(`.git`, `node_modules`, `__MACOSX`, `.DS_Store`) are ignored. One invalid skill is
+named without blocking the others. Imports do not execute scripts.
+
+When a skill name is already taken, Droide asks before replacing it. Replacing swaps
+the whole folder and deletes the previous files; if publication fails, the installed
+version is put back. Existing skills open for inspection with a list of their files;
+managed skills can be edited or removed. Removing a skill deletes only its entry point, preserving
 supporting files. Plugin skills and skills in other project conventions are read-only
 in this form: edit the owning source or create a separately named copy.
 
@@ -69,11 +76,11 @@ Built-in agents use `skill`; connected external agents use `droide_skill`:
 | --- | --- |
 | `list` | Search `query`; page metadata with `offset` |
 | `load` | Read `name`; returns source, bounded instructions, current SHA-256 |
-| `list_resources` | List supporting paths inside the selected skill folder |
+| `list_resources` | Page all supporting paths inside the selected skill folder |
 | `read_resource` | Read a relative UTF-8 resource on demand |
-| `copy_resource` | Copy an asset to a new ordinary project `destination` |
+| `copy_resource` | Copy a file or whole folder to a new `destination`; nothing is overwritten |
 | `save` | Save full Markdown `content` to `scope=workspace` or `user` |
-| `import` | Publish a complete skill folder from a project-relative `path` |
+| `import` | Add every skill in a folder, ZIP/`.skill` file or chat attachment at `path`; `replace=true` swaps installed ones |
 
 Reads use the effective combined catalog by default. Explicit `scope=user` or
 `scope=workspace` selects that library, including when another scope overrides its
@@ -94,10 +101,17 @@ identifiers and the shared catalog. Native project directories remain usable by 
 that support the corresponding convention. Clients outside Droide, or clients without
 this MCP connection, do not automatically see the personal library.
 
+A user can ask any connected agent to add a skill. The built-in agent imports a
+project path or an attachment of the current conversation. An external CLI in chat
+writes the skill folder in its own working directory (or saves the attachment there)
+and imports that path in the same turn: `import` looks in the CLI working copy before
+the project, and `copy_resource` writes into that copy, where the usual review at the
+end of the turn applies. A CLI in a Droide terminal works directly in the project.
+Several skills in one import need one approval; a deny rule for any of them still
+refuses the request.
+
 The existing bridge retains its **4096 UTF-8 byte request limit**. Inline external
-saves allow up to 2000 characters within that total; for larger skills use `import`
-after the folder is present in the Droide editor workspace. A CLI working copy can
-differ from that workspace until synchronization. No larger native socket payload,
+saves allow up to 2000 characters within that total; larger skills use `import`. No larger native socket payload,
 background synchronization scan, or silent credential/configuration copy was added.
 For an older live CLI connection, reconnect if its cached tool catalog lacks
 `droide_skill`. A protocol/tool test is not proof of every publisher client's UI.
@@ -109,13 +123,13 @@ existing dirty-document protection, and synchronization hooks. Personal writes u
 that repository mechanism under app-private storage. Compare-and-write checks prevent
 stale forms/tool updates from replacing a newer file. Failed saves retain the open
 form. Imports stage outside discovery, then publish the entire directory using the
-existing move transaction. Interrupted staging is retained outside the catalog; it
-must never be advertised as an installed skill.
+existing move transaction. Staging is removed afterwards. If the process dies, it stays
+outside the catalog; it must never be advertised as an installed skill.
 
-Imports accept at most 64 files, 128 entries, 1 MB per resource, and 4 MB total, with
-bounded nesting for folder imports. They reject traversal, absolute paths, duplicate
-file paths, conflicting/multiple skill roots, invalid UTF-8 Markdown and oversized
-entries. ZIP data is materialized only as ordinary, non-executable files. Directory
+One import accepts 4,000 entries and 32 MB, with at most 1,000 files per skill and
+10 MB per file. The contents are held in memory while they are checked. Imports reject
+traversal, absolute archive paths, duplicate file paths, invalid UTF-8 Markdown and
+oversized entries. Folder imports leave symbolic links out and name them. ZIP data is materialized only as ordinary, non-executable files. Directory
 imports/resource reads reject symlinks and special files, observe parent/file identities,
 and recheck them before returning bytes. Private repository state and retained publication
 stages are excluded from resource listing and cannot be read/imported as resources. Legacy in-project SKILL.md aliases remain

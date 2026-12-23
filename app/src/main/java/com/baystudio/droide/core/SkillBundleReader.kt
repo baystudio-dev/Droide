@@ -34,33 +34,38 @@ internal class SkillBundleReader(root: File, directory: File, private val valida
         check(parents(base) == originalParents) { "Skill folder changed; refresh before reading resources" }
     }
 
-    suspend fun paths(): List<String> {
+    fun isDirectory(relative: String): Boolean =
+        Files.isDirectory(base.resolve(SkillManagement.resourcePath(relative)), NOFOLLOW_LINKS)
+
+    /** Lists the ordinary files below [folder]. An import passes [onLink] to leave symbolic links out by name. */
+    suspend fun paths(folder: String = "", maxFiles: Int = SkillManagement.MAX_FILES, onLink: ((String) -> Unit)? = null): List<String> {
         checkBase()
         val result = mutableListOf<String>()
         var entries = 0
         var inspected = 0
         suspend fun visit(directory: Path, depth: Int) {
             currentCoroutineContext().ensureActive()
-            require(depth <= 8) { "Skill resource nesting exceeds its limit" }
+            require(depth <= 16) { "Skill resource nesting exceeds its limit" }
             val before = parents(directory)
             Files.newDirectoryStream(directory).use { children ->
                 for (child in children) {
                     currentCoroutineContext().ensureActive()
-                    require(++inspected <= 512) { "Skill directory contains too many entries" }
+                    require(++inspected <= maxFiles * 4) { "Skill directory contains too many entries" }
                     val relative = base.relativize(child).joinToString("/")
-                    if (AgentWorkspacePathPolicy.internalArtifact(relative)) continue
-                    require(++entries <= SkillManagement.MAX_FILES * 2) { "Skill resources exceed their entry limit" }
+                    if (AgentWorkspacePathPolicy.internalArtifact(relative) || SkillManagement.packagingLeftover(relative)) continue
+                    require(++entries <= maxFiles * 2) { "Skill resources exceed their entry limit" }
                     val attrs = Files.readAttributes(child, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
                     if (attrs.isDirectory) visit(child, depth + 1)
+                    else if (attrs.isSymbolicLink && onLink != null) onLink(relative)
                     else {
-                        require(attrs.isRegularFile && result.size < SkillManagement.MAX_FILES) { "Skill contains unsupported resources or symbolic links" }
+                        require(attrs.isRegularFile && result.size < maxFiles) { "Skill contains unsupported resources or symbolic links" }
                         result += SkillManagement.resourcePath(relative)
                     }
                 }
             }
             check(parents(directory) == before) { "Skill resource directory changed during listing" }
         }
-        visit(base, 0)
+        visit(if (folder.isEmpty()) base else base.resolve(SkillManagement.resourcePath(folder)), 0)
         checkBase()
         return result.sorted()
     }
@@ -76,7 +81,7 @@ internal class SkillBundleReader(root: File, directory: File, private val valida
             return Version(checkNotNull(attrs.fileKey()), attrs.size(), attrs.lastModifiedTime(), attrs.creationTime())
         }
         val before = version()
-        val bytes = Files.newInputStream(path, NOFOLLOW_LINKS).use { SkillManagement.boundedBytes(it, limit) }
+        val bytes = Files.newInputStream(path, NOFOLLOW_LINKS).use { SkillManagement.boundedBytes(it, limit, relative) }
         currentCoroutineContext().ensureActive()
         check(version() == before && parents(path.parent) == beforeParents) { "Skill resource changed during read" }
         checkBase()

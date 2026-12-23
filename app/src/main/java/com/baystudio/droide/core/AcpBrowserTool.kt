@@ -11,6 +11,8 @@ internal class AcpBrowserSession(parent: Job) {
     @Volatile private var active: Turn? = null
     private var grants: Grants? = null
     @Volatile private var attached = false
+    /** The CLI's own working copy, so its skill imports and copies use the files it sees. */
+    @Volatile var workingFiles: FileRepository? = null
 
     fun attach() { attached = true }
 

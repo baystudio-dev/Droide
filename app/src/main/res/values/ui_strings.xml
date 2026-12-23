@@ -1002,7 +1002,7 @@
     <string name="ui_refresh_skills">Refresh skills</string>
     <string name="ui_available_across_your_projects_a_project_ski">Available across your projects. A project skill with the same name takes priority.</string>
     <string name="ui_saved_in_droide_skills_standard_project_fold">Saved in .droide/skills. Standard project folders and enabled plugins are also listed.</string>
-    <string name="ui_import_skill_md_or_a_zip_containing_one_skil">Import SKILL.md or a ZIP containing one skill folder. Supporting files stay with the skill; importing does not run them.</string>
+    <string name="ui_import_skill_md_or_a_zip_containing_one_skil">Import SKILL.md or a ZIP with one or more skill folders. References, scripts and other files stay with their skill; importing does not run them.</string>
     <string name="ui_select_skill_name_or_skill_name_in_chat_conn">Select /skill/name or @skill/name in chat. Connected CLI agents can use droide_skill through Droide MCP.</string>
     <string name="ui_find_skills">Find skills</string>
     <string name="ui_no_skills_in_this_scope_yet">No skills in this scope yet.</string>

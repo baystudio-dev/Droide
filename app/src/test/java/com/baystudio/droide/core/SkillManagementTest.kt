@@ -14,6 +14,10 @@ import org.junit.Test
 internal fun skillMarkdown(name: String = "review-code", body: String = "Review the code carefully.", flags: String = "") =
     "---\nname: $name\ndescription: Review code changes\n$flags---\n\n$body\n"
 
+internal fun skillZip(vararg files: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { output ->
+    ZipOutputStream(output).use { zip -> files.forEach { (path, bytes) -> zip.putNextEntry(ZipEntry(path)); zip.write(bytes); zip.closeEntry() } }
+}.toByteArray()
+
 class SkillManagementTest {
     @get:Rule val applicationWork: org.junit.rules.TestRule = ApplicationWorkAdmissionFixture()
     private suspend fun fixture(block: suspend (File, File, SkillManagement) -> Unit) {
@@ -23,9 +27,7 @@ class SkillManagementTest {
         try { block(work, personal, SkillManagement(FileRepository(work), personalRoot = personal)) }
         finally { PathSecurity.deleteTreeNoFollow(root) }
     }
-    private fun zip(vararg files: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { output ->
-        ZipOutputStream(output).use { zip -> files.forEach { (path, bytes) -> zip.putNextEntry(ZipEntry(path)); zip.write(bytes); zip.closeEntry() } }
-    }.toByteArray()
+    private fun zip(vararg files: Pair<String, ByteArray>): ByteArray = skillZip(*files)
 
     @Test fun listingDoesNotCreateStorageAndPersonalSkillsAreSharedAcrossProjects() = runBlocking { fixture { work, personal, management ->
         assertTrue(management.catalog().none { it.sourceLabel != "builtin" }); assertFalse(personal.exists()); assertFalse(work.resolve(".droide").exists())
@@ -65,7 +67,7 @@ class SkillManagementTest {
 
     @Test fun archivePreservesResourcesWithoutRunningOrGrantingExecutablePermissions() = runBlocking { fixture { work, _, management ->
         val archive = zip("folder/SKILL.md" to skillMarkdown().toByteArray(), "folder/scripts/run.sh" to "touch SHOULD_NOT_EXIST".toByteArray(), "folder/assets/logo.bin" to byteArrayOf(1, 2, 3))
-        management.importFile(archive.inputStream(), "review.zip", "workspace")
+        management.importFile(archive.inputStream(), "workspace")
         assertEquals(listOf("assets/logo.bin", "scripts/run.sh"), management.resources("review-code"))
         assertFalse(work.resolve("SHOULD_NOT_EXIST").exists())
         assertFalse(work.resolve(".droide/skills/review-code/scripts/run.sh").canExecute())
@@ -81,24 +83,22 @@ class SkillManagementTest {
             zip(valid, "../escape" to byteArrayOf(1)),
             zip(valid, "/absolute" to byteArrayOf(1)),
             zip(valid, "folder/../escape" to byteArrayOf(1)),
-            zip(valid, "unrelated.txt" to byteArrayOf(1)),
-            zip(valid, "folder/nested/SKILL.md" to skillMarkdown("nested").toByteArray()),
             zip(valid, "folder/huge" to ByteArray(SkillManagement.MAX_RESOURCE_BYTES + 1)),
         )) {
-            assertTrue(runCatching { management.importFile(archive.inputStream(), "bad.zip", "workspace") }.isFailure)
+            assertTrue(runCatching { management.importFile(archive.inputStream(), "workspace") }.isFailure)
             assertTrue(management.catalog().none { it.sourceLabel != "builtin" })
         }
         assertFalse(work.resolve("escape").exists())
     } }
 
     @Test fun interruptedStagingNeverAppearsAsAnInstalledSkill() = runBlocking { fixture { work, _, management ->
-        var writes = 0
         val guarded = SkillManagement(FileRepository(work, beforeMutation = {
-            if (it is FileRepository.Mutation.Write && ++writes == 2) throw CancellationException("Import cancelled")
+            if (it is FileRepository.Mutation.Move) throw CancellationException("Import cancelled")
         }))
         val archive = zip("SKILL.md" to skillMarkdown().toByteArray(), "reference.md" to "Reference".toByteArray())
-        assertTrue(runCatching { guarded.importFile(archive.inputStream(), "skill.zip", "workspace") }.exceptionOrNull() is CancellationException)
+        assertTrue(runCatching { guarded.importFile(archive.inputStream(), "workspace") }.exceptionOrNull() is CancellationException)
         assertTrue(management.catalog().none { it.sourceLabel != "builtin" }); assertFalse(work.resolve(".droide/skills/review-code").exists())
+        assertEquals(emptyList<String>(), work.resolve(".droide/skill-imports").list()!!.toList())
     } }
 
     @Test fun removingSkillRequiresVersionAndKeepsSupportingFiles() = runBlocking { fixture { work, _, management ->
@@ -134,9 +134,9 @@ class SkillManagementTest {
         assertEquals(listOf("guide.md"), management.resources("review-code"))
         for (path in listOf(".droide-tmp-test", ".git/config"))
             assertTrue(runCatching { management.readResource("review-code", path) }.isFailure)
-        val archive = zip("SKILL.md" to skillMarkdown("other").toByteArray(), ".droide-tmp-test" to byteArrayOf(1))
-        assertTrue(runCatching { management.importFile(archive.inputStream(), "skill.zip", "workspace") }.isFailure)
-        assertNull(management.manager().load("other"))
+        val archive = zip("SKILL.md" to skillMarkdown("other").toByteArray(), ".droide-tmp-test" to byteArrayOf(1), ".git/config" to byteArrayOf(1))
+        assertEquals(1, management.importFile(archive.inputStream(), "workspace").installed.single().files)
+        assertEquals(listOf("SKILL.md"), work.resolve(".droide/skills/other").list()!!.toList())
     } }
 
     @Test fun personalScopeDoesNotDiscoverNestedWorkspaceConfiguration() = runBlocking { fixture { _, personal, management ->
