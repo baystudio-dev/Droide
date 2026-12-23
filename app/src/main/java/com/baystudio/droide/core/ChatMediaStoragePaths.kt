@@ -62,6 +62,11 @@ object ChatMediaStoragePaths {
         }
     }
 
+    /** For a name directly inside a folder that [requireNoLinks] has just accepted. */
+    internal fun requireNoLink(file: File) {
+        require(!Files.isSymbolicLink(file.toPath())) { "Chat media storage cannot use symbolic links; existing files were preserved." }
+    }
+
     internal fun requireNoLinks(file: File) {
         var component: File? = file.absoluteFile
         while (component != null) {

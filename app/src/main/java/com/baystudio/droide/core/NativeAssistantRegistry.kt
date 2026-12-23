@@ -72,7 +72,7 @@ internal class NativeAssistantRegistry(private val root: File, private val store
     private fun file(id: String): File {
         require(id.matches(Regex("[a-f0-9-]{36}")))
         ChatMediaStoragePaths.requireNoLinks(root);Files.createDirectories(root.toPath())
-        return File(root,"$id.json").also(ChatMediaStoragePaths::requireNoLinks)
+        return File(root,"$id.json").also(ChatMediaStoragePaths::requireNoLink)
     }
     /** Replay-only admission: no journal entry, approval, or execution token is created. */
     fun recordAccepted(result: OwnedChatResult,responseOwner: OwnedResponseContentStore.Owner,

@@ -22,7 +22,7 @@ internal class CanonicalChatTurnRegistry(private val root: File, private val sto
     private fun file(id: String): File {
         require(id.matches(Regex("[a-f0-9-]{36}")))
         ChatMediaStoragePaths.requireNoLinks(root);Files.createDirectories(root.toPath())
-        return File(root,"$id.json").also(ChatMediaStoragePaths::requireNoLinks)
+        return File(root,"$id.json").also(ChatMediaStoragePaths::requireNoLink)
     }
     fun recordAccepted(result: OwnedChatResult,responseOwner: OwnedResponseContentStore.Owner,
         calls: List<ToolCallHistoryJournal.Locator>): String {

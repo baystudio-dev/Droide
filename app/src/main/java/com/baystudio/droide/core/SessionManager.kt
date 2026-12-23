@@ -478,11 +478,13 @@ class SessionManager(
             s.typedChat?.let { checkpoint -> typedChatResources(checkActive).history.verify(checkpoint,s.id) }
             s.apiHistory.forEach(SessionJsonSize::requireSupportedDepth)
             if (s.messages.any { it.publicContent != null || it.publicAbort != null }) {
+                val archive by lazy(LazyThreadSafetyMode.NONE) { publicContentArchive(s.id) { checkActive(); false } }
                 publicAdmission.verify(s.id, s.messages, checkActive) { message ->
-                    AgentPublicContentPersistence.verify(listOf(message), publicContentArchive(s.id) { checkActive(); false })
+                    AgentPublicContentPersistence.verify(listOf(message), archive)
                 }
             }
-            val effective = s.copy(messages = s.messages.map { publicRegistry().publish(s.id, it) })
+            // Opening the registry walks and resolves the whole workspace path, so one serves all messages.
+            val effective = if (s.messages.isEmpty()) s else s.copy(messages = publicRegistry().publish(s.id, s.messages))
             val stored = if (effective.forkHistoryPages.isNotEmpty() && effective.forkHistory.isEmpty()) {
                 require(effective.forkHistoryVersion == SessionForkHistory.SCHEMA_VERSION) { "Unsupported paged exact history format" }
                 historyLedger.snapshot(effective.forkHistoryPages, emptyList()) // Validate descriptor admission without dropping a cold prefix.
@@ -1062,7 +1064,7 @@ class SessionManager(
             val session = try { json.decodeFromStream(DroideSession.serializer(), bounded) }
                 finally { textEditIo(TextEditIo.SESSION_READ, bounded.bytesRead) }
             require(session.id == file.name.removeSuffix(".json")) { "Conversation identity does not match its file" }
-            session.copy(messages = session.messages.map { publicRegistry().restore(session.id, it) })
+            if (session.messages.isEmpty()) session else session.copy(messages = publicRegistry().restore(session.id, session.messages))
         }
 
     private fun restoreExactHistory(stored: DroideSession): DroideSession {

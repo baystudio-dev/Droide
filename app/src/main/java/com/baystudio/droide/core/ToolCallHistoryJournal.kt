@@ -104,7 +104,7 @@ internal class ToolCallHistoryJournal(
     private fun path(id: String): File {
         require(id.matches(Regex("[a-f0-9]{64}")))
         ChatMediaStoragePaths.requireNoLinks(root); Files.createDirectories(root.toPath())
-        return File(root, "$id.json").also(ChatMediaStoragePaths::requireNoLinks)
+        return File(root, "$id.json").also(ChatMediaStoragePaths::requireNoLink)
     }
     private fun read(l: Locator, checkActive: () -> Unit = checkCancelled): Record {
         checkActive()

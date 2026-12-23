@@ -4,7 +4,7 @@ import java.security.MessageDigest
 
 /** Process-local optimization of immutable admission, never a content-read integrity cache. Cold reads/export
  * still verify bytes. Unrelated metadata saves need not detect new bit rot. */
-internal class AgentPublicContentAdmissionCache(private val capacity: Int = 128) {
+internal class AgentPublicContentAdmissionCache(private val capacity: Int = AgentService.MAX_UI_MESSAGES) {
     private data class Key(val session: String, val ref: AgentPublicContentRef,
         val abort: PublicAnswerAbortCheckpoint?, val preview: String)
     private val entries = LinkedHashMap<Key, Unit>(16, .75f, true)

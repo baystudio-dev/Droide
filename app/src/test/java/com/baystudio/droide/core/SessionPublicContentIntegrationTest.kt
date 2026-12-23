@@ -136,11 +136,11 @@ class SessionPublicContentIntegrationTest {
         sessions.publicContentArchiveFactory = { id, cancel -> verificationArchives++; factory(id, cancel) }
         val state = session.copy(messages = messages)
         val firstStart = System.nanoTime(); sessions.save(state); val firstMs = (System.nanoTime()-firstStart)/1000000
-        assertEquals(20, verificationArchives)
+        assertEquals("One archive verifies every new answer", 1, verificationArchives)
         val warmStart = System.nanoTime(); repeat(5) { sessions.save(state.copy(title = "metadata-$it")) }
         val warmMs = (System.nanoTime()-warmStart)/1000000
-        assertEquals(20, verificationArchives)
-        println("PUBLIC_CACHE_BENCHMARK blobs=20 firstSaveMs=$firstMs fiveWarmSavesMs=$warmMs fullVerificationCalls=20")
+        assertEquals("Unchanged answers are not verified again", 1, verificationArchives)
+        println("PUBLIC_CACHE_BENCHMARK blobs=20 firstSaveMs=$firstMs fiveWarmSavesMs=$warmMs archives=1")
         val oldManifest = File(workspace, ".droide/sessions/${session.id}.json").readBytes()
         assertThrows(IllegalArgumentException::class.java) { runBlocking {
             sessions.save(state.copy(messages = messages.dropLast(1) + messages.last().copy(content = "tampered")))
