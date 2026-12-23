@@ -41,7 +41,7 @@ Android app reads project files directly and must find them in the project.
   * Copy the contents of the @symlink into @value (nul terminated).
   * This function returns -errno if an error occured, otherwise 0.
   */
-@@ -196,6 +215,161 @@
+@@ -219,6 +238,161 @@
  }
  
  /**
@@ -203,7 +203,7 @@ Android app reads project files directly and must find them in the project.
   * Create the @link of the symbolic link @original, whose content is
   * @target: link(2) doesn't follow it.  Its content is a path of the
   * guest that can't name the file of a faked hard link, and it can't
-@@ -324,9 +498,12 @@
+@@ -354,9 +528,12 @@
   * @new_sysarg names within PRoot.  This function returns -errno if an
   * error occured, otherwise 0.
   */
@@ -217,9 +217,9 @@ Android app reads project files directly and must find them in the project.
  	char link[PATH_MAX];
  	int status;
  
-@@ -338,7 +515,16 @@
- 	if (status < 0)
- 		return status;
+@@ -372,7 +549,16 @@
+ 	if (original[0] != '/' || link[0] != '/')
+ 		return -ENOENT;
  
 -	status = move_and_symlink_path(tracee, original, link);
 +	if ((is_in_copy_directory(original) || is_in_copy_directory(link)) && find_regular_file(original, file)) {
@@ -235,7 +235,7 @@ Android app reads project files directly and must find them in the project.
  	if (status < 0)
  		return status;
  
-@@ -349,6 +535,24 @@
+@@ -383,6 +569,24 @@
  }
  
  /**
@@ -260,7 +260,7 @@ Android app reads project files directly and must find them in the project.
   * Decrement the count of the file the @intermediate of the faked hard
   * link @original -- both host paths -- points to, deleting both of them
   * when it was the last link.  This function returns -errno if an error
-@@ -409,9 +613,7 @@
+@@ -443,9 +647,7 @@
  	if (read_faked_hard_link(link, intermediate) < 0)
  		return 0;
  
@@ -271,7 +271,7 @@ Android app reads project files directly and must find them in the project.
  	if (config == NULL)
  		return -ENOMEM;
  
-@@ -649,6 +851,11 @@
+@@ -683,6 +885,11 @@
  		return 0;
  	}
  
@@ -283,7 +283,7 @@ Android app reads project files directly and must find them in the project.
  	case PR_rename:
  	case PR_renameat:
  	case PR_renameat2:
-@@ -872,8 +1079,10 @@
+@@ -903,8 +1110,10 @@
  	case SYSCALL_ENTER_START:
  		/* Forget what the exit stage of the previous syscall
  		 * didn't consume.  */
@@ -295,7 +295,7 @@ Android app reads project files directly and must find them in the project.
  		return 0;
  
  	case SYSCALL_ENTER_END: {
-@@ -958,7 +1167,7 @@
+@@ -989,7 +1198,7 @@
  			 *     int symlink(const char *oldpath, const char *newpath);
  			 */
  
@@ -304,7 +304,7 @@ Android app reads project files directly and must find them in the project.
  			if (status < 0)
  				return status;
  
-@@ -995,7 +1204,7 @@
+@@ -1026,7 +1235,7 @@
  			 *   newdirfd + newpath -> newpath
  			 */
  

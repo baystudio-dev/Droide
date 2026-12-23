@@ -1,8 +1,9 @@
 Keep every file when a faked hard link fails or its name is common.
 
 Adapted from the Termux PRoot commits 03aea83, fa47780, 05a93ed, 482e5bd,
-bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
-(https://github.com/termux/proot, GPL-2.0-or-later).
+bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578, c6880fc and 032f82d by Sylirre
+(https://github.com/termux/proot, GPL-2.0-or-later). An empty path no longer
+stops PRoot, and a deleted temporary file no longer replaces another one.
 
 --- a/src/extension/link2symlink/link2symlink.c
 +++ b/src/extension/link2symlink/link2symlink.c
@@ -57,7 +58,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  	if (size >= PATH_MAX)
  		return -ENAMETOOLONG;
  	value[size] = '\0';
-@@ -49,250 +75,426 @@
+@@ -49,250 +75,460 @@
  }
  
  /**
@@ -257,6 +258,29 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
 +}
 +
 +/**
++ * Tell whether @final -- a host path -- names the file of a faked hard
++ * link, and copy in @intermediate the path of the intermediate that points
++ * to it, "<PREFIX><name><NNNN>" next to "<PREFIX><name><NNNN>.<count>".
++ */
++static bool find_intermediate(const char final[PATH_MAX], char intermediate[PATH_MAX])
++{
++	char pointee[PATH_MAX];
++	struct stat statf;
++	struct stat statp;
++
++	if (get_link_count(final) < 0)
++		return false;
++
++	strcpy(intermediate, final);
++	*strrchr(intermediate, '.') = '\0';
++
++	/* The same file, whatever the path spells.  */
++	return read_intermediate(intermediate, pointee) == 0
++		&& stat(final, &statf) == 0 && stat(pointee, &statp) == 0
++		&& statf.st_dev == statp.st_dev && statf.st_ino == statp.st_ino;
++}
++
++/**
 + * Create the @link of the symbolic link @original, whose content is
 + * @target: link(2) doesn't follow it.  Its content is a path of the
 + * guest that can't name the file of a faked hard link, and it can't
@@ -283,6 +307,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
 +	const char *l2s_directory;
 +	const char *name;
 +	struct stat statl;
++	bool is_linked;
 +	int link_count;
 +	int suffix;
 +	int status;
@@ -299,9 +324,15 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
 +			return link_symbolic_link(intermediate, link);
  		if (status < 0)
  			return status;
++		is_linked = true;
++	} else {
++		/* linkat(AT_SYMLINK_FOLLOW) is handed the file itself.  */
++		is_linked = find_intermediate(original, intermediate);
++	}
  
 -		/* Symlink the intermediate to the final file.  */
 -		status = symlink(final, intermediate);
++	if (is_linked) {
 +		/* The file is already there: one more link.  */
 +		status = read_intermediate(intermediate, final);
  		if (status < 0)
@@ -432,6 +463,10 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
 +	if (status < 0)
 +		return status;
 +
++	/* An empty path is left as is, AT_EMPTY_PATH included.  */
++	if (original[0] != '/' || link[0] != '/')
++		return -ENOENT;
++
 +	status = move_and_symlink_path(tracee, original, link);
 +	if (status < 0)
 +		return status;
@@ -454,11 +489,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
 +	char final[PATH_MAX];
 +	int link_count;
 +	int status;
- 
--/* If path points a file that is a symlink to a file that begins
-- *   with PREFIX, let the file be deleted, but also delete the
-- *   symlink that was created and decremnt the count that is tacked
-- *   to end of original file.
++
 +	/* Read intermediate link - if this fails then
 +	 * this link2symlink is broken and we silently
 +	 * skip as we were removing it anyway.  */
@@ -466,7 +497,11 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
 +		VERBOSE(tracee, 1, "Skiping deref of broken link2symlink \"%s\" -> \"%s\"", original, intermediate);
 +		return 0;
 +	}
-+
+ 
+-/* If path points a file that is a symlink to a file that begins
+- *   with PREFIX, let the file be deleted, but also delete the
+- *   symlink that was created and decremnt the count that is tacked
+- *   to end of original file.
 +	link_count = get_link_count(final) - 1;
 +	if (link_count > 0) {
 +		/* A count that can't be recorded is left too high, which
@@ -663,7 +698,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  }
  
  /**
-@@ -316,8 +518,9 @@
+@@ -316,8 +552,9 @@
   * Make it so fake hard links look like real hard link with respect to number of links and inode
   * This function returns -errno if an error occured, otherwise 0.
   */
@@ -674,7 +709,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  	word_t sysnum;
  
  	sysnum = get_sysnum(tracee, ORIGINAL);
-@@ -409,28 +612,21 @@
+@@ -409,28 +646,21 @@
  		if (!S_ISLNK(statl.st_mode))
  			return 0;
  
@@ -714,7 +749,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  
  		/* Get the address of the 'stat' structure.  */
  		if (sysnum == PR_fstatat64 || sysnum == PR_newfstatat)
-@@ -453,6 +649,14 @@
+@@ -453,6 +683,14 @@
  		return 0;
  	}
  
@@ -729,7 +764,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  	default:
  		return 0;
  	}
-@@ -463,26 +667,12 @@
+@@ -463,26 +701,12 @@
  	if (!(state->statx_buf.stx_mask & STATX_NLINK))
  		return;
  
@@ -760,7 +795,46 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  }
  
  /**
-@@ -679,16 +869,30 @@
+@@ -556,7 +780,7 @@
+ 	/* Read source path, return if it doesn't belong to /proc  */
+ 	char proc_path[128];
+ 	ssize_t size = read_string(tracee, proc_path, peek_reg(tracee, CURRENT, SYSARG_2), sizeof(proc_path));
+-	if (size <= 0 || size >= (ssize_t) sizeof(proc_path)) {
++	if (size <= 0 || size >= (ssize_t) sizeof(proc_path) || proc_path[0] != '/') {
+ 		return 0;
+ 	}
+ 	if (compare_paths(proc_path, "/proc") != PATH2_IS_PREFIX) {
+@@ -597,12 +821,7 @@
+ 	/* Point of no return, below we no longer are allowed to "return 0",
+ 	 * any errors will be propagated to caller
+ 	 *
+-	 * Delete target file (we'll be replacing it).
+-	 * Ignore result of unlink, file could or could not exist,
+-	 * we'll report failure of open though  */
+-	unlink(target_path);
+-
+-	/* Open target file for writing  */
++	 * Open target file for writing: link(2) doesn't replace one  */
+ 	int target_fd = open(target_path, O_WRONLY|O_CREAT|O_EXCL, stats.st_mode & 0777);
+ 	if (target_fd < 0) {
+ 		status = -errno;
+@@ -622,6 +841,7 @@
+ 				status = -EPERM;
+ 			close(source_fd);
+ 			close(target_fd);
++			unlink(target_path);
+ 			return status;
+ 		}
+ 		int pos = 0;
+@@ -633,6 +853,7 @@
+ 					status = -EPERM;
+ 				close(source_fd);
+ 				close(target_fd);
++				unlink(target_path);
+ 				return status;
+ 			}
+ 			pos += nwrite;
+@@ -679,16 +900,30 @@
  		return 0;
  	}
  
@@ -793,7 +867,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  			if (status < 0)
  				return status;
  
-@@ -697,10 +901,13 @@
+@@ -697,10 +932,13 @@
  		case PR_renameat:
  		case PR_renameat2:
  			/*int renameat(int olddirfd, const char *oldpath, int newdirfd, const char *newpath);
@@ -809,7 +883,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  			if (status < 0)
  				return status;
  
-@@ -710,10 +917,11 @@
+@@ -710,10 +948,11 @@
  			/* If path points a file that is an symlink to a file that begins
  			 *   with PREFIX, let the file be deleted, but also decrement the
  			 *   hard link count, if it is greater than 1, otherwise delete
@@ -823,7 +897,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  			if (status < 0)
  				return status;
  
-@@ -730,10 +938,11 @@
+@@ -730,10 +969,11 @@
  			/* If path points a file that is a symlink to a file that begins
  			 *   with PREFIX, let the file be deleted, but also delete the
  			 *   symlink that was created and decremnt the count that is tacked
@@ -837,7 +911,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  			if (status < 0)
  				return status;
  
-@@ -749,7 +958,7 @@
+@@ -749,7 +989,7 @@
  			 *     int symlink(const char *oldpath, const char *newpath);
  			 */
  
@@ -846,7 +920,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  			if (status < 0)
  				return status;
  
-@@ -786,7 +995,7 @@
+@@ -786,7 +1026,7 @@
  			 *   newdirfd + newpath -> newpath
  			 */
  
@@ -855,7 +929,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  			if (status < 0)
  				return status;
  
-@@ -799,7 +1008,7 @@
+@@ -799,7 +1039,7 @@
  	}
  
  	case SYSCALL_EXIT_END: {
@@ -864,7 +938,7 @@ bffb58d, 87c4109, 968ae1b, bd16a7d, 894e578 and 032f82d by Sylirre
  	}
  
  	case TRANSLATED_PATH:
-@@ -810,6 +1019,11 @@
+@@ -810,6 +1050,11 @@
  		link2symlink_handle_statx((struct statx_syscall_state *) data1);
  		return 0;
  

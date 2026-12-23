@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +10,25 @@ import unittest
 import host_proot
 
 SUBSTRATE = host_proot.ROOT / "app/src/main/java/com/baystudio/droide/core/LocalExecutionSubstrate.kt"
+
+RANDOM_LINKS = host_proot.ROOT / "tools/proot-regressions/random-links.py"
+
+UNUSUAL_CALLS = """
+import ctypes, os
+libc = ctypes.CDLL(None, use_errno=True)
+CWD, FOLLOW, EMPTY = -100, 0x400, 0x1000
+def linkat(descriptor, old, new, flags):
+    status = libc.linkat(descriptor, old, CWD, new, flags)
+    return "ok" if status == 0 else os.strerror(ctypes.get_errno())
+open("a", "w").write("kept"); a = os.open("a", os.O_RDONLY)
+for flags in (0, FOLLOW):
+    print(linkat(CWD, b"", b"b", flags), linkat(CWD, b"a", b"", flags), linkat(CWD, b"missing", b"b", flags))
+# The kernel decides whether a descriptor may be linked this way; PRoot must survive it.
+for flags in (EMPTY, EMPTY | FOLLOW): linkat(a, b"", b"c%d" % flags, flags)
+temporary = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600); os.write(temporary, b"new")
+name = b"/proc/self/fd/%d" % temporary
+print(linkat(CWD, name, b"a", FOLLOW), open("a").read(), linkat(CWD, name, b"published", FOLLOW), open("published").read())
+"""
 
 SAME_NAMES = """
 import os
@@ -73,7 +93,7 @@ class ProotHardLinksTest(unittest.TestCase):
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.proot = host_proot.build(Path(cls.temporary.name))
 
-    def guest(self, script):
+    def guest(self, script, project=False):
         """Run a script and return its output with the project's links and moved files that the app then finds."""
         with tempfile.TemporaryDirectory(prefix="droide-hard-links-") as temporary:
             work = Path(temporary).resolve()
@@ -84,7 +104,7 @@ class ProotHardLinksTest(unittest.TestCase):
                             "PROOT_L2S_COPY_DIR": str(work / "project"), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
                             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
                             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
-            directory = work / ("project" if script is PROJECT else "other")
+            directory = work / ("project" if project else "other")
             result = subprocess.run([self.proot, "-0", "--link2symlink", "--kill-on-exit", "-r", "/", "-w", directory,
                                      "/usr/bin/python3", "-I", "-c", script],
                                     env=environment, capture_output=True, text=True, timeout=120)
@@ -100,13 +120,29 @@ class ProotHardLinksTest(unittest.TestCase):
                          self.guest(LINKS)[0])
 
     def test_project_files_stay_in_the_project(self):
-        output, links, store = self.guest(PROJECT)
+        output, links, store = self.guest(PROJECT, project=True)
         self.assertEqual(["copy one 0o555 0o555 True", "kept", "written file later", "repo text", "local text", "remote text"], output)
         self.assertEqual(([], []), (links, store))
 
     def test_files_linked_in_a_package_cache_are_ordinary_files_in_the_project(self):
         output, links, _ = self.guest(PACKAGE_CACHE)
         self.assertEqual((["text text text 2"], []), (output, links))
+
+    def test_unusual_link_calls_fail_like_in_linux_and_keep_the_terminal_running(self):
+        missing = " ".join(["No such file or directory"] * 3)
+        for project in (False, True):
+            with self.subTest(project=project):
+                self.assertEqual([missing, missing, "File exists kept ok new"], self.guest(UNUSUAL_CALLS, project)[0])
+
+    def test_random_calls_leave_the_same_files_as_linux(self):
+        script = RANDOM_LINKS.read_text()
+        for seed in range(12):
+            with self.subTest(seed=seed), tempfile.TemporaryDirectory(prefix="droide-random-links-") as linux:
+                expected = subprocess.run([shutil.which("python3"), "-I", RANDOM_LINKS, str(seed), linux + "/files"],
+                                          capture_output=True, text=True, check=True, timeout=60).stdout.splitlines()
+                guest = f"import sys; sys.argv[1:] = ['{seed}', 'files']\n" + script
+                self.assertEqual(expected, self.guest(guest)[0])
+                self.assertEqual(200, len(self.guest(guest, project=True)[0]))
 
     def test_droide_names_the_project_directory(self):
         source = SUBSTRATE.read_text()
