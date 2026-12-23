@@ -2851,7 +2851,7 @@
     "app/src/test/java/com/baystudio/droide/core/AgentFileChangeTest.kt": "7d0005430fc761a2ba7c738e4a2202fb470560b8cb2c7e6fef354ff407072184",
     "app/src/test/java/com/baystudio/droide/core/AgentFirstClassMcpEnvelopeTest.kt": "fb9ae65ad53e0ee60e389c09deeb997caace160db5547167031ce65820ecea3e",
     "app/src/test/java/com/baystudio/droide/core/AgentFormattingStyleProbeTest.kt": "61b39fe741671193e32ab825268a92f30a3a5ab36a1028515de64959102ca8a8",
-    "app/src/test/java/com/baystudio/droide/core/AgentGitMessageTest.kt": "f85dc8c2693c5e78b6fc20a62eda6b376d6a0beb4681f01ffb95fdce8d48f1cf",
+    "app/src/test/java/com/baystudio/droide/core/AgentGitMessageTest.kt": "c8e7840b92e13b79dc67c93385a3932ba6fb6ad8f779d16c1cf215bd6000b45f",
     "app/src/test/java/com/baystudio/droide/core/AgentGreetingPromptR33Test.kt": "446fd7ba77feb4cc3a099cd6b03cc3fec20d8bee06f9e568b09a4ed136abbc5c",
     "app/src/test/java/com/baystudio/droide/core/AgentGreetingWorkflowTest.kt": "ed4268f5bf2e456f68ef1addc2dd06c1f1dcde016c70a6923acc75224184d97b",
     "app/src/test/java/com/baystudio/droide/core/AgentHandbookRoutingTest.kt": "0610317b259593c66996e72e1c9745dc354ef7754e125f6a77533a68b8010e80",
