@@ -145,7 +145,7 @@ class LocalMirrorRetainedIntegrationTest {
         mirror().refresh()
         assertEquals("CLI", File(copy, "file").readText())
         assertEquals("host", File(source, "file").readText())
-        assertEquals(1, operations().size)
+        assertTrue("A conflict replaces nothing", operations().isEmpty())
     }
 
     @Test fun cliDeletionIsNotRecreatedAndCanConvergeWhenHostAlsoDeletes() = fixture {

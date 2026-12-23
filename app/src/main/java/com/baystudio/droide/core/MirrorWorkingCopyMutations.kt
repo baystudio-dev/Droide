@@ -287,9 +287,10 @@ internal class MirrorWorkingCopyMutations(
         guard.requireRoot(working)
     }
 
-    suspend fun inspectRetainedVersions(guard: WorkspaceMutationGuard): Set<String> {
+    suspend fun inspectRetainedVersions(guard: WorkspaceMutationGuard,
+        fingerprints: WorkspaceFileFingerprintCache = WorkspaceFileFingerprintCache(maxEntries = 0)): Set<String> {
         guard.requireRoot(working)
-        requireNoInterruptedWork()
+        authority.loadSettledState()
         val context = currentCoroutineContext()
         val detected = linkedSetOf<String>()
         AnchoredWorkspaceFiles(retainedRoot).use { retained ->
@@ -299,7 +300,7 @@ internal class MirrorWorkingCopyMutations(
                 if (record.before.type == MirrorMetadataAuthority.NodeType.ABSENT) continue
                 val kind = retained.kind(record.retainedName)
                 if (record.phase == MirrorMetadataAuthority.Phase.APPLIED) {
-                    check(node(retained, retainedRoot, record.stableName, context) == record.before) {
+                    check(node(retained, retainedRoot, record.stableName, context, fingerprints) == record.before) {
                         "Stable retained version is missing or changed for ${record.path}; recovery stopped at $retainedRoot"
                     }
                     check(kind != AnchoredWorkspaceFiles.Kind.ABSENT) {
@@ -307,7 +308,7 @@ internal class MirrorWorkingCopyMutations(
                     }
                 }
                 if (kind != AnchoredWorkspaceFiles.Kind.ABSENT) {
-                    val current = node(retained, retainedRoot, record.retainedName, context)
+                    val current = node(retained, retainedRoot, record.retainedName, context, fingerprints)
                     val reviewedSignature = if (record.acknowledgedOriginal != null && kind == AnchoredWorkspaceFiles.Kind.DIRECTORY)
                         MirrorRecoverySnapshot.observe(retainedRoot, record.retainedName, context).node.signature() else current?.signature()
                     val changed = if (record.acknowledgedOriginal != null) record.acknowledgedOriginal != reviewedSignature else current != record.before
@@ -391,14 +392,16 @@ internal class MirrorWorkingCopyMutations(
         }
     }
 
-    private fun node(files: AnchoredWorkspaceFiles, root: File, relative: String,
-                     context: CoroutineContext): MirrorMetadataAuthority.Node? = when (files.kind(relative)) {
+    /** Only the repeated inspection of old versions passes a cache; publication always reads the bytes. */
+    private fun node(files: AnchoredWorkspaceFiles, root: File, relative: String, context: CoroutineContext,
+                     fingerprints: WorkspaceFileFingerprintCache = WorkspaceFileFingerprintCache(maxEntries = 0),
+    ): MirrorMetadataAuthority.Node? = when (files.kind(relative)) {
         AnchoredWorkspaceFiles.Kind.ABSENT -> MirrorMetadataAuthority.Node.absent
         AnchoredWorkspaceFiles.Kind.FILE -> {
-            val value = WorkspaceFileFingerprintCache(maxEntries = 0).read(files, relative, File(root, relative).toPath(), context, false)
+            val value = fingerprints.read(files, relative, File(root, relative).toPath(), context)
             MirrorMetadataAuthority.Node.file(WorkspaceSyncManifest.Entry(value.sha256, if (value.executable) 493 else 420))
         }
-        AnchoredWorkspaceFiles.Kind.DIRECTORY -> directoryNode(File(root, relative), context)
+        AnchoredWorkspaceFiles.Kind.DIRECTORY -> directoryNode(File(root, relative), context, fingerprints)
         else -> null
     }
 
@@ -436,8 +439,9 @@ internal class MirrorWorkingCopyMutations(
 
     companion object {
         private const val GROUP_SIZE = 256
-        fun directoryNode(root: File, context: CoroutineContext): MirrorMetadataAuthority.Node {
-            val tree = AnchoredWorkspaceTree.snapshot(root, WorkspaceFileFingerprintCache(maxEntries = 0), context)
+        fun directoryNode(root: File, context: CoroutineContext,
+                          fingerprints: WorkspaceFileFingerprintCache = WorkspaceFileFingerprintCache(maxEntries = 0)): MirrorMetadataAuthority.Node {
+            val tree = AnchoredWorkspaceTree.snapshot(root, fingerprints, context)
             val rows = tree.directories.map { "D\t$it" } + tree.opaque.map { "O\t$it" } +
                 tree.files.map { (path, value) -> "F\t$path\t${value.sha256}\t${if (value.executable) 493 else 420}" }
             val hash = MessageDigest.getInstance("SHA-256")

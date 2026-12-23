@@ -321,6 +321,9 @@ internal class MirrorMetadataAuthority(
             val state = readState(db)
             check(state.revision == expectedRevision && state.bootstrapPhase == BootstrapPhase.LINKED) { "Synchronization state changed or is not linked; no working-copy file was mutated" }
             if (records.isEmpty()) return@transaction emptyList()
+            // Earlier versions kept these forever, up to the point where the history was full.
+            db.execSQL("DELETE FROM operations WHERE $FINISHED_CREATION")
+            forgetRemovedOperations(db, changedRows(db))
             db.rawQuery("SELECT operations_count FROM meta WHERE id=1", null).use { row ->
                 check(row.moveToFirst() && row.getLong(0) <= 100_000L - records.size) {
                     "Recovery history capacity reached; archive retained versions explicitly before synchronizing again"
@@ -411,11 +414,9 @@ internal class MirrorMetadataAuthority(
             readState(db)
             for (id in ids) {
                 db.execSQL("DELETE FROM operations WHERE id=? AND phase IN ('PREPARED','RETAINED')", arrayOf(id))
-                db.rawQuery("SELECT changes()", null).use { cursor ->
-                    check(cursor.moveToFirst() && cursor.getLong(0) == 1L) { "Recovery state changed concurrently; retained bytes were preserved" }
-                }
+                check(changedRows(db) == 1L) { "Recovery state changed concurrently; retained bytes were preserved" }
             }
-            db.execSQL("UPDATE meta SET operations_count=operations_count-? WHERE id=1", arrayOf<Any?>(ids.size))
+            forgetRemovedOperations(db, ids.size.toLong())
         } }
     }
 
@@ -436,12 +437,24 @@ internal class MirrorMetadataAuthority(
                 readIntent(row)
             }
             check(record.phase == expected) { "Recovery state changed concurrently; retained bytes were preserved" }
+            if (next == Phase.APPLIED && record.before.type == NodeType.ABSENT) {
+                // A finished new file replaced nothing, so there is no earlier version to recover or watch.
+                db.execSQL("DELETE FROM operations WHERE id=? AND phase=?", arrayOf(id, expected.name))
+                check(changedRows(db) == 1L) { "Recovery state changed concurrently; retained bytes were preserved" }
+                forgetRemovedOperations(db, 1)
+                continue
+            }
             db.execSQL("UPDATE operations SET phase=?,record_digest=? WHERE id=? AND phase=?",
                 arrayOf(next.name, intentDigest(record.copy(phase = next)), id, expected.name))
-            db.rawQuery("SELECT changes()", null).use { cursor ->
-                check(cursor.moveToFirst() && cursor.getLong(0) == 1L) { "Recovery state changed concurrently; retained bytes were preserved" }
-            }
+            check(changedRows(db) == 1L) { "Recovery state changed concurrently; retained bytes were preserved" }
         }
+    }
+
+    private fun changedRows(db: SQLiteDatabase): Long =
+        db.rawQuery("SELECT changes()", null).use { cursor -> check(cursor.moveToFirst()); cursor.getLong(0) }
+
+    private fun forgetRemovedOperations(db: SQLiteDatabase, count: Long) {
+        if (count > 0) db.execSQL("UPDATE meta SET operations_count=operations_count-? WHERE id=1", arrayOf<Any?>(count))
     }
 
     fun operations(after: String? = null, limit: Int = 128): List<Intent> {
@@ -515,13 +528,25 @@ internal class MirrorMetadataAuthority(
         state
     } }
 
-    fun loadExecutionReadyState(): State {
-        val state = visitOperations { page ->
-            val pending = page.firstOrNull { it.phase == Phase.PREPARED || it.phase == Phase.RETAINED }
-            check(pending == null) {
-                "CLI synchronization was interrupted at ${pending?.path}. Your project and every CLI version were kept. Reconnect the CLI, or review it under Files."
-            }
+    /** Also verifies every record. Each refresh does this once; ordinary reads use [loadSettledState]. */
+    fun loadExecutionReadyState(): State = requireSettled(visitOperations { page ->
+        requireNothingOpen(page.firstOrNull { it.phase == Phase.PREPARED || it.phase == Phase.RETAINED }?.path)
+    })
+
+    /** The same admission without reading the history of versions that were replaced long ago. */
+    fun loadSettledState(): State = requireSettled(access { db -> transaction(db) {
+        val state = readState(db)
+        db.rawQuery("SELECT path FROM operations WHERE phase IN ('PREPARED','RETAINED') ORDER BY id LIMIT 1", null).use { row ->
+            requireNothingOpen(if (row.moveToFirst()) row.getString(0) else null)
         }
+        state
+    } })
+
+    private fun requireNothingOpen(path: String?) = check(path == null) {
+        "CLI synchronization was interrupted at $path. Your project and every CLI version were kept. Reconnect the CLI, or review it under Files."
+    }
+
+    private fun requireSettled(state: State): State {
         check(state.bootstrapPhase == BootstrapPhase.LINKED) {
             "CLI synchronization authority has not completed bootstrap; all existing data was preserved"
         }
@@ -876,6 +901,7 @@ internal class MirrorMetadataAuthority(
 
     companion object {
         private val SQLITE_HEADER_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+        private const val FINISHED_CREATION = "phase='APPLIED' AND old_type='ABSENT'"
         private const val TYPED_SCHEMA = 2
         private const val REVIEW_SCHEMA = 3
         private const val PROCESS_CUSTODY_SCHEMA = 4

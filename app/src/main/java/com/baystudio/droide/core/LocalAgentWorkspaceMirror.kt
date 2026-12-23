@@ -23,6 +23,8 @@ internal class LocalAgentWorkspaceMirror private constructor(
     ) : this(source, directory, fingerprints, null)
 
     private val mutex = Mutex()
+    // Separate and small, so a long history can never push the project itself out of its own cache.
+    private val retainedFingerprints = WorkspaceFileFingerprintCache(maxEntries = 4_000)
     private val sourceIdentity = WorkspaceDirectoryIdentity(source)
     @Volatile private var directoryIdentity: WorkspaceDirectoryIdentity? = null
     @Volatile var metadataNotice: String? = null
@@ -341,11 +343,11 @@ internal class LocalAgentWorkspaceMirror private constructor(
                 sourceIdentity.requireCurrent()
                 directoryIdentity?.requireCurrent()
                 if (directoryIdentity == null) directoryIdentity = WorkspaceDirectoryIdentity(directory)
-                var refresh = LocalMirrorRetainedRefresh(source, directory, store, fingerprints, refreshCheckpoint)
+                var refresh = LocalMirrorRetainedRefresh(source, directory, store, fingerprints, retainedFingerprints, refreshCheckpoint)
                 metadataNotice = refresh.refresh(guard)
                 if (refresh.postponed) {
                     // One more pass usually catches a file that was saved during the copy; a constant writer waits.
-                    refresh = LocalMirrorRetainedRefresh(source, directory, store, fingerprints, refreshCheckpoint)
+                    refresh = LocalMirrorRetainedRefresh(source, directory, store, fingerprints, retainedFingerprints, refreshCheckpoint)
                     metadataNotice = refresh.refresh(guard)
                 }
                 sourceCoverageNotice = refresh.sourceCoverageNotice

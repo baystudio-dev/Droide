@@ -11,6 +11,7 @@ internal class LocalMirrorRetainedRefresh(
     private val working: File,
     private val authority: MirrorMetadataAuthority,
     private val fingerprints: WorkspaceFileFingerprintCache,
+    private val retainedFingerprints: WorkspaceFileFingerprintCache,
     checkpoint: (String, MirrorMetadataAuthority.Intent) -> Unit = { _, _ -> },
 ) {
     private val mutations = MirrorWorkingCopyMutations(source, working, authority, checkpoint)
@@ -28,7 +29,7 @@ internal class LocalMirrorRetainedRefresh(
         val bootstrap = LocalMirrorAuthorityBootstrap(source, working)
         bootstrap.readLinkedState(guard, authority)
         mutations.settleInterrupted(guard)
-        mutations.inspectRetainedVersions(guard)
+        mutations.inspectRetainedVersions(guard, retainedFingerprints)
         var state = authority.load()
         blocked += state.conflicts
         conflicts += state.conflicts

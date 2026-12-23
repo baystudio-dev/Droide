@@ -49,7 +49,7 @@ internal class LocalMirrorAuthorityBootstrap(
         sourceIdentity.requireCurrent()
         require(authority.directory.absoluteFile == directory.absoluteFile) { "Synchronization authority belongs to another workspace" }
         val identity = WorkspaceDirectoryIdentity(directory)
-        val state = if (executionReady) authority.loadExecutionReadyState() else authority.load()
+        val state = if (executionReady) authority.loadSettledState() else authority.load()
         check(state.bootstrapPhase == MirrorMetadataAuthority.BootstrapPhase.LINKED) {
             "Synchronization bootstrap is incomplete; existing files were preserved"
         }

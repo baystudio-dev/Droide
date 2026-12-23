@@ -95,7 +95,7 @@ class MirrorTypedAuthorityTest {
         assertEquals(before, reopen().load())
         val after = store.finishBatchWithHistory(before.revision, complete(intent), emptyMap(), emptySet(), setOf("folder"))
         assertEquals(setOf("folder"), after.directoryHistory)
-        assertEquals(MirrorMetadataAuthority.Phase.APPLIED, reopen().operations().single().phase)
+        assertEquals(after, reopen().load()); assertTrue(reopen().operations().isEmpty())
     }
 
     @Test fun directoryReceiptAndMetadataRollbackTogetherOnSqlFailure() = fixture {
