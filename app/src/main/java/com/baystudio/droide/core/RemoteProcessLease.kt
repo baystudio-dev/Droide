@@ -1,14 +1,19 @@
 package com.baystudio.droide.core
 
+import android.os.Build
 import java.util.UUID
 
+/** Starts a command in its own session. Toybox in Android 11 always forks here and reports success at once;
+ * only its waiting mode returns the real exit code. Android 10 has no such option. */
+internal fun toyboxSetsid(sdk: Int = Build.VERSION.SDK_INT): String =
+    if (sdk == Build.VERSION_CODES.R) "/system/bin/toybox setsid -w" else "/system/bin/toybox setsid"
 
 internal data class RemoteProcessLease private constructor(
     val pidFile: String,
     private val token: String,
     private val local: Boolean = false,
 ) {
-    fun wrap(command: String): String = wrapUsing(command, "/system/bin/sh", "/system/bin/toybox setsid")
+    fun wrap(command: String): String = wrapUsing(command, "/system/bin/sh", toyboxSetsid())
 
     internal fun wrapForHostTest(command: String, host: TerminalHostLayoutTestAuthority): String =
         wrapUsing(command, host.shell, host.setsid)
@@ -34,7 +39,7 @@ internal data class RemoteProcessLease private constructor(
 
     /** Only for the counted expanded local path; leaves legacy wrap untouched. */
     internal fun countedLocalWrap(command: CountedShellArgv.Node): CountedShellArgv.Node =
-        countedLocalWrapUsing(command, "/system/bin/sh", "/system/bin/toybox setsid")
+        countedLocalWrapUsing(command, "/system/bin/sh", toyboxSetsid())
 
     internal fun countedLocalWrapForHostTest(command: CountedShellArgv.Node, host: TerminalHostLayoutTestAuthority): CountedShellArgv.Node =
         countedLocalWrapUsing(command, host.shell, host.setsid)

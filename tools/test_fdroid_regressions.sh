@@ -66,6 +66,7 @@ suites=(
     core.AgentEditProblemsTest
     core.AgentProjectContextTest
     core.AgentStepFeedbackTest
+    core.Android11ProcessSessionTest
     core.SkillManagementTest
     core.SkillToolOperationsTest
     ui.SkillManagementWorkflowTest

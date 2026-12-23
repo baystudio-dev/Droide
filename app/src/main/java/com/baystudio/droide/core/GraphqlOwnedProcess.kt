@@ -360,7 +360,7 @@ internal object GraphqlWire {
         require(token.matches(Regex("[0-9a-f]{32}")))
         val q=LocalExecutionSubstrate::shellQuote
         val body="set -eu; umask 077; line=\$(/system/bin/toybox cat /proc/\$\$/stat); fields=\${line##*) }; set -- \$fields; [ \"\$3\" = \"\$\$\" ]; start=\${20}; printf '{\"schema\":1,\"token\":\"$token\",\"pid\":%s,\"start\":\"%s\",\"group\":%s}' \"\$\$\" \"\$start\" \"\$3\" > ${q(File(root,"host.json").absolutePath)}; exec "+command.joinToString(" ",transform=q)
-        return "exec /system/bin/toybox setsid /system/bin/sh -c "+q(body)
+        return "exec ${toyboxSetsid()} /system/bin/sh -c "+q(body)
     }
 
     fun id(value:JsonElement?):JsonPrimitive {val p=value as? JsonPrimitive?:error("Invalid RPC id");require(p!==JsonNull&&(p.isString||(p.longOrNull?.let{it in -SAFE_INTEGER..SAFE_INTEGER}==true)));return p}

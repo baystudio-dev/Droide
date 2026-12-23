@@ -114,7 +114,7 @@ internal class LocalTomlPreparedOwner private constructor(override val identity:
     internal fun verifyProject(){check(TomlWire.ancestors(File(request.rootPath))==projectAncestors);require(File(request.workspaceRoot).canonicalPath==request.workspaceRoot)}
     internal fun shellCommand(command:List<String>):String {
         val q=LocalExecutionSubstrate::shellQuote;val body="set -eu; umask 077; line=\$(/system/bin/toybox cat /proc/\$\$/stat); fields=\${line##*) }; set -- \$fields; [ \"\$3\" = \"\$\$\" ]; start=\${20}; printf '{\"schema\":1,\"token\":\"$token\",\"pid\":%s,\"start\":\"%s\",\"group\":%s}' \"\$\$\" \"\$start\" \"\$3\" > ${q(File(localRoot,"host.json").absolutePath)}; exec "+command.joinToString(" ",transform=q)
-        return "exec /system/bin/toybox setsid /system/bin/sh -c "+q(body)
+        return "exec ${toyboxSetsid()} /system/bin/sh -c "+q(body)
     }
     internal fun createProcess(factory:()->Process):LocalTomlHostedProcess=synchronized(lifecycle){check(isCurrent&&process==null);LocalTomlHostedProcess(factory(),this,retained).also{process=it;ExitHostedProcessRegistry.retain(it)}}
     internal fun beginObservation(){val p=synchronized(lifecycle){requireNotNull(process)};p.begin()}

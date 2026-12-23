@@ -64,7 +64,7 @@ internal class TomlHealthPrivateState private constructor(val localRoot:File,val
     fun verify(){check(TomlWire.directoryIdentity(localRoot)==identity)}
     fun shellCommand(command:List<String>):String {
         val q=LocalExecutionSubstrate::shellQuote;val body="set -eu; umask 077; line=\$(/system/bin/toybox cat /proc/\$\$/stat); fields=\${line##*) }; set -- \$fields; [ \"\$3\" = \"\$\$\" ]; start=\${20}; printf '{\"schema\":1,\"token\":\"$token\",\"pid\":%s,\"start\":\"%s\",\"group\":%s}' \"\$\$\" \"\$start\" \"\$3\" > ${q(File(localRoot,"host.json").absolutePath)}; exec "+command.joinToString(" ",transform=q)
-        return "exec /system/bin/toybox setsid /system/bin/sh -c "+q(body)
+        return "exec ${toyboxSetsid()} /system/bin/sh -c "+q(body)
     }
     fun observe(){verify();if(birth==null){val file=File(localRoot,"host.json");if(!file.exists())return;val r=TomlWire.strict(TomlWire.readBytes(file,65536));require(r["token"]?.jsonPrimitive?.content==token);val p=TomlWire.proc(r["pid"]!!.jsonPrimitive.int);require(p.start==r["start"]?.jsonPrimitive?.content&&p.pid==p.group);birth=p}
         val b=requireNotNull(birth);val group=TomlWire.group(b.group);require(group.size<=TomlResourcePolicy.GROUP_MEMBERS_MAX&&group.sumOf{it.rss}<=TomlResourcePolicy.OBSERVED_RSS_BYTES_MAX)
