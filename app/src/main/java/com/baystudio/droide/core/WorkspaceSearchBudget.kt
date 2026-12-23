@@ -63,6 +63,7 @@ internal class WorkspaceRequestDeadline(
 ) {
     private val started = nanoTime()
     fun expired(): Boolean = nanoTime() - started >= durationNanos
+    fun remainingNanos(): Long = (durationNanos - (nanoTime() - started)).coerceAtLeast(0L)
 }
 
 internal class WorkspaceSearchLimitException(val reason: WorkspaceSearchStopReason) :

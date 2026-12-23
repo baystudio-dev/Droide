@@ -1,6 +1,6 @@
 package com.baystudio.droide.core
 
-/** Shares the IDE's literal matcher, ignore rules and live-document authority. */
+/** Shares the IDE's matcher, ignore rules and live-document authority. */
 class AgentWorkspaceSearch(
     private val files: FileRepository,
     private val documents: WorkspaceDocumentAuthority? = null,
@@ -24,18 +24,23 @@ class AgentWorkspaceSearch(
         var size = 0
         var end = offset
         while (end < page.hits.size) {
-            val length = line(page.hits[end]).length + 1
-            if (size + length > 8_000) break
+            val length = size(page.hits[end])
+            if (size + length > 8_000 && end > offset) break
             size += length
             end++
         }
         return end
     }
 
-    internal fun line(hit: TextSearchHit) = "${hit.path}:${hit.line}: ${hit.excerpt} [column=${hit.column}]"
+    internal fun size(hit: TextSearchHit) = lines(hit).sumOf { it.length + 1 }
+
+    private fun lines(hit: TextSearchHit): List<String> = hit.before.map(::context) +
+        "${hit.path}:${hit.line}: ${hit.excerpt} [column=${hit.column}]" + hit.after.map(::context)
+
+    private fun context(line: TextSearchLine) = "  ${line.number}- ${line.text}"
 
     internal fun format(page: TextSearchPage, offset: Int = 0, end: Int = endOffset(page, offset)): String {
-        val hits = page.hits.subList(offset, end).map(::line)
+        val hits = page.hits.subList(offset, end)
         val stats = page.searchStats
         return buildString {
             if (page.dirtyOverlays > 0 || page.diskExcluded > 0)
@@ -51,7 +56,7 @@ class AgentWorkspaceSearch(
                 "snapshot_chars=${stats.snapshotChars} dirty_compare_units=${stats.dirtyComparisonUnits} " +
                 "unreadable=${page.unreadableFiles} skipped_large=${page.skippedLargeFiles} " +
                 "skipped_dirty=${page.skippedDirtyBuffers}]")
-            hits.forEach(::appendLine)
+            hits.forEach { lines(it).forEach(::appendLine) }
             if (hits.isEmpty()) appendLine("(tidak ada hasil)")
             if (page.scanLimitReached) {
                 appendLine("Results are incomplete because search stopped; use a known explicit path when available.")

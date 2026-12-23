@@ -1609,7 +1609,10 @@
       "licenseTextAsset": "legal/licenses/joni-license.txt",
       "source": "https://github.com/jruby/joni",
       "notice": "Resolved application dependency: org.jruby.joni:joni:2.2.7",
-      "dependencyKeys": []
+      "dependencyKeys": [],
+      "noticeTextAssets": [
+        "legal/licenses/jcodings-license.txt"
+      ]
     },
     {
       "id": "resolved:org.jsoup:jsoup:1.18.1",

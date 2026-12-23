@@ -1596,6 +1596,7 @@ class FileRepository internal constructor(
             val q = query
             if (q.length < 2) return@withContext TextSearchPage(emptyList(), 0, false, false, 0)
             require(q.length <= 256) { "query too long" }
+            val regex = if (options.regex) WorkspaceSearchRegex(q, options.caseSensitive) else null
             val includePattern = options.includeGlob.trim()
             require(includePattern.length <= 256) { "file filter too long" }
             val include = includePattern.takeIf { it.isNotEmpty() }?.let(::WorkspaceGlobMatcher)
@@ -1633,10 +1634,13 @@ class FileRepository internal constructor(
             }
             captureComplete = true
             val reader = WorkspaceSearchReader(work, openInput)
+            fun matches(path: String) = WorkspaceFileMatches(path, options, resultLimit, hits) { line, raw ->
+                if (regex != null) WorkspaceTextMatcher.appendLine(path, line, raw, regex, options, resultLimit, hits, work)
+                else WorkspaceTextMatcher.appendLine(path, line, raw, q, options, resultLimit, hits, work)
+            }
             for (path in dirtyText.keys.sorted()) {
-                reader.scanDirty(dirtyText.getValue(path), { hits.size < resultLimit }) { line, raw ->
-                    WorkspaceTextMatcher.appendLine(path, line, raw, q, options, resultLimit, hits, work)
-                }
+                val found = matches(path)
+                reader.scanDirty(dirtyText.getValue(path), found::shouldContinue, found::accept)
                 if (hits.size >= resultLimit) break
             }
             traversal.walk(root, budget,
@@ -1651,9 +1655,8 @@ class FileRepository internal constructor(
                 if (file.length() > EditorLargeFilePolicy.MAX_EDITABLE_BYTES) { skippedLarge++; return@walk }
                 try {
                     if (reader.looksBinary(file)) return@walk
-                    reader.scanFile(file, { hits.size < resultLimit }) { line, raw ->
-                        WorkspaceTextMatcher.appendLine(rel, line, raw, q, options, resultLimit, hits, work)
-                    }
+                    val found = matches(rel)
+                    reader.scanFile(file, found::shouldContinue, found::accept)
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (stopped: WorkspaceSearchLimitException) {

@@ -754,6 +754,8 @@ dependencies {
 
     implementation("io.github.rosemoe:editor:0.24.6")
     implementation("io.github.rosemoe:language-textmate:0.24.6")
+    // Same version the editor grammars already bring; project search uses it for regular expressions.
+    implementation("org.jruby.joni:joni:2.2.7")
 
     
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

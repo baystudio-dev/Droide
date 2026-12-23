@@ -26,13 +26,24 @@ data class FileQueryPage(
     val searchStats: WorkspaceSearchStats = WorkspaceSearchStats(),
 )
 
-data class TextSearchHit(val path: String, val line: Int, val column: Int, val excerpt: String)
+data class TextSearchLine(val number: Int, val text: String)
+
+data class TextSearchHit(
+    val path: String, val line: Int, val column: Int, val excerpt: String,
+    val before: List<TextSearchLine> = emptyList(),
+    val after: List<TextSearchLine> = emptyList(),
+)
 
 data class TextSearchOptions(
     val caseSensitive: Boolean = false,
     val wholeWord: Boolean = false,
     val includeGlob: String = "",
-)
+    val regex: Boolean = false,
+    val contextLines: Int = 0,
+) {
+    init { require(contextLines in 0..MAX_CONTEXT_LINES) { "context_lines must be between 0 and $MAX_CONTEXT_LINES" } }
+    companion object { const val MAX_CONTEXT_LINES = 10 }
+}
 
 data class TextSearchPage(
     val hits: List<TextSearchHit>,

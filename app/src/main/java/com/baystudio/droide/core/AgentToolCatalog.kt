@@ -76,13 +76,15 @@ internal object AgentToolCatalog {
                 put("pattern", buildJsonObject { put("type", "string") })
                 put("include_dependencies", dependencyDiscoveryOption())
             }, listOf("pattern")))
-        add(tool("search_files", "Search literal text in project files and unsaved editor buffers; results include line/column and completeness. Follow SEARCH_RESULT_PAGE for additional captured matches. Use run_command for regular expressions.",
+        add(tool("search_files", "Search project files and unsaved editor buffers for literal text, or a regular expression with regex=true (e.g. word1|word2). Results include line/column and completeness; context_lines adds the lines around each match. Follow SEARCH_RESULT_PAGE for additional captured matches.",
             buildJsonObject {
                 put("query", buildJsonObject { put("type", "string") })
                 put("include_glob", buildJsonObject { put("type", "string"); put("description", "Optional file/path glob, e.g. **/*.kt") })
                 put("include_dependencies", dependencyDiscoveryOption())
                 put("case_sensitive", buildJsonObject { put("type", "boolean") })
                 put("whole_word", buildJsonObject { put("type", "boolean") })
+                put("regex", buildJsonObject { put("type", "boolean"); put("description", "Treat query as a regular expression, matched within one line. Default false: literal text.") })
+                put("context_lines", buildJsonObject { put("type", "integer"); put("minimum", 0); put("maximum", TextSearchOptions.MAX_CONTEXT_LINES); put("description", "Lines to show before and after each match. Default 0.") })
                 put("max_results", buildJsonObject { put("type", "integer"); put("minimum", 1); put("maximum", 500) })
                 put("result_id", buildJsonObject { put("type", "string"); put("description", "Continue a retained search using the same query/options in this run; do not repeat the scan.") })
                 put("offset", buildJsonObject { put("type", "integer"); put("minimum", 0); put("description", "Use next_offset from SEARCH_RESULT_PAGE; counts captured matches, not characters.") })
@@ -472,13 +474,15 @@ internal object AgentToolCatalog {
                 put("end", buildJsonObject { put("type", "integer") })
                 put("offset", buildJsonObject { put("type", "integer"); put("minimum", 0); put("description", "0 for the first character page, or next_offset from a prior response; UTF-16 code units, not bytes.") })
             }, listOf("path")))
-        add(tool("grep", "Search literal text (search_files alias)",
+        add(tool("grep", "Search text (search_files alias)",
             buildJsonObject {
                 put("query", buildJsonObject { put("type", "string") })
                 put("include_glob", buildJsonObject { put("type", "string") })
                 put("include_dependencies", dependencyDiscoveryOption())
                 put("case_sensitive", buildJsonObject { put("type", "boolean") })
                 put("whole_word", buildJsonObject { put("type", "boolean") })
+                put("regex", buildJsonObject { put("type", "boolean"); put("description", "Treat query as a regular expression, matched within one line. Default false: literal text.") })
+                put("context_lines", buildJsonObject { put("type", "integer"); put("minimum", 0); put("maximum", TextSearchOptions.MAX_CONTEXT_LINES); put("description", "Lines to show before and after each match. Default 0.") })
                 put("max_results", buildJsonObject { put("type", "integer"); put("minimum", 1); put("maximum", 500) })
                 put("result_id", buildJsonObject { put("type", "string"); put("description", "Continue a retained search using the same query/options in this run; do not repeat the scan.") })
                 put("offset", buildJsonObject { put("type", "integer"); put("minimum", 0); put("description", "Use next_offset from SEARCH_RESULT_PAGE; counts captured matches, not characters.") })

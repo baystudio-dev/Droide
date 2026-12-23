@@ -265,7 +265,7 @@ internal class ExternalIdeTools(
         // files their bridge can actually reach, including the editor's unsaved buffers.
         private fun description(native: String, fallback: String): String = when (native) {
             "read_file" -> "Read a visible Droide project file or its unsaved editor buffer. Use 1-based start/end lines or continue with next_offset in UTF-16 units."
-            "search_files" -> "Search literal text in Droide project files and unsaved buffers. Continue with result_id and next_offset from SEARCH_RESULT_PAGE."
+            "search_files" -> "Search literal text, or a regular expression with regex=true, in Droide project files and unsaved buffers. context_lines adds nearby lines. Continue with result_id and next_offset from SEARCH_RESULT_PAGE."
             "list_files" -> "List up to 150 visible children of a Droide project directory. Omit path for the project root."
             "project_instructions" -> "Read applicable AGENTS.md files in the Droide project, from root to nearest directory. Check for incomplete results before editing."
             "diagnose" -> "Check diagnostics for a Droide editor file. The CLI working copy may differ."

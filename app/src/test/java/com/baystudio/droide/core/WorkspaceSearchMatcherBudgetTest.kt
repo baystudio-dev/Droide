@@ -12,7 +12,7 @@ class WorkspaceSearchMatcherBudgetTest {
     )
 
     @Test(timeout = 15_000) fun literalReservationPrecedesTheActualPrimitive(): Unit = runBlocking {
-        for (units in listOf(5L, 6L)) {
+        for (units in listOf(3L, 4L)) {
             var calls = 0
             val work = budget(units)
             val hits = mutableListOf<TextSearchHit>()
@@ -22,18 +22,26 @@ class WorkspaceSearchMatcherBudgetTest {
                         calls++
                         text.indexOf(query, start, ignoreCase)
                     })
-                assertEquals(6L, units)
+                assertEquals(4L, units)
             } catch (limit: WorkspaceSearchLimitException) {
-                assertEquals(5L, units)
+                assertEquals(3L, units)
                 assertEquals(WorkspaceSearchStopReason.MATCH_LIMIT, limit.reason)
             }
-            assertEquals(if (units == 5L) 0 else 1, calls)
-            assertEquals(if (units == 5L) 0L else 6L, work.stats.matchUnits)
+            assertEquals(if (units == 3L) 0 else 1, calls)
+            assertEquals(if (units == 3L) 0L else 4L, work.stats.matchUnits)
             assertTrue(hits.isEmpty())
         }
         val hits = mutableListOf<TextSearchHit>()
         WorkspaceTextMatcher.appendLine("a.kt", 1, "aaaa", "aa", TextSearchOptions(), 10, hits, budget(8))
         assertEquals(listOf(1, 3), hits.map { it.column })
+    }
+
+    @Test fun aLongQueryCostsNoMoreThanAShortOne(): Unit = runBlocking {
+        val line = "x".repeat(200)
+        fun units(query: String) = budget(1_000).also { work -> runBlocking {
+            WorkspaceTextMatcher.appendLine("a.kt", 1, line, query, TextSearchOptions(), 10, mutableListOf(), work)
+        } }.stats.matchUnits
+        assertEquals(units("no"), units("aNameWithManyCharacters"))
     }
 
     @Test(timeout = 15_000) fun globTableReservationIsFiniteAndNotFalseNoMatch() {

@@ -456,8 +456,10 @@
       "copyright": "JRuby project contributors",
       "licenseTextAsset": "legal/licenses/joni-license.txt",
       "source": "https://github.com/jruby/joni",
-      "notice": "Resolved transitive runtime libraries used by Sora TextMate support.",
-      "dependencyKeys": [],
+      "notice": "Regular expression runtime used by Sora TextMate support and by project search.",
+      "dependencyKeys": [
+        "org.jruby.joni:joni:2.2.7"
+      ],
       "noticeTextAssets": [
         "legal/licenses/jcodings-license.txt"
       ]

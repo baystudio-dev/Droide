@@ -24,7 +24,8 @@ internal class AgentSearchResultPages(private val now: () -> Long = System::nano
         val query = string(args, "query") ?: error("Missing query")
         require(WorkspaceSearchInput.admitted(query)) { "query too long" }
         val request = Request(query, integer(args, "max_results") ?: 100, TextSearchOptions(
-            boolean(args, "case_sensitive"), boolean(args, "whole_word"), string(args, "include_glob").orEmpty()),
+            boolean(args, "case_sensitive"), boolean(args, "whole_word"), string(args, "include_glob").orEmpty(),
+            boolean(args, "regex"), integer(args, "context_lines") ?: 0),
             boolean(args, "include_dependencies"))
         require(request.maxResults in 1..500) { "max_results must be between 1 and 500" }
         val id = string(args, "result_id")?.also { require(it.matches(Regex("[a-f0-9-]{36}"))) { "Invalid search result_id" } }
@@ -58,7 +59,7 @@ internal class AgentSearchResultPages(private val now: () -> Long = System::nano
         currentCoroutineContext().ensureActive()
         var chars = 0
         val kept = page.hits.takeWhile { hit ->
-            val size = search.line(hit).length + 1
+            val size = search.size(hit)
             (chars + size <= MAX_RESULT_CHARS).also { if (it) chars += size }
         }
         withContext(Dispatchers.IO) { snapshot.retain(kept.mapTo(hashSetOf()) { it.path }) }
@@ -68,7 +69,9 @@ internal class AgentSearchResultPages(private val now: () -> Long = System::nano
         val validation = validate(entry, 0, end, c) ?: return stale()
         return synchronized(entries) {
             checkOpen(); prune()
-            if (end == page.hits.size) return@synchronized search.format(page)
+            if (end == page.hits.size) return@synchronized search.format(page) +
+                if (page.hits.isEmpty() && !request.options.regex && query.any { it in REGEX_CHARS })
+                    "\nThe query was searched as literal text; set regex=true if it is a regular expression." else ""
             while (entries.size >= MAX_RESULTS || entries.values.sumOf { it.chars } + chars > MAX_TOTAL_CHARS)
                 entries.remove(entries.keys.first())
             val token = UUID.randomUUID().toString()
@@ -116,6 +119,7 @@ internal class AgentSearchResultPages(private val now: () -> Long = System::nano
     } ?: false
 
     companion object {
+        private const val REGEX_CHARS = "|*+?\\^$[]"
         const val MAX_RESULT_CHARS = 128_000
         const val MAX_TOTAL_CHARS = 256_000
         const val MAX_RESULTS = 4
