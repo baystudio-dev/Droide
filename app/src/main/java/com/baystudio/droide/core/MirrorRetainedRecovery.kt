@@ -28,6 +28,7 @@ internal class MirrorRetainedRecovery(private val source: File, private val work
     private val snapshots = CanonicalFileSnapshot(Long.MAX_VALUE)
     val interrupted = MirrorInterruptedRecovery(source, working)
     val conflicts = MirrorConflictRecovery(source, working)
+    val cleanup = MirrorVersionCleanup(source, working)
 
     suspend fun list(cursor: Cursor? = null): Page = read { state ->
         check(cursor == null || cursor.revision == state.revision) { "Retained history changed; refresh the list" }
@@ -72,7 +73,7 @@ internal class MirrorRetainedRecovery(private val source: File, private val work
             if (recordedOwners > 0) add("$recordedOwners recorded process owner(s) remain; this check does not retire them.")
             add("Pending editor writes are not covered by a held release barrier.")
             add("Closure of all writers and inherited descriptors is unproven, even if no process owners are recorded.")
-            add("No durable release receipt or interruption-safe payload removal is available.")
+            add("Old versions are deleted only by Clean up old versions, or once a file has ${MirrorVersionCleanup.MAX_VERSIONS} newer ones.")
         }
     }
 

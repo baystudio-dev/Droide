@@ -19,6 +19,7 @@ import com.baystudio.droide.core.MirrorRetainedRecovery
 import com.baystudio.droide.core.MirrorInterruptedRecovery
 import com.baystudio.droide.core.MirrorMetadataAuthority
 import com.baystudio.droide.core.MirrorConflictRecovery
+import com.baystudio.droide.core.MirrorVersionCleanup
 import com.baystudio.droide.core.AnchoredWorkspaceFiles
 import com.baystudio.droide.core.WorkspaceAgentPluginHost
 import kotlinx.coroutines.CancellationException
@@ -51,6 +52,9 @@ internal interface AgentRetainedRecoveryActions {
     suspend fun acknowledge(review: MirrorConflictRecovery.VersionReview): Unit = error("Version review unavailable")
     suspend fun inspectConflict(path: String): MirrorConflictRecovery.Review = error("Conflict review unavailable")
     suspend fun resolveConflict(review: MirrorConflictRecovery.Review): Unit = error("Conflict review unavailable")
+    val supportsCleanup: Boolean get() = false
+    suspend fun reviewCleanup(): MirrorVersionCleanup.Summary = error("Version cleanup unavailable")
+    suspend fun cleanUp(): MirrorVersionCleanup.Summary = error("Version cleanup unavailable")
 }
 
 internal fun WorkspaceAgentPluginHost.retainedRecoveryActions(earlier: Int? = null) = object : AgentRetainedRecoveryActions {
@@ -87,6 +91,9 @@ internal fun WorkspaceAgentPluginHost.retainedRecoveryActions(earlier: Int? = nu
     override suspend fun acknowledge(review: MirrorConflictRecovery.VersionReview) = acknowledgeRetainedVersion(review)
     override suspend fun inspectConflict(path: String) = inspectWorkspaceConflict(path)
     override suspend fun resolveConflict(review: MirrorConflictRecovery.Review) = resolveWorkspaceConflict(review)
+    override val supportsCleanup = earlier == null
+    override suspend fun reviewCleanup() = reviewVersionCleanup()
+    override suspend fun cleanUp() = cleanUpVersions()
 }
 
 internal data class AgentRetainedRecoveryState(
@@ -99,6 +106,8 @@ internal data class AgentRetainedRecoveryState(
     val versionReview: MirrorConflictRecovery.VersionReview? = null,
     val conflictReview: MirrorConflictRecovery.Review? = null,
     val retentionReview: MirrorRetainedRecovery.RetentionReview? = null,
+    val cleanup: MirrorVersionCleanup.Summary? = null,
+    val cleaned: MirrorVersionCleanup.Summary? = null,
     val archivingWorkingCopy: Boolean = false,
     val destination: String = "",
     val error: String? = null,
@@ -123,7 +132,21 @@ internal class AgentRetainedRecoveryController(
 
     fun page(cursor: MirrorRetainedRecovery.Cursor?) = operate {
         state.copy(page = actions.list(cursor), retentionReview = null, inspection = null, interrupted = null, directory = null,
-            versionReview = null, conflictReview = null, destination = "", notice = null)
+            versionReview = null, conflictReview = null, cleanup = null, cleaned = null, destination = "", notice = null)
+    }
+
+    val supportsCleanup get() = actions.supportsCleanup
+    fun reviewCleanup() {
+        if (!actions.supportsCleanup) return
+        operate { state.copy(cleanup = actions.reviewCleanup(), notice = null) }
+    }
+
+    fun cleanUp() {
+        if (state.cleanup?.takeIf { it.versions > 0 } == null) return
+        operate {
+            val removed = actions.cleanUp()
+            refreshedAfterMutation(null).copy(cleaned = removed)
+        }
     }
 
     val supportsSqliteEvidence get() = actions.supportsSqliteEvidence
@@ -195,12 +218,12 @@ internal class AgentRetainedRecoveryController(
         }) { actions.resolveConflict(review); refreshedAfterMutation("Matching saved files were resolved. Unsaved editor changes remain separate; all retained versions were kept.") }
     }
 
-    private suspend fun refreshedAfterMutation(notice: String): AgentRetainedRecoveryState {
+    private suspend fun refreshedAfterMutation(notice: String?): AgentRetainedRecoveryState {
         val completed = state.copy(page = null, inspection = null, interrupted = null, directory = null,
-            versionReview = null, conflictReview = null, destination = "", notice = notice)
+            versionReview = null, conflictReview = null, cleanup = null, destination = "", notice = notice)
         return try { completed.copy(page = actions.list(null)) }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { completed.copy(notice = "$notice\nRecovery status was saved. Refresh to reload the list.") }
+        catch (_: Exception) { completed.copy(notice = listOfNotNull(notice, "Recovery status was saved. Refresh to reload the list.").joinToString("\n")) }
     }
 
     fun inspect(item: MirrorRetainedRecovery.Item) {
@@ -315,7 +338,25 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                 val versionReview = state.versionReview
                 val conflictReview = state.conflictReview
                 val retentionReview = state.retentionReview
-                if (retentionReview != null) {
+                val cleanup = state.cleanup
+                if (cleanup != null) {
+                    Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.cli_versions_clean_up), style = MaterialTheme.typography.titleMedium)
+                        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        state.error?.let { DismissibleNotice(it, color = DroideColors.Error) }
+                        Text(if (cleanup.versions == 0) stringResource(R.string.cli_versions_none)
+                            else stringResource(R.string.cli_versions_found, cleanup.versions, agentMediaSize(cleanup.bytes)))
+                        if (cleanup.kept > 0) Text(stringResource(R.string.cli_versions_kept, cleanup.kept))
+                        if (cleanup.versions > 0) {
+                            Text(stringResource(R.string.cli_versions_delete_effect))
+                            TextButton(onClick = controller::cleanUp, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp),
+                                colors = ButtonDefaults.textButtonColors(contentColor = DroideColors.Error)) {
+                                Text(stringResource(R.string.cli_versions_delete))
+                            }
+                        }
+                    }
+                } else if (retentionReview != null) {
                     Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AgentRetainedRecoveryNotices(state)
@@ -434,6 +475,11 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                                 Text(stringResource(R.string.ui_build_unverified_forensic_candidate))
                             }
                         }
+                        if (controller.supportsCleanup && !state.page?.items.isNullOrEmpty()) item(key = "cleanup") {
+                            TextButton(onClick = controller::reviewCleanup, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.cli_versions_clean_up))
+                            }
+                        }
                         item(key = "navigation") {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = { controller.page(null) }, enabled = !state.busy) { Text(stringResource(R.string.ui_refresh)) }
@@ -445,7 +491,7 @@ internal fun AgentRetainedRecoveryDialog(controller: AgentRetainedRecoveryContro
                     }
                 }
                 Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (retentionReview != null || versionReview != null || conflictReview != null || interrupted != null) {
+                    if (cleanup != null || retentionReview != null || versionReview != null || conflictReview != null || interrupted != null) {
                         TextButton(onClick = { controller.page(null) }, enabled = !state.busy) { Text(stringResource(R.string.ui_back)) }
                     }
                     TextButton(onClick = controller::close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_close)) }
@@ -469,5 +515,6 @@ private fun AgentRetainedRecoveryNotices(state: AgentRetainedRecoveryState) {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.error?.let { DismissibleNotice(it, color = DroideColors.Error) }
         state.notice?.let { Text(it) }
+        state.cleaned?.let { Text(stringResource(R.string.cli_versions_deleted, it.versions, agentMediaSize(it.bytes))) }
     }
 }

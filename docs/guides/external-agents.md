@@ -26,6 +26,8 @@ Stopping a CLI, closing Droide or losing the process while project files are bei
 
 Open **Files → Earlier CLI copies** to recover unpublished work. Select a copy and choose **Save working copy as TAR** to save its contents under a new project filename. The same dialog lists file versions retained during synchronization. You can export the resulting archive from Explorer.
 
+Droide keeps the 50 most recent replaced versions of each file in the CLI working copy. Older ones are deleted by a synchronization that changes files while no CLI process is running. To free the rest, open **Files → Retained versions → Clean up old versions**. Droide shows how much space they use and asks before it deletes them. Unresolved conflicts and versions that a CLI changed after their replacement are always kept.
+
 ## Installation and ownership
 
 - Antigravity uses the original publisher archive. Latest resolves Google's platform manifest. SHA-512 authenticates the download; a canonical SHA-256 is recorded afterward for receipt compatibility. The independently verified 1.5.3 checksum remains a historical pin. `--process-per-session` is documented as required for client-provided HTTP MCP servers. Managed wrappers and health probes set the documented `AGY_CLI_DISABLE_AUTO_UPDATE=true` to prevent replacement of sealed bytes outside Extensions.

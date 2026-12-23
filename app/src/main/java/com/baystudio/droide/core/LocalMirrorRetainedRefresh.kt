@@ -3,6 +3,7 @@ package com.baystudio.droide.core
 import java.io.File
 import java.security.MessageDigest
 import java.util.TreeSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -24,6 +25,7 @@ internal class LocalMirrorRetainedRefresh(
         private set
     var postponed = false
         private set
+    private var applied = false
 
     suspend fun refresh(guard: WorkspaceMutationGuard): String? {
         val bootstrap = LocalMirrorAuthorityBootstrap(source, working)
@@ -110,6 +112,9 @@ internal class LocalMirrorRetainedRefresh(
         }
         state = apply(guard, state, removals)
         if (conflicts != state.conflicts) authority.commit(state.revision, state.baseline, state.conflicts + conflicts)
+        if (applied) try { MirrorVersionCleanup(source, working, authority).limit(guard) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Old versions only cost space; they never hold up a synchronization. */ }
         bootstrap.readLinkedState(guard, authority)
         AnchoredWorkspaceFiles(working).use { anchor ->
             if (anchor.kind(".droide-sync-manifest.tsv") != AnchoredWorkspaceFiles.Kind.ABSENT) {
@@ -162,6 +167,7 @@ internal class LocalMirrorRetainedRefresh(
         if (proposals.isEmpty()) return current
         for (batch in proposals.chunked(20_000)) {
             val results = mutations.apply(guard, current.revision, batch.filterNot { protected(it.path) })
+            applied = applied || results.isNotEmpty()
             for (result in results) {
                 result.conflict?.let { conflict(result.path, it) }
                 if (result.postponed) {

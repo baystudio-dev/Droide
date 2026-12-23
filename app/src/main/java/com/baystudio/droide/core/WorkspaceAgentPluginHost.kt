@@ -241,6 +241,12 @@ class WorkspaceAgentPluginHost internal constructor(
     internal suspend fun reviewRetainedVersionRetention(item: MirrorRetainedRecovery.Item): MirrorRetainedRecovery.RetentionReview =
         withRetainedRecovery { recovery, admission -> recovery.reviewRetention(item, recoveryDocuments, admission) }
 
+    internal suspend fun reviewVersionCleanup(): MirrorVersionCleanup.Summary =
+        withRetainedRecovery { recovery, _ -> recovery.cleanup.summary() }
+
+    internal suspend fun cleanUpVersions(): MirrorVersionCleanup.Summary =
+        withRetainedRecovery(quiescent = true) { recovery, admission -> recovery.cleanup.clean(admission) }
+
     internal suspend fun inspectRetainedAcknowledgement(item: MirrorRetainedRecovery.Item): MirrorConflictRecovery.VersionReview =
         withRetainedRecovery { recovery, _ -> recovery.conflicts.inspectVersion(item) }
 

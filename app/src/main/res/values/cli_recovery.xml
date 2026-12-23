@@ -4,4 +4,11 @@
     <string name="cli_copy_number">CLI copy %1$d</string>
     <string name="cli_earlier_copy_notice">This session uses a separate copy. You can recover unpublished files from an earlier copy.</string>
     <string name="cli_save_working_copy">Save working copy as TAR</string>
+    <string name="cli_versions_clean_up">Clean up old versions</string>
+    <string name="cli_versions_found">Old versions: %1$d, using %2$s.</string>
+    <string name="cli_versions_none">There are no old versions to delete.</string>
+    <string name="cli_versions_kept">Versions that still need review and stay: %1$d.</string>
+    <string name="cli_versions_delete_effect">This deletes files that a synchronization replaced or removed earlier. It cannot be undone. Your project and the CLI\'s current files stay as they are. Active CLI sessions are stopped first.</string>
+    <string name="cli_versions_delete">Delete old versions</string>
+    <string name="cli_versions_deleted">Deleted old versions: %1$d. Freed %2$s.</string>
 </resources>

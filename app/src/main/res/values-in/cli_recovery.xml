@@ -4,4 +4,11 @@
     <string name="cli_copy_number">Salinan CLI %1$d</string>
     <string name="cli_earlier_copy_notice">Sesi ini memakai salinan terpisah. File yang belum diterapkan ke proyek bisa dipulihkan dari salinan sebelumnya.</string>
     <string name="cli_save_working_copy">Simpan salinan kerja sebagai TAR</string>
+    <string name="cli_versions_clean_up">Bersihkan versi lama</string>
+    <string name="cli_versions_found">Versi lama: %1$d, memakai %2$s.</string>
+    <string name="cli_versions_none">Tidak ada versi lama yang bisa dihapus.</string>
+    <string name="cli_versions_kept">Versi yang masih perlu ditinjau dan tetap disimpan: %1$d.</string>
+    <string name="cli_versions_delete_effect">Ini menghapus file yang dulu diganti atau dihapus oleh sinkronisasi. Tidak bisa dibatalkan. Proyek dan file CLI saat ini tetap utuh. Sesi CLI yang aktif dihentikan dulu.</string>
+    <string name="cli_versions_delete">Hapus versi lama</string>
+    <string name="cli_versions_deleted">Versi lama yang dihapus: %1$d. Ruang yang kosong: %2$s.</string>
 </resources>

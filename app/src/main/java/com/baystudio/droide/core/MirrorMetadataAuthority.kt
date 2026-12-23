@@ -420,6 +420,33 @@ internal class MirrorMetadataAuthority(
         } }
     }
 
+    /** Ends the recovery promise for finished versions. Their files may only be deleted after this has committed. */
+    fun release(expectedRevision: Long, ids: Collection<String>): State = access { db -> transaction(db) {
+        val state = readState(db)
+        check(state.revision == expectedRevision && state.bootstrapPhase == BootstrapPhase.LINKED) { "Retained history changed; nothing was deleted" }
+        if (ids.isEmpty()) return@transaction state
+        check(state.revision < Long.MAX_VALUE)
+        for (id in ids) {
+            db.execSQL("DELETE FROM operations WHERE id=? AND phase IN ('APPLIED','CONFLICT')", arrayOf(id))
+            check(changedRows(db) == 1L) { "Retained history changed; nothing was deleted" }
+        }
+        forgetRemovedOperations(db, ids.size.toLong())
+        db.execSQL("UPDATE meta SET revision=? WHERE id=1", arrayOf<Any>(state.revision + 1))
+        state.copy(revision = state.revision + 1)
+    } }
+
+    /** The oldest replaced versions of every path that has more than [limit]; records keep their insertion order. */
+    fun versionsBeyond(limit: Int): List<Intent> = access { db -> transaction(db) {
+        require(limit > 0)
+        val replaced = "phase='APPLIED' AND old_type!='ABSENT'"
+        val paths = db.rawQuery("SELECT path,COUNT(*) FROM operations WHERE $replaced GROUP BY path HAVING COUNT(*)>$limit", null)
+            .use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0) to rows.getInt(1) - limit) } }
+        paths.flatMap { (path, excess) ->
+            db.rawQuery("SELECT * FROM operations WHERE path=? AND $replaced ORDER BY rowid LIMIT $excess", arrayOf(path))
+                .use { rows -> buildList { while (rows.moveToNext()) add(readIntent(rows)) } }
+        }
+    } }
+
     private fun validateTransitions(changes: List<Transition>, allowApplied: Boolean) {
         require(changes.size <= 256) { "Recovery receipt batch exceeds its limit" }
         changes.forEach { change ->

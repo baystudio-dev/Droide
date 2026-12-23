@@ -58,6 +58,8 @@ suites=(
     core.TypedChatAdmissionTest
     core.MirrorInterruptedSettlementTest
     core.MirrorHistoryGrowthTest
+    core.MirrorVersionCleanupTest
+    ui.AgentVersionCleanupUiTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.
 # The release gate must run them even on a freshly provisioned runner.

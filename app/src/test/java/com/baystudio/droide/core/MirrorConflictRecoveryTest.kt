@@ -205,7 +205,7 @@ class MirrorConflictRecoveryTest {
         assertFalse(review.editorAvailable)
         assertTrue(review.blockers.any { it.contains("Editor ownership") })
         assertEquals(hash("base".toByteArray()), review.sha256)
-        assertTrue(review.blockers.any { it.contains("No durable release receipt") })
+        assertTrue(review.blockers.any { it.contains("Clean up old versions") })
     }
 
     @Test fun resolvingRequiresExplicitAcknowledgementAndPreservesAllVersions() = fixture {
