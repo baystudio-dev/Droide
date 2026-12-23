@@ -101,8 +101,8 @@ class ProviderTransportSchemaTest {
                             "", MODEL, request(JsonArray(emptyList()))) { events += it }
                     } }
                 }
-                assertEquals("Each actual retry must belong to the policy on $protocol", 3, fixture.requests.size)
-                assertEquals(2, events.filterIsInstance<LlmStreamEvent.RetryScheduled>().size)
+                assertEquals("Each actual retry must belong to the policy on $protocol", 1 + ProviderRetryPolicy.MAX_RETRIES, fixture.requests.size)
+                assertEquals(ProviderRetryPolicy.MAX_RETRIES, events.filterIsInstance<LlmStreamEvent.RetryScheduled>().size)
                 assertTrue(events.all { it is LlmStreamEvent.RetryScheduled })
             }
         }

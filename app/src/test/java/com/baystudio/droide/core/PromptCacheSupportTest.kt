@@ -102,6 +102,39 @@ class PromptCacheSupportTest {
             assertEquals(1,native.getValue("tools").jsonArray.size)
         }
     }
+    private fun turn(role: String, content: String, more: JsonObjectBuilder.() -> Unit = {}) = buildJsonObject { put("role", role); put("content", content); more() }
+    private fun toolCall(id: String) = turn("assistant", "") { put("tool_calls", buildJsonArray { add(buildJsonObject {
+        put("id", id); put("type", "function"); put("function", buildJsonObject { put("name", "droide_help"); put("arguments", "{}") }) }) }) }
+    private fun toolResult(id: String) = turn("tool", "result $id") { put("tool_call_id", id) }
+    private val conversation = listOf(turn("user", "Fix it"), toolCall("a"), toolResult("a"), toolCall("b"), toolResult("b"))
+
+    @Test fun conversationIsCachedUpToItsNewestResultAndTheOneBefore() {
+        val request = AgentRequestSupport.build(config(), composed(), conversation, tools)
+        val native = Json.parseToJsonElement(AnthropicMessagesAdapter.encodeRequest(request.toString(), true, Json)).jsonObject
+        assertFalse("Only blocks carry the mark on the native API", "cache_control" in native)
+        val messages = native.getValue("messages").jsonArray.map { it.jsonObject }
+        assertEquals(listOf(false, false, true, false, true), messages.map { "cache_control" in it.getValue("content").jsonArray.last().jsonObject })
+        assertEquals("result b", messages.last().getValue("content").jsonArray.last().jsonObject.getValue("content").jsonPrimitive.content)
+        assertEquals("The API allows four marks", 4, Regex("\"cache_control\"").findAll(native.toString()).count())
+        // The next step repeats the marked prefix byte for byte, so the provider can reuse it.
+        val next = AgentRequestSupport.build(config(), composed(), conversation + toolCall("c") + toolResult("c"), tools)
+        val nextMessages = Json.parseToJsonElement(AnthropicMessagesAdapter.encodeRequest(next.toString(), true, Json)).jsonObject.getValue("messages").jsonArray
+        fun unmarked(value: JsonElement): JsonElement = when (value) {
+            is JsonObject -> JsonObject((value - "cache_control").mapValues { unmarked(it.value) })
+            is JsonArray -> JsonArray(value.map(::unmarked)); else -> value
+        }
+        assertEquals(messages.map(::unmarked), nextMessages.take(messages.size).map(::unmarked))
+        assertTrue("The former end stays marked", "cache_control" in nextMessages[4].jsonObject.getValue("content").jsonArray.last().jsonObject)
+    }
+
+    @Test fun onlyProvidersThatNeedTheMarkReceiveIt() {
+        val router = AgentRequestSupport.build(config("openrouter", "anthropic/claude-sonnet-4"), composed(), conversation, tools)
+        assertEquals("ephemeral", router.getValue("cache_control").jsonObject.getValue("type").jsonPrimitive.content)
+        assertEquals("Conversation text stays as it was", conversation, router.getValue("messages").jsonArray.drop(1))
+        for ((provider, model) in listOf("openrouter" to "openai/gpt-5", "openai" to "gpt-5", "custom.proxy" to "anthropic/claude-sonnet-4"))
+            assertFalse("$provider $model", "cache_control" in AgentRequestSupport.build(config(provider, model), composed(), conversation, tools))
+    }
+
     @Test fun requestWideBudgetLeavesExistingMarkersRoomAndFallsBackWithoutDroppingText() {
         val marked=buildJsonObject { put("cache_control",buildJsonObject { put("type","ephemeral") }) }
         val original=composed()

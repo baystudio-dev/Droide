@@ -33,9 +33,10 @@ internal object AgentRequestSupport {
         val request = buildJsonObject {
         put("model", modelId)
         ReasoningSupport.apply(this, config.providerId, modelId, config.reasoningEffort)
-        val system = PromptCacheSupport.systemMessage(config, systemText, enabledTools,
-            availableBreakpoints = PromptCacheSupport.availableBreakpoints(history, enabledTools))
+        val breakpoints = PromptCacheSupport.availableBreakpoints(history, enabledTools)
+        val system = PromptCacheSupport.systemMessage(config, systemText, enabledTools, availableBreakpoints = breakpoints)
         put("messages", JsonArray(listOf(system) + history))
+        if (breakpoints > 2) PromptCacheSupport.conversation(config, history, enabledTools)?.let { put("cache_control", it) }
         if (enabledTools != null) {
             put("tools", enabledTools)
             put("tool_choice", "auto")

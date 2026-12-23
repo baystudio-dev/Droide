@@ -13,8 +13,8 @@ import kotlinx.serialization.json.*
 /** Only retries an explicit non-2xx HTTP response before streaming emits anything. Never retries network
  * ambiguity, partially streamed output or Agent tool execution. */
 internal object ProviderRetryPolicy {
-    const val MAX_RETRIES = 2
-    const val MAX_TOTAL_WAIT_MS = 8_000L
+    const val MAX_RETRIES = 5
+    const val MAX_TOTAL_WAIT_MS = 60_000L
     private const val BASE_MS = 500L
     private const val MAX_JITTER_MS = 200L
     private const val BEYOND_WAIT_BUDGET_MS = MAX_TOTAL_WAIT_MS + 1
@@ -31,7 +31,7 @@ internal object ProviderRetryPolicy {
         retryAfterMs: String? = null,
     ): Long? {
         if (retriesMade !in 0 until MAX_RETRIES || waitedMs !in 0..MAX_TOTAL_WAIT_MS) return null
-        if (status !in setOf(429, 503, 529)) return null
+        if (status !in setOf(429, 502, 503, 504, 529)) return null
         if (ProviderLimitPolicy.accessStatus(status, body) != null) return null
         if (ProviderLimitPolicy.diagnose(status, body)?.blocksImmediateRetry == true) return null
         require(jitterMs in 0..MAX_JITTER_MS)

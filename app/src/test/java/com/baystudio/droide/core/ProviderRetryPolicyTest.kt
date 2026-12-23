@@ -15,8 +15,12 @@ class ProviderRetryPolicyTest {
         val p = ProviderRetryPolicy
         assertEquals(500L, p.nextDelayMs(503, "busy", null, 0, 0, 0))
         assertEquals(1_200L, p.nextDelayMs(503, "busy", null, 1, 500, 200))
-        assertNull(p.nextDelayMs(503, "busy", null, 2, 1_500, 0))
-        assertNull(p.nextDelayMs(503, "busy", null, 0, 7_700, 0))
+        // A busy provider gets about fifteen seconds before the task stops.
+        assertEquals(listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L), (0..4).map { p.nextDelayMs(503, "busy", null, it, 0, 0) })
+        assertNull(p.nextDelayMs(503, "busy", null, 5, 15_500, 0))
+        assertNull(p.nextDelayMs(503, "busy", null, 0, 59_700, 0))
+        assertEquals(500L, p.nextDelayMs(502, "bad gateway", null, 0, 0, 0))
+        assertEquals(500L, p.nextDelayMs(504, "gateway timeout", null, 0, 0, 0))
         assertEquals(500L, p.nextDelayMs(529, "overloaded", null, 0, 0, 0))
     }
 
@@ -29,7 +33,8 @@ class ProviderRetryPolicyTest {
         val now = Instant.parse("2026-10-08T08:00:00Z")
         val future = DateTimeFormatter.RFC_1123_DATE_TIME.format(now.plusSeconds(5).atZone(ZoneOffset.UTC))
         assertEquals(5_000L, p.nextDelayMs(503, "busy", future, 0, 0, 0, now.toEpochMilli()))
-        val distant = DateTimeFormatter.RFC_1123_DATE_TIME.format(now.plusSeconds(25).atZone(ZoneOffset.UTC))
+        assertEquals(45_000L, p.nextDelayMs(429, "rate limit", "45", 0, 0, 0))
+        val distant = DateTimeFormatter.RFC_1123_DATE_TIME.format(now.plusSeconds(75).atZone(ZoneOffset.UTC))
         assertNull(p.nextDelayMs(503, "busy", distant, 0, 0, 0, now.toEpochMilli()))
     }
 
@@ -51,7 +56,7 @@ class ProviderRetryPolicyTest {
         assertEquals(1_501L, p.nextDelayMs(429, retryInfo, null, 0, 0))
         assertEquals(2_501L, p.nextDelayMs(503, "busy", null, 0, 0, retryAfterMs = "2500.1"))
         assertEquals(3_000L, p.nextDelayMs(503, retryInfo, "3", 0, 0, retryAfterMs = "1000"))
-        assertNull(p.nextDelayMs(429, retryInfo.replace("1.500000001s", "60s"), null, 0, 0))
+        assertNull(p.nextDelayMs(429, retryInfo.replace("1.500000001s", "90s"), null, 0, 0))
         assertNull(p.nextDelayMs(503, "busy", "92233720368547758080", 0, 0))
         assertNull(p.nextDelayMs(503, "busy", null, 0, 0, retryAfterMs = "9".repeat(120)))
         assertEquals(500L, p.nextDelayMs(503, "busy", null, 0, 0, retryAfterMs = "invalid"))

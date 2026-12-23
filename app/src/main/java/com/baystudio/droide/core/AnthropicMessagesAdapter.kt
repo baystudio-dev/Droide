@@ -38,7 +38,7 @@ internal object AnthropicMessagesAdapter {
             put("model", model)
             put("max_tokens", resolvedMaxTokens(root, thinking, providerId, model))
             if (system != null) put("system", system)
-            put("messages", messages)
+            put("messages", if ("cache_control" in root) PromptCacheSupport.markConversation(messages, system) else messages)
             convertTools(root["tools"] as? JsonArray)?.let { tools ->
                 put("tools", tools)
                 when (val choice = root["tool_choice"]) {
