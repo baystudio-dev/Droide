@@ -26,7 +26,11 @@ internal data class ExportJobState(
     val sourceLabel: String = "",
     val providerAuthority: String = "",
     val retainedCapture: Boolean = false,
-) { val terminal: Boolean get() = phase.terminal }
+) {
+    val terminal: Boolean get() = phase.terminal
+    /** One finished outcome of one job; a later outcome or job is news again. */
+    val resultKey: String? get() = if (terminal) "$id:${phase.name}" else null
+}
 
 /** One schema validator for history, active writes and startup pointer classification. */
 internal class ExportStateProperties : Properties() {

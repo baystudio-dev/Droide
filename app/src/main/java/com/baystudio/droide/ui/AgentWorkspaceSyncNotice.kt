@@ -38,7 +38,11 @@ internal fun AgentWorkspaceSyncNotice(state: WorkspaceAgentSyncState, busy: Bool
     TextButton(onClick = { details = true }, modifier = Modifier.semantics {
         contentDescription = if (needsAttention) "Review CLI files. ${state.label}" else "Review CLI files"
     }, colors = ButtonDefaults.textButtonColors(
-        contentColor = if (needsAttention) DroideColors.Error else MaterialTheme.colorScheme.primary,
+        contentColor = when {
+            state.phase == WorkspaceAgentSyncPhase.INTERRUPTED -> DroideColors.Error
+            needsAttention -> DroideColors.Warning
+            else -> MaterialTheme.colorScheme.primary
+        },
     )) { Text(filesLabel, maxLines = 1) }
     if (chooseEarlier && onEarlier != null) AlertDialog(
         onDismissRequest = { chooseEarlier = false },

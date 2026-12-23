@@ -28,6 +28,7 @@ internal fun ComposeContentTestRule.TestFileExplorer(
     onExportStatus: (() -> Unit)? = null,
     exportStatusLabel: String? = null,
     onDismissExportStatus: (() -> Unit)? = null,
+    onExportStatusShown: () -> Unit = {},
     preparePathMutation: suspend (List<String>) -> Unit = {},
     onSaveAll: (() -> Unit)? = null,
 ) {
@@ -49,5 +50,6 @@ internal fun ComposeContentTestRule.TestFileExplorer(
     DisposableEffect(refresh) { onDispose { refresh.detach(lease); refresh.close() } }
     FileExplorer(files, state, refresh, lease, onOpen, canMutatePath, onRenamed, imports = imports, onExport = onExport,
         onExportStatus = onExportStatus, exportStatusLabel = exportStatusLabel, onDismissExportStatus = onDismissExportStatus,
+        onExportStatusShown = onExportStatusShown,
         preparePathMutation = preparePathMutation, onSaveAll = onSaveAll)
 }

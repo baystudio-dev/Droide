@@ -34,6 +34,7 @@ internal data class ExplorerExportActions(
     val showStatus: (() -> Unit)?,
     val statusLabel: String?,
     val dismissStatus: (() -> Unit)?,
+    val statusShown: () -> Unit = {},
 )
 
 private data class ExportConfiguration(
@@ -70,7 +71,8 @@ internal fun rememberExplorerExportUi(
     val job by ExportController.state.collectAsState()
     val openRequest by ExportController.openRequest.collectAsState()
     var opened by remember { mutableStateOf(false) }
-    var dismissedStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    val acknowledged by ExportController.acknowledged.collectAsState()
+    var shownResult by remember { mutableStateOf<String?>(null) }
     var configuration by remember(admission) { mutableStateOf<ExportConfiguration?>(null) }
     var picker by remember { mutableStateOf<ExportPickerRequest?>(null) }
     var destination by remember { mutableStateOf<ExportPickedDestination?>(null) }
@@ -347,12 +349,26 @@ internal fun rememberExplorerExportUi(
             dismissButton = { TextButton(enabled = !busy, onClick = { discardJobId = null }) { Text(stringResource(R.string.ui_keep)) } },
         )
     }
-    val statusKey = job?.let { "${it.id}:${it.phase.name}" }
-    val statusVisible = statusKey != null && statusKey != dismissedStatus
+    // An outcome that needs no action is told once: it stays here until closed, but never greets a later visit.
+    val statusShown: () -> Unit = {
+        job?.takeIf { resumed && exportNeedsOnlyOneNotice(it) }?.let { finished ->
+            shownResult = finished.resultKey
+            ExportController.acknowledge(context, finished)
+        }
+    }
+    if (opened) LaunchedEffect(job?.resultKey, resumed) { statusShown() }
+    val current = job
+    val result = current?.resultKey
+    val visible = current?.takeIf { result == null || result != acknowledged || result == shownResult }
     return ExplorerExportActions(open, if (job != null || configuration != null || error != null) ({ opened = true }) else null,
-        job?.takeIf { statusVisible }?.let { exportPhaseLabel(it.phase) },
-        if (statusVisible && job?.terminal == true) ({ dismissedStatus = statusKey }) else null)
+        visible?.let { exportPhaseLabel(it.phase) },
+        if (visible?.terminal == true) ({ shownResult = null; ExportController.acknowledge(context, visible) }) else null,
+        statusShown)
 }
+
+/** Failed or partial output and a retained private copy stay announced until the user closes them. */
+internal fun exportNeedsOnlyOneNotice(job: ExportJobState): Boolean =
+    job.phase in setOf(ExportJobPhase.COMPLETED_VERIFIED, ExportJobPhase.CANCELLED) && !job.retainedCapture
 
 internal fun exportNeedsPriorResolution(job: ExportJobState?): Boolean =
     job != null && (!job.terminal || job.retainedCapture)

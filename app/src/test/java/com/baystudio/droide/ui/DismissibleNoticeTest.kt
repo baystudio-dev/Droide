@@ -23,6 +23,17 @@ import org.robolectric.annotation.Config
 class DismissibleNoticeTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun aNextStepForTheUserIsNotDrawnAsAnError() {
+        var message by mutableStateOf(CliNextStep.QUEUE_FULL)
+        compose.setContent { DroideTheme { ExternalAgentConnectionNotice(message, "Read-only preview") } }
+        for (step in listOf(CliNextStep.QUEUE_FULL, CliNextStep.INPUTS_PAUSED, CliNextStep.NOT_RESUMABLE, "Read-only preview")) {
+            compose.runOnIdle { message = step }
+            compose.onNodeWithText(step).assertTextColor(DroideColors.Warning)
+        }
+        compose.runOnIdle { message = "Sign in is required" }
+        compose.onNodeWithText("Sign in is required").assertTextColor(DroideColors.Error)
+    }
+
     @Test fun dismissalSurvivesStateRestoreButChangedMessageAndOwnerReappear() {
         var message by mutableStateOf("First failure")
         var owner by mutableStateOf("project-one")

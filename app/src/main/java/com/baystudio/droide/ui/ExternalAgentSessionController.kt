@@ -652,7 +652,7 @@ internal class ExternalAgentSessionController(
         if (!recoveredPending) {
             val archive = recoveryArchive
             if (archive == null) {
-                states[spec.id] = this[spec.id].copy(connectionError = "Pending prompt recovery is starting. Keep this draft and retry.")
+                states[spec.id] = this[spec.id].copy(connectionError = CliNextStep.RECOVERY_STARTING)
                 return false
             }
             recoverPendingInputs(archive)
@@ -713,7 +713,7 @@ internal class ExternalAgentSessionController(
         val agentId = spec.id
         val initial = this[agentId]
         if (initial.historyRestored && initial.sessionId == null) {
-            states[agentId] = initial.copy(connectionError = "This saved conversation has no resumable CLI session. Start a new session to continue working.")
+            states[agentId] = initial.copy(connectionError = CliNextStep.NOT_RESUMABLE)
             return false
         }
         val runId = runIds.getAndIncrement()
@@ -949,7 +949,7 @@ internal class ExternalAgentSessionController(
         }
         if (!force && this[spec.id].historyRestored) return
         if (this[spec.id].historyRestored && this[spec.id].sessionId == null) {
-            states[spec.id] = this[spec.id].copy(connectionError = "This saved conversation has no resumable CLI session. Start a new session to continue working.")
+            states[spec.id] = this[spec.id].copy(connectionError = CliNextStep.NOT_RESUMABLE)
             return
         }
         if (busy || !force && this[spec.id].configuration != null) return
@@ -1014,7 +1014,7 @@ internal class ExternalAgentSessionController(
         if (!admissionOpen() || pendingFinish != null) return true
         if (busy) return true
         if (pendingInputsFor(agentId).isEmpty()) return false
-        states[agentId] = this[agentId].copy(connectionError = "Remove pending inputs before changing the CLI model or Reasoning.")
+        states[agentId] = this[agentId].copy(connectionError = CliNextStep.REMOVE_BEFORE_CHANGE)
         return true
     }
 
@@ -1085,7 +1085,7 @@ internal class ExternalAgentSessionController(
         if (!admissionOpen() || retryPendingFinish()) return
         if (busy) return
         if (pendingInputsFor(spec.id).isNotEmpty()) {
-            states[spec.id] = this[spec.id].copy(connectionError = "Remove pending inputs before starting a new CLI session.")
+            states[spec.id] = this[spec.id].copy(connectionError = CliNextStep.REMOVE_BEFORE_SESSION)
             return
         }
         lifecycle(spec) {
@@ -1257,7 +1257,7 @@ internal class ExternalAgentSessionController(
         val run = activeRun ?: return false
         val state = this[spec.id]
         if (pendingPrompts.size >= 16 || pendingPrompts.sumOf { it.input.text.length }.toLong() + prompt.length > 512_000) {
-            states[spec.id] = state.copy(connectionError = "The pending prompt queue is full. Remove an input or wait; this draft was not sent.")
+            states[spec.id] = state.copy(connectionError = CliNextStep.QUEUE_FULL)
             return false
         }
         val input = AgentPendingInput(id = "plugin-input-${runIds.getAndIncrement()}", text = prompt,
@@ -1316,7 +1316,7 @@ internal class ExternalAgentSessionController(
         val state = this[spec.id]
         if (state.persistenceError != null || next.sessionId == null || next.sessionId != state.sessionId || next.historyId != state.historyId ||
             next.configurationKnown && (next.modelId != state.configuration?.currentModelId || next.reasoningId != state.configuration?.currentReasoningId)) {
-            states[spec.id] = state.copy(connectionError = "Pending inputs are paused because CLI session, model, Reasoning, or history state changed. Review or remove them before continuing.")
+            states[spec.id] = state.copy(connectionError = CliNextStep.INPUTS_PAUSED)
             return
         }
         pendingPrompts = pendingPrompts.filterNot { it.input.id == next.input.id }

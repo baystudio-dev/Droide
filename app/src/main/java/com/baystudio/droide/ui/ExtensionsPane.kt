@@ -987,7 +987,7 @@ private fun ExtensionDetail(
                     onClick = {
                         actions.launch {
                             val result = runSuspendCatching { manager.installer.prepare(item) }
-                            result.onSuccess { prepared -> plan = prepared }
+                            result.onSuccess { prepared -> installMessage = null; plan = prepared }
                                 .onFailure { installMessage = it.message ?: "Could not prepare installation" }
                         }
                     },

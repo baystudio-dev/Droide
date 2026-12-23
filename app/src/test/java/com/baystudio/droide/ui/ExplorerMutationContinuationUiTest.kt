@@ -192,6 +192,17 @@ class ExplorerMutationContinuationUiTest {
         assertEquals(0, calls); assertEquals("A", root.resolve("a.kt").readText())
     }
 
+    @Test fun aFinishedFolderDeleteIsReportedPlainlyAndNotAsAnError() {
+        root.resolve("folder").mkdirs()
+        mount { }
+        openAction("Delete"); confirm("Delete").performClick()
+        val message = "Folder removed from the project. Recovery data is retained; storage has not been reclaimed."
+        await { compose.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+        assertFalse(root.resolve("folder").exists())
+        val reported = compose.onNodeWithText(message).textColor()
+        assertNotEquals(DroideColors.Error, reported); assertNotEquals(DroideColors.Warning, reported)
+    }
+
     @Test fun retainedFolderDeleteExplainsStorageBeforeConfirmation() {
         root.resolve("folder").mkdirs(); var calls = 0
         mount { calls++ }

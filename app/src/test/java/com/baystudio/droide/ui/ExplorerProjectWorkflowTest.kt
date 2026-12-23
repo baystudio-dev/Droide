@@ -576,6 +576,8 @@ class ExplorerProjectWorkflowTest {
         assertEquals("imported bytes", root.resolve("src/download.py").readText())
         assertFalse(root.resolve("download.py").exists())
         assertTrue(opened.isEmpty())
+        awaitText("Imported download.py")
+        compose.onNodeWithText("Imported download.py").assertTextColor(DroideColors.Success)
     }
 
     @Test fun acceptedImportSurvivesFilesPaneDisposalAndShowsProgressWhenReopened() {
@@ -616,6 +618,7 @@ class ExplorerProjectWorkflowTest {
         compose.onNodeWithContentDescription("Import file").performClick()
         compose.runOnIdle { state.selectRoot(); picker.deliver(source) }
         awaitText("A file named download.py already exists here")
+        compose.onNodeWithText("A file named download.py already exists here").assertTextColor(DroideColors.Error)
         assertEquals("keep existing", root.resolve("src/download.py").readText())
         assertFalse(root.resolve("download.py").exists())
     }
@@ -630,6 +633,8 @@ class ExplorerProjectWorkflowTest {
         compose.onNodeWithContentDescription("Import file").performClick()
         compose.runOnIdle { state.selectRoot(); picker.deliver(source) }
         awaitText("Imported locally at src/download.py; synchronization pending. Refresh; do not import again.")
+        compose.onNodeWithText("Imported locally at src/download.py; synchronization pending. Refresh; do not import again.")
+            .assertTextColor(DroideColors.Warning)
         await { state.children["src"]?.any { it.path == "src/download.py" } == true }
         assertEquals("exact imported original", root.resolve("src/download.py").readText())
         assertEquals("src", state.activeDirectory)

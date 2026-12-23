@@ -12,10 +12,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+/** What the user can do next. Nothing has failed, so these are not drawn as errors. */
+internal object CliNextStep {
+    const val RECOVERY_STARTING = "Pending prompt recovery is starting. Keep this draft and retry."
+    const val NOT_RESUMABLE = "This saved conversation has no resumable CLI session. Start a new session to continue working."
+    const val REMOVE_BEFORE_CHANGE = "Remove pending inputs before changing the CLI model or Reasoning."
+    const val REMOVE_BEFORE_SESSION = "Remove pending inputs before starting a new CLI session."
+    const val QUEUE_FULL = "The pending prompt queue is full. Remove an input or wait; this draft was not sent."
+    const val INPUTS_PAUSED = "Pending inputs are paused because CLI session, model, Reasoning, or history state changed. " +
+        "Review or remove them before continuing."
+    private val all = setOf(RECOVERY_STARTING, NOT_RESUMABLE, REMOVE_BEFORE_CHANGE,
+        REMOVE_BEFORE_SESSION, QUEUE_FULL, INPUTS_PAUSED)
+    operator fun contains(message: String?): Boolean = message in all
+}
+
 @Composable
-internal fun ExternalAgentConnectionNotice(error: String?) {
+internal fun ExternalAgentConnectionNotice(error: String?, readOnlyReason: String? = null) {
     WorkspaceNotice("agent.connection", remember(error) { error?.take(2_000) }, owner = LocalAgentNoticeOwner.current,
-        color = DroideColors.Error, identity = error)
+        color = if (error in CliNextStep || error == readOnlyReason) DroideColors.Warning else DroideColors.Error, identity = error)
 }
 
 @Composable

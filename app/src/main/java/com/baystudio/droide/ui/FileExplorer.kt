@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -53,11 +54,12 @@ fun FileExplorer(
     onExportStatus: (() -> Unit)? = null,
     exportStatusLabel: String? = null,
     onDismissExportStatus: (() -> Unit)? = null,
+    onExportStatusShown: () -> Unit = {},
     preparePathMutation: suspend (List<String>) -> Unit = {},
     onSaveAll: (() -> Unit)? = null,
 ) {
     key(files.root.absolutePath, state) {
-        WorkspaceFileExplorer(files, state, refreshController, refreshLease, onOpen, canMutatePath, onRenamed, onDeleted, safLinked, onReconcileSaf, imports, onBeforeImport, onExport, onExportStatus, exportStatusLabel, onDismissExportStatus, preparePathMutation, onSaveAll)
+        WorkspaceFileExplorer(files, state, refreshController, refreshLease, onOpen, canMutatePath, onRenamed, onDeleted, safLinked, onReconcileSaf, imports, onBeforeImport, onExport, onExportStatus, exportStatusLabel, onDismissExportStatus, onExportStatusShown, preparePathMutation, onSaveAll)
     }
 }
 
@@ -81,6 +83,7 @@ private fun WorkspaceFileExplorer(
     onExportStatus: (() -> Unit)?,
     exportStatusLabel: String?,
     onDismissExportStatus: (() -> Unit)?,
+    onExportStatusShown: () -> Unit,
     preparePathMutation: suspend (List<String>) -> Unit,
     onSaveAll: (() -> Unit)?,
 ) {
@@ -103,7 +106,7 @@ private fun WorkspaceFileExplorer(
     var dialogError by remember { mutableStateOf<String?>(null) }
     var searchBusy by remember(workspaceKey) { mutableStateOf(false) }
     var err by remember(workspaceKey) { mutableStateOf<String?>(null) }
-    var mutationNotice by remember(workspaceKey) { mutableStateOf<String?>(null) }
+    var mutationNotice by remember(workspaceKey) { mutableStateOf<ExplorerActionNotice?>(null) }
     var syncMessage by remember(workspaceKey) { mutableStateOf<String?>(null) }
     var syncBusy by remember(workspaceKey) { mutableStateOf(false) }
     var showNewFile by remember(workspaceKey) { mutableStateOf(false) }
@@ -207,6 +210,8 @@ private fun WorkspaceFileExplorer(
 
     fun mutate(block: suspend () -> Unit) {
         if (mutationBusy) return
+        // An earlier failure would otherwise keep hiding what this action reports.
+        err = null
         mutationNotice = null
         state.importNotice = null
         mutationBusy = true
@@ -564,6 +569,7 @@ private fun WorkspaceFileExplorer(
             }
             if (safLinked) Text(syncMessage ?: stringResource(R.string.ui_linked_folder_refresh_reconciles_external_an), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = if (syncMessage?.contains("pending/conflict") == true) MaterialTheme.colorScheme.error else DroideColors.Muted)
             if (exportStatusLabel != null && onExportStatus != null) {
+                LaunchedEffect(exportStatusLabel, searchVisible) { onExportStatusShown() }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onExportStatus, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                         Icon(Icons.Default.Download, null, Modifier.size(16.dp))
@@ -626,8 +632,10 @@ private fun WorkspaceFileExplorer(
             }
             if (err != null) DismissibleNotice(err.orEmpty(), color = DroideColors.Error, ownerKey = state)
             else {
-                WorkspaceNotice("explorer.import", state.importNotice, color = DroideColors.Error)
-                if (state.importNotice == null) mutationNotice?.let { DismissibleNotice(it, color = DroideColors.Error, ownerKey = state) }
+                WorkspaceNotice("explorer.import", state.importNotice, color = importNoticeColor(state))
+                if (state.importNotice == null) mutationNotice?.let {
+                    DismissibleNotice(it.message, color = if (it.pending) DroideColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant, ownerKey = state)
+                }
             }
             WorkspaceNotice("explorer.move", state.moveNotice, color = DroideColors.Warning)
             WorkspaceNotice("explorer.refresh", state.refreshNotice)
@@ -848,7 +856,7 @@ private fun WorkspaceFileExplorer(
                         null
                     } catch (saved: ProjectFileSyncException) { saved }
                     refreshLocalTreeAfterMutation(); searchRevision++; showNewFile = false; newName = ""
-                    syncPending?.let { err = savedFileSyncMessage(it) }
+                    syncPending?.let { mutationNotice = ExplorerActionNotice(savedFileSyncMessage(it), pending = true) }
                     openPath(path)
                 }
             }) { Text(stringResource(R.string.ui_create)) }
@@ -885,7 +893,8 @@ private fun WorkspaceFileExplorer(
                     }
                     refreshLocalTreeAfterMutation(); searchRevision++; showNewFolder = false; newName = ""
                     state.selectEntry(FileEntry(path, true, 0L, 0L)); state.expandedPaths = (state.expandedPaths + path).distinct()
-                    syncPending?.let { mutationNotice = "Folder /${it.relativePath} is available. Workspace sync is pending; do not repeat creation." }
+                    syncPending?.let { mutationNotice = ExplorerActionNotice(
+                        "Folder /${it.relativePath} is available. Workspace sync is pending; do not repeat creation.", pending = true) }
                 }
             }) { Text(stringResource(R.string.ui_create)) }
         },
@@ -960,7 +969,8 @@ private fun WorkspaceFileExplorer(
                         if (state.activeDirectory == target.path || state.activeDirectory.startsWith("${target.path}/")) state.activeDirectory = target.path.substringBeforeLast('/', "")
                         onDeleted(target.path); refreshLocalTreeAfterMutation(); searchRevision++
                         showDelete = null
-                        if (target.isDir && !safLinked) mutationNotice = "Folder removed from the project. Recovery data is retained; storage has not been reclaimed."
+                        if (target.isDir && !safLinked) mutationNotice = ExplorerActionNotice(
+                            "Folder removed from the project. Recovery data is retained; storage has not been reclaimed.")
                     }
                 }) { Text(stringResource(R.string.ui_delete)) }
             },
@@ -968,6 +978,18 @@ private fun WorkspaceFileExplorer(
         )
     }
 }
+
+/** A finished file action. [pending] means the project is correct but a copy elsewhere still has to catch up. */
+private data class ExplorerActionNotice(val message: String, val pending: Boolean = false)
+
+@Composable
+private fun importNoticeColor(state: ExplorerWorkspaceState): Color =
+    when (state.lastImportResult?.takeIf { it.message == state.importNotice }?.status) {
+        WorkspaceImportResultStatus.IMPORTED -> DroideColors.Success
+        WorkspaceImportResultStatus.SYNC_PENDING -> DroideColors.Warning
+        WorkspaceImportResultStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> DroideColors.Error
+    }
 
 private fun savedFileSyncMessage(saved: ProjectFileSyncException): String =
     "Saved /${saved.relativePath}. Workspace sync is pending; the project file is available."

@@ -140,4 +140,50 @@ class ExplorerExportMenuTest {
         assertEquals(before, journal.history())
     }
 
+    @Test fun aFinishedExportIsToldOnceWhileAFailureWaitsToBeClosed() {
+        val app = RuntimeEnvironment.getApplication()
+        ExportController.initialize(app)
+        @Suppress("UNCHECKED_CAST")
+        val flow = ExportController.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+            .get(ExportController) as MutableStateFlow<ExportJobState?>
+        val done = ExportJobState("finished-job", "epoch", ExportJobPhase.COMPLETED_VERIFIED)
+        flow.value = done.copy(phase = ExportJobPhase.WRITING)
+        val files = FileRepository(root)
+        val state = ExplorerWorkspaceState()
+        val documents = object : WorkspaceDocumentAuthority {
+            override suspend fun snapshot(path: String): WorkspaceDocumentSnapshot? = null
+            override suspend fun snapshots(): List<WorkspaceDocumentSnapshot> = emptyList()
+        }
+        val admission = ExportSourceAdmission("once-test", root, documents, {})
+        var visit by mutableIntStateOf(0)
+        compose.setContent { DroideTheme { Box(Modifier.size(360.dp, 640.dp)) { key(visit) {
+            val actions = rememberExplorerExportUi(admission, "Workspace", false,
+                saveScope = { EditorSaveReport() }, captureEditor = {})
+            compose.TestFileExplorer(files, state, onOpen = {}, onExport = actions.open,
+                onExportStatus = actions.showStatus, exportStatusLabel = actions.statusLabel,
+                onDismissExportStatus = actions.dismissStatus, onExportStatusShown = actions.statusShown)
+        } } } }
+        compose.onNodeWithText("Writing export").assertExists()
+        compose.runOnIdle { flow.value = done }
+        compose.onNodeWithText("Completed · bytes verified").assertExists()
+        assertEquals(done.resultKey, ExportController.acknowledged.value)
+        compose.runOnIdle { visit++ }
+        compose.onNodeWithText("Completed · bytes verified").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Explorer options").performClick()
+        compose.onNodeWithText("Export status").assertIsEnabled()
+
+        val failed = done.copy(id = "failed-job", phase = ExportJobPhase.FAILED)
+        compose.runOnIdle { flow.value = failed }
+        compose.onNodeWithText("Export failed").assertExists()
+        compose.runOnIdle { visit++ }
+        compose.onNodeWithText("Export failed").assertExists()
+        compose.onNodeWithContentDescription("Dismiss export status").performClick()
+        compose.runOnIdle { visit++ }
+        compose.onNodeWithText("Export failed").assertDoesNotExist()
+
+        compose.runOnIdle { flow.value = done.copy(id = "retained-job", retainedCapture = true) }
+        compose.runOnIdle { visit++ }
+        compose.onNodeWithText("Completed · bytes verified").assertExists()
+    }
+
 }

@@ -668,7 +668,7 @@ fun AgentPane(
                 retainedRecovery?.let { AgentRetainedRecoveryDialog(it) }
             }
             if (usingExternalAgent) {
-                ExternalAgentConnectionNotice(externalState.connectionError)
+                ExternalAgentConnectionNotice(externalState.connectionError, externalState.historyWindow?.readOnlyReason)
                 WorkspaceNotice("agent.cli-persistence", externalState.persistenceError, color = DroideColors.Error, owner = noticeOwner)
             }
             if (usingExternalAgent && hasUnsavedEditorText()) {

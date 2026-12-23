@@ -104,6 +104,7 @@ class ExportControllerLifecycleIntegrationTest {
         listOf("journal", "pending", "destination", "worker", "workerCompletion").forEach { setField(it, null) }
         (field("mutableState") as MutableStateFlow<ExportJobState?>).value = null
         (field("mutableOpenRequest") as MutableStateFlow<Long>).value = 0
+        (field("mutableAcknowledged") as MutableStateFlow<String?>).value = null
         setField("cancellation", false); setField("interrupted", false); setField("lastProgress", 0L)
     }
     private fun barrier() = Barrier().also { barriers += it }
@@ -287,6 +288,19 @@ class ExportControllerLifecycleIntegrationTest {
         assertNull(field("pending")); assertNull(field("worker")); assertEquals(0, provider.writes.get())
         clearController(); ExportController.initialize(context)
         assertEquals(ExportJobPhase.INTERRUPTED, ExportController.state.value!!.phase)
+    }
+
+    @Test fun aClosedResultStaysClosedInTheNextSessionAndANewOneIsNews() = runBlocking {
+        val id = enqueue()
+        assertTrue(launch(id)); finished()
+        val done = ExportController.state.value!!
+        assertTrue(done.terminal); assertNull(ExportController.acknowledged.value)
+        ExportController.acknowledge(context, done)
+        clearController(); ExportController.initialize(context)
+        assertEquals(id, ExportController.state.value!!.id)
+        assertEquals(done.resultKey, ExportController.acknowledged.value)
+        assertNotEquals(done.resultKey, done.copy(phase = ExportJobPhase.INTERRUPTED).resultKey)
+        assertNull("Running work has no result to close", done.copy(phase = ExportJobPhase.WRITING).resultKey)
     }
 
     @Test fun journalFailureIsVisibleAndRecoveryNeverAutomaticallyReplays() = runBlocking {

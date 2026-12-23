@@ -19,6 +19,17 @@ internal object ExportController {
     val state: StateFlow<ExportJobState?> = mutableState
     private val mutableOpenRequest = MutableStateFlow(0L)
     val openRequest: StateFlow<Long> = mutableOpenRequest
+    private val mutableAcknowledged = MutableStateFlow<String?>(null)
+    /** The result the user has already seen or closed. The journal keeps the record itself. */
+    val acknowledged: StateFlow<String?> = mutableAcknowledged
+    fun acknowledge(context: Context, job: ExportJobState) {
+        val key = job.resultKey ?: return
+        if (mutableAcknowledged.value == key) return
+        mutableAcknowledged.value = key
+        acknowledgements(context).edit().putString("result", key).apply()
+    }
+    private fun acknowledgements(context: Context) =
+        context.applicationContext.getSharedPreferences("export_acknowledgements", Context.MODE_PRIVATE)
     fun requestOpen(id: String, epoch: String) {
         val current = state.value ?: return
         if (current.id == id && current.epoch == epoch && ApplicationWorkAdmission.isCurrentOpen(epoch))
@@ -65,6 +76,7 @@ internal object ExportController {
             checkCancelled()
             pointerAuthority = owner
             journal = store
+            mutableAcknowledged.value = acknowledgements(context).getString("result", null)
             mutableState.value = restored
         } catch (failure: Throwable) {
             owner.close()

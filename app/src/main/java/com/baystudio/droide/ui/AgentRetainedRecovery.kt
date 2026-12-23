@@ -200,7 +200,7 @@ internal class AgentRetainedRecoveryController(
             versionReview = null, conflictReview = null, destination = "", notice = notice)
         return try { completed.copy(page = actions.list(null)) }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { completed.copy(error = "Recovery status was saved. Refresh to reload the list.") }
+        catch (_: Exception) { completed.copy(notice = "$notice\nRecovery status was saved. Refresh to reload the list.") }
     }
 
     fun inspect(item: MirrorRetainedRecovery.Item) {

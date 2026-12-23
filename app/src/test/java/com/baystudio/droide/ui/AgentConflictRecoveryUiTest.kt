@@ -176,8 +176,11 @@ class AgentConflictRecoveryUiTest {
         failReload = true
         show(); reviewVersion()
         compose.onNodeWithText("Acknowledge reviewed version").performScrollTo().performClick()
-        compose.onNodeWithText("Recovery status was saved. Refresh to reload the list.").assertExists()
-        compose.onNodeWithText("Version review saved. Retained bytes were kept; later changes will need review again.").assertExists()
-        compose.runOnIdle { assertEquals(1, acknowledgements); assertNull(controller.state.versionReview) }
+        compose.onNodeWithText("Version review saved. Retained bytes were kept; later changes will need review again." +
+            "\nRecovery status was saved. Refresh to reload the list.").assertExists()
+        compose.runOnIdle {
+            assertEquals(1, acknowledgements); assertNull(controller.state.versionReview)
+            assertNull("A saved review is not an error", controller.state.error)
+        }
     }
 }

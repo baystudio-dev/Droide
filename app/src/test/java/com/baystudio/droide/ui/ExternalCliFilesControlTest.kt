@@ -25,6 +25,7 @@ class ExternalCliFilesControlTest {
  @Test fun pendingCountIsVisibleAndBusyReviewCannotBeSubmitted() {
   var calls=0
   compose.setContent { DroideTheme { AgentWorkspaceSyncNotice(WorkspaceAgentSyncState(phase=WorkspaceAgentSyncPhase.PENDING,sourceRoot="/project",pendingCount=3),true,{ calls++ }) } }
+  compose.onNodeWithText("Files (3)", useUnmergedTree = true).assertTextColor(DroideColors.Warning)
   compose.onNodeWithText("Files (3)").performClick()
   compose.onNodeWithText("Review files").assertIsNotEnabled()
   compose.runOnIdle { assertEquals(0,calls) }
