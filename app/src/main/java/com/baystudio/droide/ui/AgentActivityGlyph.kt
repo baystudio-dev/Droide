@@ -52,7 +52,7 @@ internal val AgentActivityKind.glyph: AgentActivityGlyphShape
         AgentActivityKind.RESPONDING -> AgentActivityGlyphShape.LINES
         AgentActivityKind.READING -> AgentActivityGlyphShape.PAGE
         AgentActivityKind.SEARCHING -> AgentActivityGlyphShape.SEARCH
-        AgentActivityKind.WEB_SEARCH -> AgentActivityGlyphShape.GLOBE
+        AgentActivityKind.WEB_SEARCH, AgentActivityKind.WEB_PAGE -> AgentActivityGlyphShape.GLOBE
         AgentActivityKind.EDITING -> AgentActivityGlyphShape.PENCIL
         AgentActivityKind.COMMAND -> AgentActivityGlyphShape.PROMPT
         AgentActivityKind.TOOL -> AgentActivityGlyphShape.WRENCH

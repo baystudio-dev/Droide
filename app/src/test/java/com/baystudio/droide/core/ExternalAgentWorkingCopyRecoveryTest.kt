@@ -148,10 +148,14 @@ class ExternalAgentWorkingCopyRecoveryTest {
         }
     }
 
-    @Test fun filesystemRecoveryErrorKeepsOriginalRoute() = project {
+    @Test fun interruptedSynchronizationReopensItsCopyAndARecoveryErrorKeepsTheRoute() = project {
         val work = open(host())
         authority(work).prepare("pending", "create", MirrorMetadataAuthority.Node.absent,
             MirrorMetadataAuthority.Node.file(WorkspaceSyncManifest.Entry("a".repeat(64), 420)))
+        assertEquals(work, open(host()))
+        assertTrue(authority(work).pendingOperations().isEmpty())
+
+        File(authority(work).directory, "identity").writeText("damaged")
         assertTrue(runCatching { open(host()) }.isFailure)
         assertEquals(0, AgentWorkspaceCopies(work).latest())
     }

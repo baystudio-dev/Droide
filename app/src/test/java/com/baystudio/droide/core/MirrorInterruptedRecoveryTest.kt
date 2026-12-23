@@ -16,7 +16,7 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class MirrorInterruptedRecoveryTest {
     @get:org.junit.Rule val admission: org.junit.rules.TestRule = ApplicationWorkAdmissionFixture()
-    private class Interrupted : RuntimeException()
+    private class Interrupted : Error("injected process death")
     private class Fixture {
         val root = Files.createTempDirectory("interrupted-mirror-").toFile()
         val source = File(root, "source").apply { mkdir(); resolve("file").writeText("old") }

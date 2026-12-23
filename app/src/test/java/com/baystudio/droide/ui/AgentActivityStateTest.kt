@@ -60,6 +60,17 @@ class AgentActivityStateTest {
         assertEquals("2 tools active", nativeAgentActivity(busy(tool("a"), tool("b"))).detail)
     }
 
+    @Test fun toolsThatReadSearchEditOrOpenPagesAreShownAsThatWork() {
+        val expected = mapOf("lsp_edit" to AgentActivityKind.EDITING, "save_files" to AgentActivityKind.EDITING,
+            "explore_codebase" to AgentActivityKind.SEARCHING, "view_image" to AgentActivityKind.READING,
+            "view_video" to AgentActivityKind.READING, "webfetch" to AgentActivityKind.WEB_PAGE,
+            "git_status" to AgentActivityKind.TOOL, "browser" to AgentActivityKind.TOOL)
+        expected.forEach { (name, kind) -> assertEquals(name, kind, nativeAgentActivity(busy(tool().copy(toolName = name))).kind) }
+        val cli = ExternalAgentActivity().accept(event("page", "in_progress", "fetch"))
+        assertEquals(AgentActivityKind.WEB_PAGE, cli.presentation().kind)
+        assertEquals(AgentActivityKind.WEB_SEARCH.glyph, AgentActivityKind.WEB_PAGE.glyph)
+    }
+
     @Test fun detailsFilterKeepsFailureAndStopRecordsAndStableOriginalIds() {
         val step = AgentStreamPart("step", 1, AgentStreamPartKind.STEP, AgentStreamPartState.COMPLETED)
         val error = step.copy(id = "error", state = AgentStreamPartState.ERROR)

@@ -139,7 +139,7 @@ class MirrorOccupiedAdmissionTest {
         assertEquals("base", File(working, "folder/nested/file").readText())
     }
 
-    @Test fun aProcessArrivingAfterPreflightStillStopsRetirementAndRequiresRecovery() = fixture {
+    @Test fun aProcessArrivingAfterPreflightStopsRetirementAndLeavesNothingOpen() = fixture {
         val operation = deletion()
         var process: Process? = null
         val failure = runCatching { apply(listOf(operation)) { boundary, _ ->
@@ -148,8 +148,10 @@ class MirrorOccupiedAdmissionTest {
         assertTrue(failure is IllegalStateException)
         assertTrue(process!!.isAlive)
         assertEquals("base", File(working, "folder/nested/file").readText())
-        assertEquals(1, store.operations().count { it.phase == MirrorMetadataAuthority.Phase.PREPARED })
-        assertNotNull(runCatching { MirrorWorkingCopyMutations(source, working, store).requireNoInterruptedWork() }.exceptionOrNull())
+        assertTrue(store.pendingOperations().isEmpty())
+        MirrorWorkingCopyMutations(source, working, store).requireNoInterruptedWork()
+        stop(process!!)
+        assertTrue(apply(listOf(operation)).single().applied)
     }
 
     @Test fun anUnoccupiedDirectoryStillRetainsBothVersions() = fixture {

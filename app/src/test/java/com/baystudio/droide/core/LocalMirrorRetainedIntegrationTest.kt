@@ -318,17 +318,19 @@ class LocalMirrorRetainedIntegrationTest {
         assertEquals("base", File(copy, "file").readText())
     }
 
-    @Test fun pendingIntentBlocksRestartedMirrorAndDoesNotResetWorkingCopy() = fixture {
+    @Test fun restartWithdrawsAnUnstartedChangeAndKeepsTheCliEdit() = fixture {
         host("file", "base")
         val mirror = mirror()
         val entry = mirror.baseline().getValue("file")
         store.prepare("file", "delete", MirrorMetadataAuthority.Node.file(entry), MirrorMetadataAuthority.Node.absent)
         cli("file", "CLI")
-        assertNotNull(runCatching { mirror() }.exceptionOrNull())
         assertNotNull(runCatching { mirror.inventory() }.exceptionOrNull())
         assertNotNull(runCatching { mirror.preserveAttachmentConflict("another") }.exceptionOrNull())
-        assertEquals("CLI", File(copy, "file").readText())
         assertEquals(1, operations().count { it.phase == MirrorMetadataAuthority.Phase.PREPARED })
+        assertEquals(setOf("file"), mirror().inventory().keys)
+        assertEquals("CLI", File(copy, "file").readText())
+        assertTrue(operations().all { it.phase == MirrorMetadataAuthority.Phase.APPLIED })
+        assertTrue(store.load().conflicts.isEmpty())
     }
 
     @Test fun symlinkWorkingEntryCannotChangeAnExternalFile() = fixture {

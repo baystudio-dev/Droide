@@ -397,6 +397,28 @@ internal class MirrorMetadataAuthority(
         } }
     }
 
+    /** Operations that a stopped synchronization left open; empty in ordinary use. */
+    fun pendingOperations(): List<Intent> = access { db -> transaction(db) {
+        db.rawQuery("SELECT * FROM operations WHERE phase IN ('PREPARED','RETAINED') ORDER BY id", null).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(readIntent(cursor)) }
+        }
+    } }
+
+    /** Drops open operations that left the working copy as it was. The next synchronization compares those paths again. */
+    fun withdraw(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        access { db -> transaction(db) {
+            readState(db)
+            for (id in ids) {
+                db.execSQL("DELETE FROM operations WHERE id=? AND phase IN ('PREPARED','RETAINED')", arrayOf(id))
+                db.rawQuery("SELECT changes()", null).use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getLong(0) == 1L) { "Recovery state changed concurrently; retained bytes were preserved" }
+                }
+            }
+            db.execSQL("UPDATE meta SET operations_count=operations_count-? WHERE id=1", arrayOf<Any?>(ids.size))
+        } }
+    }
+
     private fun validateTransitions(changes: List<Transition>, allowApplied: Boolean) {
         require(changes.size <= 256) { "Recovery receipt batch exceeds its limit" }
         changes.forEach { change ->
@@ -497,7 +519,7 @@ internal class MirrorMetadataAuthority(
         val state = visitOperations { page ->
             val pending = page.firstOrNull { it.phase == Phase.PREPARED || it.phase == Phase.RETAINED }
             check(pending == null) {
-                "CLI synchronization was interrupted at ${pending?.path}. Working files and prepared/retained versions remain at $directory; resolve recovery before retrying."
+                "CLI synchronization was interrupted at ${pending?.path}. Your project and every CLI version were kept. Reconnect the CLI, or review it under Files."
             }
         }
         check(state.bootstrapPhase == BootstrapPhase.LINKED) {

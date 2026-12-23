@@ -22,6 +22,8 @@ The CLI discovers Droide's IDE tools through MCP `tools/list` and decides how to
 
 Droide reuses the project’s CLI working copy after a clean shutdown. If Android interrupted a session and its process may still write files, Droide opens a separate working copy from the saved project. This applies to external agents in the chat panel. The CLI handles conversation resume through its own ACP transport.
 
+Stopping a CLI, closing Droide or losing the process while project files are being copied does not lock the working copy. The next connection keeps the files that were copied, undoes a half-finished replacement and copies the rest. A project file that changes while it is being copied is left for the next synchronization; the other files continue. Only a path that Droide and the CLI both changed needs review under **Files**.
+
 Open **Files → Earlier CLI copies** to recover unpublished work. Select a copy and choose **Save working copy as TAR** to save its contents under a new project filename. The same dialog lists file versions retained during synchronization. You can export the resulting archive from Explorer.
 
 ## Installation and ownership

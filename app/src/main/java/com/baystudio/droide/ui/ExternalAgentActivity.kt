@@ -64,6 +64,7 @@ internal data class ExternalAgentActivity(
         val kind = if (tool.status == "pending") AgentActivityKind.PREPARING else if (tool.webSearch) AgentActivityKind.WEB_SEARCH else when (tool.kind) {
             "read" -> AgentActivityKind.READING
             "search" -> AgentActivityKind.SEARCHING
+            "fetch" -> AgentActivityKind.WEB_PAGE
             "edit", "delete", "move" -> AgentActivityKind.EDITING
             "execute" -> AgentActivityKind.COMMAND
             else -> AgentActivityKind.TOOL

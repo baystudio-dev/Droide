@@ -376,8 +376,11 @@ internal class LocalAgentWorkspaceProcessHost private constructor(
                     requireEnrollment()
                     val working = copies.working(index)
                     val authority = LocalMirrorAuthorityBootstrap(source, working).prepare()
-                    val view = LocalAgentWorkspaceMirror.openRetained(source, working)
-                    return if (authority.needsSeparateWorkingCopy()) null else view
+                    if (authority.needsSeparateWorkingCopy()) return null
+                    WorkspaceFileMutationLocks.withRoot(working) { guard ->
+                        MirrorWorkingCopyMutations(source, working, authority).settleInterrupted(guard)
+                    }
+                    return LocalAgentWorkspaceMirror.openRetained(source, working)
                 }
                 val selected = select(index) ?: run {
                     requireEnrollment()

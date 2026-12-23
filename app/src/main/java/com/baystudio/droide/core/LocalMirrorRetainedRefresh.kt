@@ -11,8 +11,9 @@ internal class LocalMirrorRetainedRefresh(
     private val working: File,
     private val authority: MirrorMetadataAuthority,
     private val fingerprints: WorkspaceFileFingerprintCache,
+    checkpoint: (String, MirrorMetadataAuthority.Intent) -> Unit = { _, _ -> },
 ) {
-    private val mutations = MirrorWorkingCopyMutations(source, working, authority)
+    private val mutations = MirrorWorkingCopyMutations(source, working, authority, checkpoint)
     private val blocked = linkedSetOf<String>()
     private val conflicts = linkedSetOf<String>()
     private val notices = linkedSetOf<String>()
@@ -20,10 +21,13 @@ internal class LocalMirrorRetainedRefresh(
         private set
     var workingCoverageNotice: String? = null
         private set
+    var postponed = false
+        private set
 
     suspend fun refresh(guard: WorkspaceMutationGuard): String? {
         val bootstrap = LocalMirrorAuthorityBootstrap(source, working)
         bootstrap.readLinkedState(guard, authority)
+        mutations.settleInterrupted(guard)
         mutations.inspectRetainedVersions(guard)
         var state = authority.load()
         blocked += state.conflicts
@@ -157,7 +161,13 @@ internal class LocalMirrorRetainedRefresh(
         if (proposals.isEmpty()) return current
         for (batch in proposals.chunked(20_000)) {
             val results = mutations.apply(guard, current.revision, batch.filterNot { protected(it.path) })
-            for (result in results) result.conflict?.let { conflict(result.path, it) }
+            for (result in results) {
+                result.conflict?.let { conflict(result.path, it) }
+                if (result.postponed) {
+                    postponed = true
+                    notice("Changed while it was being copied, so it follows with the next synchronization: ${result.path}")
+                }
+            }
             current = authority.load()
             blocked += current.conflicts
             conflicts += current.conflicts

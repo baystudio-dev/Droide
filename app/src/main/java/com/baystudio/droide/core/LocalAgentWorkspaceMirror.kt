@@ -30,6 +30,7 @@ internal class LocalAgentWorkspaceMirror private constructor(
     @Volatile private var sourceCoverageNotice: String? = null
     @Volatile private var workingCoverageNotice: String? = null
 
+    internal var refreshCheckpoint: (String, MirrorMetadataAuthority.Intent) -> Unit = { _, _ -> }
     fun synchronizationNotice(): String? = listOfNotNull(metadataNotice, sourceCoverageNotice, workingCoverageNotice)
         .distinct().joinToString("\n").ifEmpty { null }
     // Both indexes live outside the guest mount. Guest-written manifests are never merge authority.
@@ -340,8 +341,13 @@ internal class LocalAgentWorkspaceMirror private constructor(
                 sourceIdentity.requireCurrent()
                 directoryIdentity?.requireCurrent()
                 if (directoryIdentity == null) directoryIdentity = WorkspaceDirectoryIdentity(directory)
-                val refresh = LocalMirrorRetainedRefresh(source, directory, store, fingerprints)
+                var refresh = LocalMirrorRetainedRefresh(source, directory, store, fingerprints, refreshCheckpoint)
                 metadataNotice = refresh.refresh(guard)
+                if (refresh.postponed) {
+                    // One more pass usually catches a file that was saved during the copy; a constant writer waits.
+                    refresh = LocalMirrorRetainedRefresh(source, directory, store, fingerprints, refreshCheckpoint)
+                    metadataNotice = refresh.refresh(guard)
+                }
                 sourceCoverageNotice = refresh.sourceCoverageNotice
                 workingCoverageNotice = refresh.workingCoverageNotice
             }
