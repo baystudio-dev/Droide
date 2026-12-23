@@ -37,8 +37,9 @@ class AgentServiceSmallToolRegressionTest {
                     if (boundary == AgentService.PublicationBoundary.PROVIDER_EVENT || boundary == AgentService.PublicationBoundary.PROVIDER_RESULT)
                         observed += agent.streamState.value.modelActivity
                 }
-                fixture.response = { call, _, _ ->
-                    if (call == 1) {
+                fixture.response = { _, request, _ ->
+                    if (fixture.isTitleRequest(request)) """{"choices":[{"message":{"content":"Create file"},"finish_reason":"stop"}]}"""
+                    else if (fixture.conversationRequests.size == 1) {
                         val arguments = buildJsonObject { put("path", "created.txt"); put("content", "once") }.toString()
                         val tools = buildJsonObject {
                             put("tool_calls", buildJsonArray { add(buildJsonObject {
@@ -69,7 +70,7 @@ class AgentServiceSmallToolRegressionTest {
                         it.message["tool_call_id"] == JsonPrimitive("create-call") })
                     assertTrue(checkpoint.exact.any { it is TypedChatEntry.OwnedAssistant })
                     assertFalse(checkpoint.toString().contains("private phase payload"))
-                    val replay = fixture.requests.last().getValue("messages").jsonArray
+                    val replay = fixture.conversationRequests.last().getValue("messages").jsonArray
                     val native = replay.map { it.jsonObject }.first { it["tool_calls"] != null }
                     assertEquals(privateText, native.getValue("reasoning_content").jsonPrimitive.content)
                     assertFalse(replay.toString().contains("_droide_chat_reasoning"))

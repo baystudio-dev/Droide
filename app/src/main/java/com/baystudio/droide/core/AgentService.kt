@@ -469,9 +469,7 @@ class AgentService(
         // Disk reads and metadata validation must not run inside publishTransaction.
         val restoredTextEdits = sessions.readTextEditEvidence(s)
         val restoredTyped = s.typedChat?.let { checkpoint -> withContext(Dispatchers.IO) {
-            val history = sessions.typedChatResources().history
-            history.verify(checkpoint, s.id)
-            history.reconcileSettledSources(checkpoint, s.id)
+            sessions.typedChatResources().history.reconcileSettledSources(checkpoint, s.id)
         } }
         val preservedTypedEnds = restoredTyped?.let { checkpoint -> withContext(Dispatchers.IO) {
             TypedRestoreForkAnchors.validatedEnds(s.messages,checkNotNull(s.typedChat),checkpoint)

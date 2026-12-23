@@ -176,6 +176,7 @@ class SessionManager(
         }
     }
     private val publicAdmission = AgentPublicContentAdmissionCache()
+    private val typedAdmission = TypedChatAdmission()
     internal var publicContentRegistryOverride: AgentPublicContentRegistry? = null
         set(value) { field = value; publicAdmission.clear() }
     private fun publicRegistry() = publicContentRegistryOverride ?: AgentPublicContentStores.registry(workDir)
@@ -187,6 +188,7 @@ class SessionManager(
             ?: AgentPublicContentStores.forWorkspace(workDir, sessionId, cancelled)
     }
     internal var typedChatResourcesFactory: ((() -> Unit) -> TypedChatResources)? = null
+        set(value) { field = value; typedAdmission.clear() }
     internal fun typedChatResources(checkActive: () -> Unit = {}): TypedChatResources =
         typedChatResourcesFactory?.invoke(checkActive) ?: AgentTypedChatStores.forWorkspace(workDir,checkActive)
     internal suspend fun attachTypedChat(id: String, checkpoint: TypedChatCheckpoint,
@@ -475,7 +477,7 @@ class SessionManager(
         try {
             // The stream encoder is recursive. Reject unsupported payload depth
             // before encoding, and leave the previous manifest authoritative.
-            s.typedChat?.let { checkpoint -> typedChatResources(checkActive).history.verify(checkpoint,s.id) }
+            s.typedChat?.let { checkpoint -> typedAdmission.verify(checkpoint, s.id, checkActive) { typedChatResources(checkActive).history } }
             s.apiHistory.forEach(SessionJsonSize::requireSupportedDepth)
             if (s.messages.any { it.publicContent != null || it.publicAbort != null }) {
                 val archive by lazy(LazyThreadSafetyMode.NONE) { publicContentArchive(s.id) { checkActive(); false } }
@@ -556,6 +558,7 @@ class SessionManager(
 
     suspend fun delete(id: String) = sessionWriterIo("delete") withContext@ {
         publicAdmission.clear()
+        typedAdmission.clear()
         val safeId = PathSecurity.safeLeafName(id)
         val entry = writes.entry(safeId)
         entry.mutex.withLock {

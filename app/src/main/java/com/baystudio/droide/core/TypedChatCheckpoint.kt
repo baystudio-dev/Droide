@@ -50,14 +50,22 @@ sealed class TypedChatEntry {
 
 /** All capabilities are resolved from the independent current session, never from persisted entry IDs. */
 internal class TypedChatHistory(private val registry:CanonicalChatTurnRegistry,private val nativeAssistants:NativeAssistantRegistry=registry.nativeAssistantRegistry()) {
-    fun verify(checkpoint:TypedChatCheckpoint,sessionId:String) {
+    private class Resolved(val native:Map<TypedChatEntry.OwnedAssistant,NativeAssistantRegistry.BoundAssistant>,
+        val turns:Map<TypedChatEntry.OwnedTurn,CanonicalChatTurnRegistry.BoundTurn>)
+    /** Reads and verifies every stored entry once; one operation then reuses what it verified. */
+    private fun resolveAll(checkpoint:TypedChatCheckpoint,sessionId:String):Resolved {
         PathSecurity.safeLeafName(sessionId)
-        val nativeExact=checkpoint.exact.filterIsInstance<TypedChatEntry.OwnedAssistant>().toSet()
-        require(checkpoint.live.filterIsInstance<TypedChatEntry.OwnedAssistant>().all { it in nativeExact })
-        (checkpoint.exact+checkpoint.live).filterIsInstance<TypedChatEntry.OwnedAssistant>().distinct().forEach { resolveNative(it,sessionId,checkpoint.target.runtime()) }
-        val exact=checkpoint.exact.filterIsInstance<TypedChatEntry.OwnedTurn>().toSet()
-        require(checkpoint.live.filterIsInstance<TypedChatEntry.OwnedTurn>().all { it in exact }) { "Live source history is missing from exact history" }
-        (checkpoint.exact+checkpoint.live).filterIsInstance<TypedChatEntry.OwnedTurn>().distinct().forEach { resolve(it,sessionId,checkpoint.target.runtime()) }
+        val stored=storedEntries(checkpoint);val target=checkpoint.target.runtime()
+        return Resolved(stored.filterIsInstance<TypedChatEntry.OwnedAssistant>().associateWith { resolveNative(it,sessionId,target) },
+            stored.filterIsInstance<TypedChatEntry.OwnedTurn>().associateWith { resolve(it,sessionId,target) })
+    }
+    fun verify(checkpoint:TypedChatCheckpoint,sessionId:String) { resolveAll(checkpoint,sessionId) }
+    fun verifyStored(entry:TypedChatEntry,sessionId:String,target:TypedChatTarget) {
+        when(entry) {
+            is TypedChatEntry.Legacy -> Unit
+            is TypedChatEntry.OwnedAssistant -> resolveNative(entry,sessionId,target.runtime())
+            is TypedChatEntry.OwnedTurn -> resolve(entry,sessionId,target.runtime())
+        }
     }
     private fun resolveNative(entry:TypedChatEntry.OwnedAssistant,sessionId:String,target:ProviderReplayTarget):NativeAssistantRegistry.BoundAssistant {
         val bound=nativeAssistants.reopen(entry.registryId,OwnedResponseContentStore.Owner(sessionId,entry.runId,entry.responseId),target)
@@ -71,11 +79,11 @@ internal class TypedChatHistory(private val registry:CanonicalChatTurnRegistry,p
     }
     fun live(checkpoint:TypedChatCheckpoint,sessionId:String,target:ProviderReplayTarget):List<SourceAwareChatHistoryWriter.Item> {
         require(checkpoint.target.runtime()==target) { "This source-backed conversation cannot switch provider/model/endpoint without an explicit migration" }
-        verify(checkpoint,sessionId)
+        val resolved=resolveAll(checkpoint,sessionId)
         return checkpoint.live.map { when(it) {
             is TypedChatEntry.Legacy -> SourceAwareChatHistoryWriter.Item.Legacy(it.message)
-            is TypedChatEntry.OwnedAssistant -> SourceAwareChatHistoryWriter.Item.OwnedAssistant(resolveNative(it,sessionId,target))
-            is TypedChatEntry.OwnedTurn -> SourceAwareChatHistoryWriter.Item.OwnedAssistantGroup(resolve(it,sessionId,target))
+            is TypedChatEntry.OwnedAssistant -> SourceAwareChatHistoryWriter.Item.OwnedAssistant(resolved.native.getValue(it))
+            is TypedChatEntry.OwnedTurn -> SourceAwareChatHistoryWriter.Item.OwnedAssistantGroup(resolved.turns.getValue(it))
         } }
     }
     /** Existing forkHistoryEnd counts protocol messages. A group cannot be split at assistant/results. */
@@ -114,14 +122,14 @@ internal class TypedChatHistory(private val registry:CanonicalChatTurnRegistry,p
     /** Read-only recovery from privately bound SETTLED source calls. Never runs a tool, grants
      * permission, replaces a contradictory workspace result, or invents an ordinary-tool result. */
     fun reconcileSettledSources(checkpoint: TypedChatCheckpoint, sessionId: String): TypedChatCheckpoint {
-        verify(checkpoint, sessionId)
+        val resolved = resolveAll(checkpoint, sessionId)
         fun reconcile(entries: List<TypedChatEntry>): List<TypedChatEntry> {
             val output = ArrayList<TypedChatEntry>()
             var i = 0
             while (i < entries.size) {
                 val entry = entries[i++]; output += entry
                 if (entry !is TypedChatEntry.OwnedAssistant) continue
-                val bound = resolveNative(entry, sessionId, checkpoint.target.runtime())
+                val bound = resolved.native.getValue(entry)
                 val seen = mutableSetOf<String>()
                 while (i < entries.size) {
                     val next = entries[i] as? TypedChatEntry.Legacy ?: break
@@ -160,6 +168,14 @@ internal class TypedChatHistory(private val registry:CanonicalChatTurnRegistry,p
         SourceAwareChatHistoryWriter.validateCompleteGroups(it,target,checkCancelled)
     }
     companion object {
+        /** Entries whose content lives in private storage; live history may only use those of exact history. */
+        fun storedEntries(checkpoint:TypedChatCheckpoint):Set<TypedChatEntry> {
+            val native=checkpoint.exact.filterIsInstance<TypedChatEntry.OwnedAssistant>().toSet()
+            require(checkpoint.live.filterIsInstance<TypedChatEntry.OwnedAssistant>().all { it in native })
+            val turns=checkpoint.exact.filterIsInstance<TypedChatEntry.OwnedTurn>().toSet()
+            require(checkpoint.live.filterIsInstance<TypedChatEntry.OwnedTurn>().all { it in turns }) { "Live source history is missing from exact history" }
+            return native+turns
+        }
         fun protocolWidth(entries:List<TypedChatEntry>):Int = entries.fold(0) { count,entry ->
             Math.addExact(count,when(entry) { is TypedChatEntry.Legacy->1;is TypedChatEntry.OwnedAssistant->1;is TypedChatEntry.OwnedTurn->1+entry.toolCallCount })
         }

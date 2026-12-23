@@ -30,7 +30,7 @@ class AgentSearchResultRunWorkflowTest {
                     }) }
                     return provider.event("""{"choices":[{"index":0,"delta":{"tool_calls":$calls},"finish_reason":"tool_calls"}]}""") + "data: [DONE]\n\n"
                 }
-                provider.response = { call, _, _ -> when (call) {
+                provider.response = { _, request, _ -> if (provider.isTitleRequest(request)) """{"choices":[{"message":{"content":"Search pages"},"finish_reason":"stop"}]}""" else when (provider.conversationRequests.size) {
                     1 -> tool(searchPageArgs(), "search-first")
                     2 -> {
                         val output = agent.boundedApiHistory().last { it["role"] == JsonPrimitive("tool") }
