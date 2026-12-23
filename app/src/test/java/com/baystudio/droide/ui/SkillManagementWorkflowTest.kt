@@ -149,4 +149,24 @@ class SkillManagementWorkflowTest {
         waitFor("Imported one (files: 2)")
         assertTrue(root.resolve(".droide/skills/one/SKILL.md").readText().contains("Second version"))
     }
+
+    @Test fun removingNamesTheFilesAndBuiltInSkillsOfferNoRemoval() {
+        runBlocking { management.importFile(skillZip("SKILL.md" to skillMarkdown().toByteArray(), "guide.md" to "Guide".toByteArray()).inputStream(), "workspace") }
+        mount()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("review-code", substring = false).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("review-code", substring = false).performScrollTo().performClick()
+        awaitDialog()
+        compose.onNodeWithText("Remove skill", substring = false).performScrollTo().performClick()
+        traverseNativeDialogWindow()
+        compose.onNodeWithText("all of its files (2)", substring = true).assertExists()
+        assertTrue(root.resolve(".droide/skills/review-code/guide.md").isFile)
+        compose.onNodeWithText("Remove", substring = false).performClick()
+        compose.waitUntil(10_000) { !root.resolve(".droide/skills/review-code").exists() }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("audio", substring = false).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("audio", substring = false).performScrollTo().performClick()
+        awaitDialog()
+        compose.onNodeWithText("Built into Droide", substring = true).assertExists()
+        compose.onAllNodesWithText("Remove skill", substring = false).assertCountEquals(0)
+        compose.onAllNodesWithText("Save", substring = false).assertCountEquals(0)
+    }
 }

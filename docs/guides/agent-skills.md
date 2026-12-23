@@ -22,8 +22,8 @@ named without blocking the others. Imports do not execute scripts.
 When a skill name is already taken, Droide asks before replacing it. Replacing swaps
 the whole folder and deletes the previous files; if publication fails, the installed
 version is put back. Existing skills open for inspection with a list of their files;
-managed skills can be edited or removed. Removing a skill deletes only its entry point, preserving
-supporting files. Plugin skills and skills in other project conventions are read-only
+managed skills can be edited or removed. Removing a skill deletes its whole folder after
+a confirmation that names the number of files. Plugin skills and skills in other project conventions are read-only
 in this form: edit the owning source or create a separately named copy.
 
 ```markdown
@@ -80,6 +80,7 @@ Built-in agents use `skill`; connected external agents use `droide_skill`:
 | `read_resource` | Read a relative UTF-8 resource on demand |
 | `copy_resource` | Copy a file or whole folder to a new `destination`; nothing is overwritten |
 | `save` | Save full Markdown `content` to `scope=workspace` or `user` |
+| `remove` | Delete a personal or workspace skill with all its files, when the user asks for it |
 | `import` | Add every skill in a folder, ZIP/`.skill` file or chat attachment at `path`; `replace=true` swaps installed ones |
 
 Reads use the effective combined catalog by default. Explicit `scope=user` or
@@ -151,12 +152,21 @@ record for actual test results. These checks do not replace an APK build and dev
 authenticated external-provider acceptance testing.
 
 
-## Bundled media skills
+## Bundled skills
 
-Droide now ships read-only `documents`, `audio`, and `image-generation` skills. They
+Droide ships read-only `documents`, `audio`, `image-generation`, `droide-theme-creator`,
+`cinematic-realistic-video` and `remotion-motion-video` skills. They
 appear in Settings, model discovery and `/skill/` or `@skill/` completion without
-creating files or installing a runtime. Their instruction bodies load only on demand.
+creating files or installing a runtime. They cannot be changed or deleted; `remove`
+refuses them. Their instruction bodies load only on demand.
 Project/personal/plugin sources retain precedence, including invocation flags; local
-same-name overrides never fall through to a builtin to bypass a disabled flag. These
-builtins have no resource files and update with Droide. See [media tools](media-authoring.md)
+same-name overrides never fall through to a builtin to bypass a disabled flag. Deleting
+an override makes the builtin available again. Builtins update with Droide.
+
+The two video skills carry references, scripts and Remotion templates. They live as
+ordinary files in `app/src/main/resources/droide/skills`, listed in `index.txt`, and are
+read from the app when `load`, `read_resource` or `copy_resource` asks for them. A
+`package.json` is stored as `package.json.txt` because F-Droid refuses one without a lock
+file; agents see and copy the original name. Update `index.txt` when files change. Tools
+such as Remotion and Chromium are not included; the skills ask before installing them. See [media tools](media-authoring.md)
 for supported operations, optional runtime dependencies and provider limitations.

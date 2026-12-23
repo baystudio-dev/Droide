@@ -9,8 +9,15 @@ import java.nio.file.attribute.FileTime
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** The files of one skill, from a folder on disk or from the app itself. */
+internal interface SkillFiles {
+    fun isDirectory(relative: String): Boolean
+    suspend fun paths(folder: String = ""): List<String>
+    suspend fun read(relative: String, limit: Int): ByteArray
+}
+
 /** Bounded, no-follow reads. Reject replaced parents/files before returning any resource bytes. */
-internal class SkillBundleReader(root: File, directory: File, private val validateSource: () -> Unit = {}) {
+internal class SkillBundleReader(root: File, directory: File, private val validateSource: () -> Unit = {}) : SkillFiles {
     private val anchor = root.toPath().toAbsolutePath().normalize()
     private val base = directory.toPath().toAbsolutePath().normalize()
     private val originalParents = parents(base)
@@ -34,11 +41,13 @@ internal class SkillBundleReader(root: File, directory: File, private val valida
         check(parents(base) == originalParents) { "Skill folder changed; refresh before reading resources" }
     }
 
-    fun isDirectory(relative: String): Boolean =
+    override fun isDirectory(relative: String): Boolean =
         Files.isDirectory(base.resolve(SkillManagement.resourcePath(relative)), NOFOLLOW_LINKS)
 
+    override suspend fun paths(folder: String): List<String> = scan(folder, SkillManagement.MAX_FILES, null)
+
     /** Lists the ordinary files below [folder]. An import passes [onLink] to leave symbolic links out by name. */
-    suspend fun paths(folder: String = "", maxFiles: Int = SkillManagement.MAX_FILES, onLink: ((String) -> Unit)? = null): List<String> {
+    suspend fun scan(folder: String, maxFiles: Int, onLink: ((String) -> Unit)?): List<String> {
         checkBase()
         val result = mutableListOf<String>()
         var entries = 0
@@ -70,7 +79,7 @@ internal class SkillBundleReader(root: File, directory: File, private val valida
         return result.sorted()
     }
 
-    suspend fun read(relative: String, limit: Int): ByteArray {
+    override suspend fun read(relative: String, limit: Int): ByteArray {
         currentCoroutineContext().ensureActive()
         checkBase()
         val path = base.resolve(SkillManagement.resourcePath(relative))

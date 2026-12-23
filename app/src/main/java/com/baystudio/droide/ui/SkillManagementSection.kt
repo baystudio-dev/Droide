@@ -45,6 +45,7 @@ internal fun SkillManagementSection(management: SkillManagement, storageScope: S
     var original by remember { mutableStateOf<SkillDocument?>(null) }
     var removing by remember { mutableStateOf(false) }
     var resources by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fileCount by remember { mutableIntStateOf(1) }
     var imported by remember(management, storageScope) { mutableStateOf<SkillImport?>(null) }
     var replacing by remember(management, storageScope) { mutableStateOf<Uri?>(null) }
 
@@ -100,9 +101,11 @@ internal fun SkillManagementSection(management: SkillManagement, storageScope: S
                 Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
                     Column(Modifier.fillMaxWidth().clickable(enabled = !busy) {
                         perform {
-                            original = management.document(item.name, storageScope)
+                            val document = management.document(item.name, storageScope)
+                            fileCount = management.fileCount(document)
                             // A folder that cannot be listed must not keep its instructions from opening.
                             resources = runSuspendCatching { management.resources(item.name, storageScope) }.getOrDefault(emptyList())
+                            original = document
                             editorOpen = true
                         }
                     }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -140,7 +143,7 @@ internal fun SkillManagementSection(management: SkillManagement, storageScope: S
     }
     if (removing) original?.let { document ->
         AlertDialog(onDismissRequest = { if (!busy) removing = false }, title = { Text(uiString(R.string.ui_remove_x_2, document.skill.name)) },
-            text = { Column { Text(stringResource(R.string.ui_remove_its_skill_md_entry_point_supporting_f)); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+            text = { Column { Text(stringResource(R.string.skill_remove_effect, fileCount)); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
             confirmButton = { TextButton(enabled = !busy, onClick = { perform {
                 management.remove(document.skill.name, storageScope, document.version.sha256)
                 removing = false; editorOpen = false; refresh()
@@ -161,7 +164,7 @@ private fun SkillEditor(original: SkillDocument?, resources: List<String>, stora
         title = { Text(if (original == null) stringResource(R.string.ui_create_skill) else original.skill.name) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!editable) Text(stringResource(R.string.ui_managed_by_its_project_folder_or_plugin_edit), style = MaterialTheme.typography.bodySmall)
+                if (!editable) Text(stringResource(if (original?.bundled == true) R.string.skill_built_in else R.string.ui_managed_by_its_project_folder_or_plugin_edit), style = MaterialTheme.typography.bodySmall)
                 else Text(uiString(R.string.ui_skill_md_x_use_a_lowercase_name_with_hyphens, storageScope), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(markdown, { markdown = it }, Modifier.fillMaxWidth(), readOnly = !editable, enabled = !busy,
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), minLines = 8, maxLines = 16)

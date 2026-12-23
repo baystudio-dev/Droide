@@ -3,6 +3,7 @@ package com.baystudio.droide.core
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardOpenOption
 import java.util.UUID
 import java.util.zip.ZipInputStream
@@ -47,15 +48,30 @@ class SkillManagement(
         stored(scope, name)
     }
 
-    /** Remove only the managed entry point. Supporting resources remain available for recovery/reuse. */
-    suspend fun remove(name: String, scope: String, expectedSha256: String) = withContext(Dispatchers.IO) {
+    /** The library a skill can be deleted from. Built-in, plugin and other project folders keep their own owner. */
+    fun removableFrom(document: SkillDocument): String {
+        require(!document.bundled) { "${document.skill.name} is built into Droide and cannot be deleted" }
+        return requireNotNull(document.managedScope) { "${document.skill.name} is managed by its project folder or plugin. Remove it there." }
+    }
+
+    suspend fun fileCount(document: SkillDocument): Int = withContext(Dispatchers.IO) {
+        if (document.bundled) BundledAgentSkills.files(document.skill.name)?.paths()?.size ?: 1
+        else Files.walk(document.bundleDirectory.toPath()).use { files -> files.filter {
+            !Files.isDirectory(it, NOFOLLOW_LINKS) && !AgentWorkspacePathPolicy.internalArtifact(document.bundleDirectory.toPath().relativize(it).joinToString("/"))
+        }.count().toInt() }
+    }
+
+    /** Deletes the whole folder: references, scripts and templates have no use without their SKILL.md. */
+    suspend fun remove(name: String, scope: String, expectedSha256: String): Unit = withContext(Dispatchers.IO) {
         requireManagedName(name)
+        val document = document(name, scope)
+        require(removableFrom(document) == scope && document.version.sha256 == expectedSha256) { "Skill changed. Refresh before removing it." }
         val (repository, prefix) = storage(scope)
-        val path = "$prefix$name/SKILL.md"
-        val previous = repository.readTextForEdit(path, SkillDocumentFormat.MAX_BYTES.toLong())
-        val version = DiskFileVersion.fromText(previous)
-        require(version.sha256 == expectedSha256) { "Skill changed. Refresh before removing it." }
-        check(repository.deleteFileIfUnchanged(path, version)) { "Skill was not removed" }
+        val stage = "${stagingHome(scope)}/${UUID.randomUUID()}"
+        val folder = repository.resolveChecked(stage)
+        // One move takes the skill out of the catalog; its files are deleted where nothing discovers them.
+        check(repository.move("$prefix$name", "$stage/$name")) { "Skill was not removed" }
+        check(PathSecurity.deleteTreeNoFollow(folder)) { "The skill was removed, but some of its files could not be deleted" }
     }
 
     /** Accepts one SKILL.md, or a ZIP (also named .skill) holding any number of skill folders. */
@@ -93,7 +109,7 @@ class SkillManagement(
         if (!folder.isDirectory) return@withContext importFile(AgentMediaTools.noFollowInput(selected), scope, replace, beforePublish)
         val reader = SkillBundleReader(root, folder)
         val links = mutableListOf<String>()
-        val paths = reader.paths(maxFiles = MAX_ENTRIES) { links += it }
+        val paths = reader.scan("", MAX_ENTRIES) { links += it }
         val skills = skillFolders(paths)
         val contents = linkedMapOf<String, ByteArray>()
         var total = 0
@@ -130,7 +146,7 @@ class SkillManagement(
 
     suspend fun resources(name: String, scope: String? = null): List<String> = withContext(Dispatchers.IO) {
         val document = document(name, scope)
-        if (document.bundled) emptyList() else bundleReader(document).paths().filter { it != "SKILL.md" }
+        if (document.bundled && BundledAgentSkills.files(name) == null) emptyList() else bundleReader(document).paths().filter { it != ENTRY }
     }
 
     suspend fun readResource(name: String, path: String, scope: String? = null): String = withContext(Dispatchers.IO) {
@@ -183,7 +199,7 @@ class SkillManagement(
         val selected = if (replace) bundles.keys.toList() else bundles.keys - taken.toSet()
         if (selected.isNotEmpty()) {
             beforePublish(selected.toList())
-            publish(bundles.filterKeys { it in selected }, repository, prefix, if (scope == "workspace") ".droide/skill-imports" else ".imports")
+            publish(bundles.filterKeys { it in selected }, repository, prefix, stagingHome(scope))
         }
         return SkillImport(selected.map { SkillImport.Installed(stored(scope, it), bundles.getValue(it).size) },
             if (replace) emptyList() else taken, rejected)
@@ -220,10 +236,13 @@ class SkillManagement(
         }
     }
 
-    private fun bundleReader(document: SkillDocument): SkillBundleReader {
-        require(!document.bundled) { "This bundled skill has no resource files; use its documented tools" }
+    private fun bundleReader(document: SkillDocument): SkillFiles {
+        if (document.bundled) return requireNotNull(BundledAgentSkills.files(document.skill.name)) { "This built-in skill has no resource files; use its documented tools" }
         return SkillBundleReader(document.sourceRoot, document.bundleDirectory, document.validateSource)
     }
+
+    /** Private folders outside discovery, on the same storage as the skills of [scope]. */
+    private fun stagingHome(scope: String) = if (scope == "workspace") ".droide/skill-imports" else ".imports"
 
     private fun storage(scope: String): Pair<FileRepository, String> = when (scope) {
         "workspace" -> files to ".droide/skills/"

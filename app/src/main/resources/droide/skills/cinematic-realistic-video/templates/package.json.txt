@@ -1,0 +1,36 @@
+{
+  "name": "cinematic-film",
+  "version": "1.0.0",
+  "private": true,
+  "description": "24 s cinematic film: Three.js plates baked on-device, composed with Remotion motion graphics and a procedural soundtrack.",
+  "scripts": {
+    "start": "remotion studio src/index.ts",
+    "render": "bash scripts/render.sh out/rosso-corsa.mp4",
+    "still": "STILL_FRAME=150 bash scripts/render.sh out/poster.png",
+    "bake-server": "node scripts/bake-server.mjs",
+    "textures": "node scripts/make-textures.mjs public/textures",
+    "audio": "node scripts/make-audio.mjs public/audio/rosso-corsa.wav",
+    "chromium:check": "bash scripts/setup-chromium.sh --check",
+    "chromium:setup": "bash scripts/setup-chromium.sh",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/anton": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/cormorant-garamond": "5.3.1",
+    "@fontsource/jetbrains-mono": "5.3.1",
+    "@remotion/cli": "4.0.550",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.550",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "@types/three": "0.180.0",
+    "esbuild": "0.28.1",
+    "typescript": "5.9.3"
+  }
+}

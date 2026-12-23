@@ -6,4 +6,6 @@
     <string name="skill_replace_effect">File dengan nama skill ini sudah ada: %1$s. Mengganti akan menghapusnya, termasuk perubahan Anda sendiri.</string>
     <string name="skill_replace">Ganti</string>
     <string name="skill_files">File di skill ini: %1$d</string>
+    <string name="skill_remove_effect">Ini menghapus skill beserta semua file-nya (%1$d). Tidak bisa dibatalkan.</string>
+    <string name="skill_built_in">Bawaan Droide. Tidak bisa diubah atau dihapus, tetapi skill Anda dengan nama yang sama lebih diutamakan.</string>
 </resources>

@@ -187,13 +187,48 @@ internal object BundledAgentSkills {
     ) + AgentWorkflowTemplates.entries.map {
         Entry(it.skill, it.description, it.instructions.trimIndent() + "\n\n" + AgentWorkflowTemplates.executionRules)
     }
-    fun catalog(): List<SkillSummary> = entries.map { SkillSummary(it.name, it.description, "builtin") }
-    fun document(name: String, root: File): SkillDocument? = entries.firstOrNull { it.name == name }?.let {
-        val body = it.instructions.trimIndent()
-        val markdown = "---\nname: ${it.name}\ndescription: ${it.description}\n---\n\n$body\n"
-        val folder = File(root, ".droide/builtin-skills/${it.name}") // Display identity only; never materialized.
-        SkillDocument(Skill(it.name, it.description, body, "builtin"), markdown, File(folder, "SKILL.md"), null,
+
+    /** Skills with references and templates ship as ordinary files inside the app, listed in index.txt. */
+    private const val HOME = "droide/skills"
+    private val folders: Map<String, List<String>> by lazy {
+        String(resource("index.txt", 100_000)).lines().filter { it.isNotBlank() }.groupBy({ it.substringBefore('/') }, { it.substringAfter('/') })
+    }
+    private val folderCatalog: List<SkillSummary> by lazy {
+        folders.keys.map { name ->
+            val description = SkillDocumentFormat.header(String(resource("$name/SKILL.md", SkillDocumentFormat.MAX_BYTES)))
+                .lineSequence().first { it.startsWith("description:") }.removePrefix("description:").trim()
+            SkillSummary(name, description, "builtin")
+        }
+    }
+
+    // F-Droid refuses sources with a package.json but no lock file, so a template keeps it under another name.
+    private fun stored(path: String) = if (path.substringAfterLast('/') == "package.json") "$path.txt" else path
+
+    private fun resource(path: String, limit: Int): ByteArray =
+        checkNotNull(BundledAgentSkills::class.java.getResourceAsStream("/$HOME/${stored(path)}")) { "Built-in skill file is missing: $path" }
+            .use { SkillManagement.boundedBytes(it, limit, path) }
+
+    fun catalog(): List<SkillSummary> = entries.map { SkillSummary(it.name, it.description, "builtin") } + folderCatalog
+
+    fun document(name: String, root: File): SkillDocument? {
+        val entry = entries.firstOrNull { it.name == name }
+        val description = entry?.description ?: folderCatalog.firstOrNull { it.name == name }?.description ?: return null
+        val markdown = if (entry == null) String(resource("$name/SKILL.md", SkillDocumentFormat.MAX_BYTES))
+            else "---\nname: $name\ndescription: $description\n---\n\n${entry.instructions.trimIndent()}\n"
+        val folder = File(root, ".droide/builtin-skills/$name") // Display identity only; never materialized.
+        return SkillDocument(Skill(name, description, SkillDocumentFormat.body(markdown), "builtin"), markdown, File(folder, "SKILL.md"), null,
             userInvocable = true, disableModelInvocation = false, sourceRoot = root, bundleDirectory = folder,
             validateSource = {}, bundled = true)
+    }
+
+    fun files(name: String): SkillFiles? = folders[name]?.let { paths ->
+        object : SkillFiles {
+            override fun isDirectory(relative: String) = paths.any { it.startsWith("$relative/") }
+            override suspend fun paths(folder: String) = if (folder.isEmpty()) paths else paths.filter { it.startsWith("$folder/") }
+            override suspend fun read(relative: String, limit: Int): ByteArray {
+                require(relative in paths) { "The skill $name has no file $relative" }
+                return resource("$name/$relative", limit)
+            }
+        }
     }
 }

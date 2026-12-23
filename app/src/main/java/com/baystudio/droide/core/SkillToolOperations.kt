@@ -6,7 +6,7 @@ import kotlinx.coroutines.withContext
 
 /** One contract for the built-in agent and the terminal/chat external-CLI MCP bridge. */
 internal object SkillToolOperations {
-    private val operations = setOf("list", "load", "list_resources", "read_resource", "copy_resource", "save", "import")
+    private val operations = setOf("list", "load", "list_resources", "read_resource", "copy_resource", "save", "import", "remove")
     private val fields = setOf("operation", "name", "query", "path", "destination", "scope", "content", "expected_sha256", "offset", "replace")
     private class Denied(val result: String) : IllegalStateException(result)
 
@@ -17,7 +17,7 @@ internal object SkillToolOperations {
             put("description", buildString {
                 append("Discover/load reusable SKILL.md instructions on demand. Explicit /skill/name or @skill/name selects a skill: load it before following it. ")
                 append("Use list with query/offset to find skills; load/read_resource return bounded pages; continue using offset plus expected_sha256 from the first page. Save full SKILL.md frontmatter+body to scope=workspace (this project, default) or scope=user (the user's personal library, available in every project). Reads combine libraries unless scope is supplied. ")
-                append("Updating requires expected_sha256 from the current load. When the user asks to add skills, import a project folder, ZIP/.skill file or this conversation's attachment path: every folder with SKILL.md becomes one skill with all its files. Installed names are kept and reported; use replace=true only if the user wants them replaced. Import never executes scripts or grants permissions. ")
+                append("Updating requires expected_sha256 from the current load. When the user asks to add skills, import a project folder, ZIP/.skill file or this conversation's attachment path: every folder with SKILL.md becomes one skill with all its files. Installed names are kept and reported; use replace=true only if the user wants them replaced. Import never executes scripts or grants permissions. Use remove(name, scope) only when the user asks to delete a skill: it deletes the whole folder and cannot be undone. Built-in skills cannot be removed. ")
                 append("Use copy_resource to copy a resource file or whole folder to a new project destination before using ordinary file/shell tools. ")
                 var listed = 0
                 var remainingBytes = 8_000
@@ -51,13 +51,13 @@ internal object SkillToolOperations {
         mode: AgentMode,
         owner: String? = null,
         workingFiles: FileRepository? = null,
-        editAll: (suspend (List<String>) -> String?)? = null,
+        review: (suspend (summary: String, targets: List<String>) -> String?)? = null,
         permission: suspend (String, String) -> String?,
-    ): String = withContext(Dispatchers.IO) { executeOnIo(args, management, mode, owner, workingFiles, editAll, permission) }
+    ): String = withContext(Dispatchers.IO) { executeOnIo(args, management, mode, owner, workingFiles, review, permission) }
 
     /** [owner] opens attachments of its conversation. [workingFiles] is the copy an external CLI works in, reviewed when its turn ends. */
     private suspend fun executeOnIo(args: JsonObject, management: SkillManagement, mode: AgentMode, owner: String?, workingFiles: FileRepository?,
-        editAll: (suspend (List<String>) -> String?)?, permission: suspend (String, String) -> String?): String = try {
+        review: (suspend (String, List<String>) -> String?)?, permission: suspend (String, String) -> String?): String = try {
         require(args.keys.all { it in fields }) { "Unknown skill argument" }
         fun text(key: String, default: String = ""): String {
             val value = args[key] ?: return default
@@ -83,9 +83,12 @@ internal object SkillToolOperations {
         val requestedScope = text("scope").takeIf { "scope" in args }
         require(requestedScope == null || requestedScope in setOf("workspace", "user")) { "Invalid skill scope" }
         val scope = requestedScope ?: "workspace"
-        fun destination(skillName: String) = if (scope == "user") "personal-skill:$skillName" else ".droide/skills/$skillName/SKILL.md"
-        if (operation in setOf("save", "import", "copy_resource"))
-            require(mode == AgentMode.BUILD) { "Saving/importing skills requires Build mode" }
+        fun destination(skillName: String, library: String = scope) = if (library == "user") "personal-skill:$skillName" else ".droide/skills/$skillName/SKILL.md"
+        suspend fun edit(summary: String, targets: List<String>) {
+            if (review == null) targets.forEach { allow("edit", it) } else review(summary, targets)?.let { throw Denied(it) }
+        }
+        if (operation in setOf("save", "import", "copy_resource", "remove"))
+            require(mode == AgentMode.BUILD) { "Changing skills requires Build mode" }
         when (operation) {
             "list" -> {
                 val query = text("query")
@@ -104,7 +107,7 @@ internal object SkillToolOperations {
                 val document = management.document(required("name"), requestedScope)
                 val body = SkillDocumentFormat.body(document.markdown)
                 "# ${document.skill.name}: ${document.skill.description}\nSource: ${document.skill.sourceLabel}\n\n" +
-                    page(body, offset, expectedHash, document.version.sha256) + "\n[skill_sha256=${document.version.sha256}; resources: use list_resources/read_resource]"
+                    page(body, offset, expectedHash, document.version.sha256) + "\n[skill_sha256=${document.version.sha256}; resources: use list_resources/read_resource, or copy_resource for a file or folder]"
             }
             "list_resources" -> {
                 val paths = management.resources(required("name"), requestedScope)
@@ -130,6 +133,18 @@ internal object SkillToolOperations {
                 val copied = management.copyResource(name, required("path"), destination, requestedScope, workingFiles ?: management.files)
                 "Copied ${copied.size} file(s) to $destination" + if (workingFiles == null) "" else " in the CLI working directory"
             }
+            "remove" -> {
+                val document = management.document(required("name"), requestedScope)
+                val library = management.removableFrom(document)
+                val files = management.fileCount(document)
+                edit("Delete skill $name (files: $files)", listOf(destination(name, library)))
+                management.remove(name, library, expectedHash ?: document.version.sha256)
+                val remaining = management.catalog().firstOrNull { it.name == name }
+                buildJsonObject {
+                    put("removed", true); put("name", name); put("scope", library); put("files", files)
+                    if (remaining != null) put("note", "Another skill with this name is now used: ${remaining.sourceLabel}")
+                }.toString()
+            }
             "save" -> {
                 val markdown = required("content")
                 val skillName = SkillDocumentFormat.validate(markdown)
@@ -140,8 +155,7 @@ internal object SkillToolOperations {
             else -> {
                 allow("read", required("path"))
                 receipt(scope, management.importPath(required("path"), scope, replace, workingFiles?.root, owner) { names ->
-                    val targets = names.map(::destination)
-                    if (editAll == null) targets.forEach { allow("edit", it) } else editAll(targets)?.let { throw Denied(it) }
+                    edit("Add skills: ${names.size}", names.map { destination(it) })
                 })
             }
         }

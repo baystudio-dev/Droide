@@ -64,8 +64,8 @@ class SkillImportTest {
         assertEquals("The old version leaves no files behind", setOf("SKILL.md", "new.md"), files(personal.resolve("a")))
         assertEquals(emptySet<String>(), files(personal.resolve(".imports")))
 
-        management.remove("a", "user", management.document("a", "user").version.sha256)
-        assertEquals("Files kept by Remove are also reported", listOf("a"), management.importFile(update.inputStream(), "user").existing.filter { it == "a" })
+        assertTrue(personal.resolve("a/SKILL.md").delete())
+        assertEquals("Leftover files of a skill are not overwritten unasked", listOf("a"), management.importFile(update.inputStream(), "user").existing.filter { it == "a" })
         assertNotEquals(old.installed.single().document.version, management.importFile(update.inputStream(), "user", replace = true).installed.first().document.version)
     }
 
@@ -132,10 +132,31 @@ class SkillImportTest {
         for (destination in listOf("../out", ".droide/skills/a", "x/.git")) assertTrue(runCatching { management.copyResource("a", "templates", destination) }.isFailure)
     }
 
+    @Test fun anAgentDeletesASkillAfterItsOwnQuestionButNeverABuiltInOne() = fixture {
+        management.importFile(skillZip("SKILL.md" to text("remotion-motion-video", "Mine"), "a.md" to byteArrayOf(1)).inputStream(), "user")
+        val questions = mutableListOf<Pair<String, List<String>>>()
+        var answer: String? = "DENIED"
+        suspend fun remove(mode: AgentMode = AgentMode.BUILD, build: JsonObjectBuilder.() -> Unit = {}) = SkillToolOperations.execute(
+            buildJsonObject { put("operation", "remove"); put("name", "remotion-motion-video"); build() }, management, mode,
+            review = { summary, targets -> questions += summary to targets; answer }) { _, _ -> null }
+        assertTrue(runCatching { remove(AgentMode.PLAN) }.isFailure); assertTrue(questions.isEmpty())
+        assertEquals("DENIED", remove()); assertTrue(personal.resolve("remotion-motion-video/a.md").isFile)
+        assertEquals(listOf("Delete skill remotion-motion-video (files: 2)" to listOf("personal-skill:remotion-motion-video")), questions)
+
+        answer = null
+        assertTrue(runCatching { remove { put("expected_sha256", "stale") } }.isFailure); assertTrue(personal.resolve("remotion-motion-video/a.md").isFile)
+        val removed = Json.parseToJsonElement(remove()).jsonObject
+        assertEquals(JsonPrimitive("user"), removed["scope"]); assertTrue("The built-in skill is back", removed.getValue("note").jsonPrimitive.content.endsWith("builtin"))
+        assertFalse(personal.resolve("remotion-motion-video").exists())
+        questions.clear()
+        assertTrue(runCatching { remove() }.exceptionOrNull()!!.message!!.contains("built into Droide")); assertTrue(questions.isEmpty())
+        assertTrue(management.document("remotion-motion-video").bundled)
+    }
+
     @Test fun severalSkillsNeedOneApprovalAndEachKeepsItsOwnRule() = runBlocking {
         val approvals = ApprovalManager()
         suspend fun ask(vararg rules: PermRule, names: List<String> = listOf("personal-skill:a", "personal-skill:b")) = PermissionApprovalGate.approvedTogether(
-            PermissionEngine(rules.toList()), approvals, "edit", names, "build", "skill_import", "Add skills: 2", AgentRequestProvenance.primary("run"))
+            PermissionEngine(rules.toList()), approvals, "edit", names, "build", "skill_library", "Add skills: 2", AgentRequestProvenance.primary("run"))
         val pending = async { ask(PermRule("*", "*", PermEffect.ASK)) }
         val request = approvals.pending.first { it != null }!!
         assertTrue(request.detail.contains("personal-skill:a") && request.detail.contains("personal-skill:b"))

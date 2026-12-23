@@ -6,4 +6,6 @@
     <string name="skill_replace_effect">Files with these skill names are already here: %1$s. Replacing deletes them, including your own changes.</string>
     <string name="skill_replace">Replace</string>
     <string name="skill_files">Files in this skill: %1$d</string>
+    <string name="skill_remove_effect">This deletes the skill and all of its files (%1$d). It cannot be undone.</string>
+    <string name="skill_built_in">Built into Droide. It cannot be changed or deleted, but a skill of yours with the same name takes priority.</string>
 </resources>

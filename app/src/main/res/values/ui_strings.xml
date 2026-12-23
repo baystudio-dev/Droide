@@ -1009,7 +1009,6 @@
     <string name="ui_no_matching_skills">No matching skills.</string>
     <string name="ui_show_more">Show more</string>
     <string name="ui_discovery_is_limited_to_160_skills_narrow_yo">Discovery is limited to 160 skills. Narrow your installed skill folders if an entry is missing.</string>
-    <string name="ui_remove_its_skill_md_entry_point_supporting_f">Remove its SKILL.md entry point. Supporting files are kept in the skill folder.</string>
     <string name="ui_managed_by_its_project_folder_or_plugin_edit">Managed by its project folder or plugin. Edit the source or create a personal copy with a new name.</string>
     <string name="ui_skill_md_x_use_a_lowercase_name_with_hyphens">SKILL.md · %1$s. Use a lowercase name with hyphens, a description, then instructions below the closing ---.</string>
     <string name="ui_skill_changed_while_this_form_was_open_close">Skill changed while this form was open. Close and reopen it before saving.</string>

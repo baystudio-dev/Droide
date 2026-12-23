@@ -1,0 +1,25 @@
+{
+  "brand": "NamaApp",
+  "accent": "#2F7BFF",
+  "hook": ["Laptop", "ketinggalan?"],
+  "problem": ["Tetap bisa", "*ngoding.*"],
+  "features": [
+    {"tag": "01  EDITOR", "title": ["Editor lengkap", "di *HP*."]},
+    {"tag": "02  TERMINAL", "title": ["Terminal", "*beneran*."]},
+    {"tag": "03  AGENT AI", "title": ["Tanya,", "langsung *jadi*."]}
+  ],
+  "benefit": ["Satu aplikasi.", "*Semua* jalan."],
+  "tagline": "Ngoding di mana saja.",
+  "cta": "Cari NamaApp",
+  "music": "audio/music.wav",
+  "vo": null,
+  "subtitles": false,
+  "cues": [
+    {"start": 0.2, "end": 1.5, "text": "Laptop ketinggalan?"},
+    {"start": 1.7, "end": 3.4, "text": "Tenang, tetap bisa ngoding."},
+    {"start": 3.6, "end": 5.8, "text": "Editor lengkap langsung di HP."},
+    {"start": 6.0, "end": 8.1, "text": "Terminal beneran, bukan mainan."},
+    {"start": 8.3, "end": 10.5, "text": "Minta ke agen AI, kodenya langsung jadi."},
+    {"start": 10.7, "end": 12.0, "text": "Satu aplikasi, semua jalan."}
+  ]
+}

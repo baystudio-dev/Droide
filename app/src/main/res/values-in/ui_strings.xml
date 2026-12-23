@@ -1009,7 +1009,6 @@
     <string name="ui_no_matching_skills">Tidak ada skill yang cocok.</string>
     <string name="ui_show_more">Tampilkan lebih banyak</string>
     <string name="ui_discovery_is_limited_to_160_skills_narrow_yo">Pencarian dibatasi 160 skill. Persempit folder skill yang terpasang jika ada entri yang tidak muncul.</string>
-    <string name="ui_remove_its_skill_md_entry_point_supporting_f">Menghapus titik masuk SKILL.md-nya. File pendukung tetap ada di folder skill.</string>
     <string name="ui_managed_by_its_project_folder_or_plugin_edit">Dikelola oleh folder proyek atau plugin-nya. Edit sumbernya atau buat salinan pribadi dengan nama baru.</string>
     <string name="ui_skill_md_x_use_a_lowercase_name_with_hyphens">SKILL.md · %1$s. Gunakan nama huruf kecil dengan tanda hubung, sebuah deskripsi, lalu instruksi di bawah penutup ---.</string>
     <string name="ui_skill_changed_while_this_form_was_open_close">Skill berubah saat formulir ini terbuka. Tutup lalu buka lagi sebelum menyimpan.</string>

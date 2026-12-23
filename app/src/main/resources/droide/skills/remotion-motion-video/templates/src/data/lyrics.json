@@ -1,0 +1,114 @@
+{
+ "source": "lyrics.example.lrc",
+ "wordTiming": "estimated",
+ "lines": [
+  {
+   "start": 2,
+   "end": 4.95,
+   "text": "malam ini layar masih menyala",
+   "words": [
+    {
+     "t": 2,
+     "text": "malam"
+    },
+    {
+     "t": 2.496,
+     "text": "ini"
+    },
+    {
+     "t": 2.995,
+     "text": "layar"
+    },
+    {
+     "t": 3.245,
+     "text": "masih"
+    },
+    {
+     "t": 3.75,
+     "text": "menyala"
+    }
+   ]
+  },
+  {
+   "start": 5,
+   "end": 7.95,
+   "text": "kode jalan tapi hatiku belum",
+   "words": [
+    {
+     "t": 5,
+     "text": "kode"
+    },
+    {
+     "t": 5.503,
+     "text": "jalan"
+    },
+    {
+     "t": 6.002,
+     "text": "tapi"
+    },
+    {
+     "t": 6.252,
+     "text": "hatiku"
+    },
+    {
+     "t": 7.001,
+     "text": "belum"
+    }
+   ]
+  },
+  {
+   "start": 8,
+   "end": 10.95,
+   "text": "kamu tetap ada di setiap baris",
+   "words": [
+    {
+     "t": 8,
+     "text": "kamu"
+    },
+    {
+     "t": 8.498,
+     "text": "tetap"
+    },
+    {
+     "t": 8.998,
+     "text": "ada"
+    },
+    {
+     "t": 9.247,
+     "text": "di"
+    },
+    {
+     "t": 9.497,
+     "text": "setiap"
+    },
+    {
+     "t": 9.996,
+     "text": "baris"
+    }
+   ]
+  },
+  {
+   "start": 11,
+   "end": 13.95,
+   "text": "walau semua sudah kusimpan",
+   "words": [
+    {
+     "t": 11,
+     "text": "walau"
+    },
+    {
+     "t": 11.505,
+     "text": "semua"
+    },
+    {
+     "t": 12.005,
+     "text": "sudah"
+    },
+    {
+     "t": 12.754,
+     "text": "kusimpan"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+  "name": "remotion-motion-video",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Motion graphic, promo/ad and lyric videos with Remotion (vertical 1080x1920 by default).",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "compositions": "remotion compositions src/index.ts",
+    "check": "tsc --noEmit",
+    "fonts": "node scripts/copy-fonts.mjs",
+    "beats": "node scripts/analyze-beats.mjs public/audio/music.wav src/data/beats.json",
+    "lyrics": "node scripts/lyrics-to-json.mjs data/lyrics.lrc src/data/lyrics.json",
+    "test-music": "node scripts/make-test-music.mjs public/audio/music.wav --bpm=120 --seconds=20 && bash scripts/mix-audio.sh public/audio/music.wav - public/audio/music.wav",
+    "render": "bash scripts/render.sh",
+    "qa": "bash scripts/qa.sh"
+  },
+  "dependencies": {
+    "@fontsource/anton": "5.3.1",
+    "@fontsource/inter": "5.3.2",
+    "@fontsource/jetbrains-mono": "5.3.1",
+    "@remotion/cli": "4.0.550",
+    "@remotion/layout-utils": "4.0.550",
+    "@remotion/transitions": "4.0.550",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3"
+  }
+}

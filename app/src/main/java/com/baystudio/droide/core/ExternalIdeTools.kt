@@ -153,10 +153,10 @@ internal class ExternalIdeTools(
                     }
                 }
                 "document", "audio" -> requireNotNull(media).execute(native, arguments, AgentMode.BUILD, current = ::checkCurrent) { action, resource -> allow(action, resource); null }
-                "skill" -> SkillToolOperations.execute(arguments, requireNotNull(skills), AgentMode.BUILD, workingFiles = workingFiles, editAll = { targets ->
+                "skill" -> SkillToolOperations.execute(arguments, requireNotNull(skills), AgentMode.BUILD, workingFiles = workingFiles, review = { summary, targets ->
                     checkCurrent()
                     check(PermissionApprovalGate.approvedTogether(permissions, approvals, "edit", targets, reads.permissionScope,
-                        "skill_import", "External CLI · add skills: ${targets.size}", AgentRequestProvenance.primary(approvalId))) {
+                        "skill_library", "External CLI · $summary", AgentRequestProvenance.primary(approvalId))) {
                         "Permission denied: edit ${targets.joinToString()}"
                     }
                     checkCurrent()
@@ -277,6 +277,7 @@ internal class ExternalIdeTools(
                 "When the user asks to add a skill, save up to 2000 characters, or write the skill folder in your working directory and import its path. " +
                 "import accepts a folder or ZIP/.skill file with one or more skill folders (SKILL.md plus any files); save a chat attachment first. " +
                 "scope=user is the user's personal library for every project; workspace is this project. Installed names are kept unless replace=true. " +
+                "Use remove only when the user asks to delete a skill; it deletes the whole folder. Built-in skills cannot be removed. " +
                 "copy_resource copies a skill file or whole folder to a new path. Requests allow 4096 UTF-8 bytes."
             ThemeToolOperations.NAME -> "Check, apply, create, edit, delete or install Droide color themes on the user's request. status lists themes and the active color/icon theme; read returns a theme's JSON and sha256. " +
                 "create copies base (any theme) or uses background+foreground, plus colors. update patches a workspace/imported theme: colors sets keys (empty string removes), new_name renames. " +

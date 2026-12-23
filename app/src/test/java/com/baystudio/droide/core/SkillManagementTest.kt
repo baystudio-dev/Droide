@@ -101,13 +101,29 @@ class SkillManagementTest {
         assertEquals(emptyList<String>(), work.resolve(".droide/skill-imports").list()!!.toList())
     } }
 
-    @Test fun removingSkillRequiresVersionAndKeepsSupportingFiles() = runBlocking { fixture { work, _, management ->
-        val saved = management.save(skillMarkdown(), "workspace")
-        work.resolve(".droide/skills/review-code/reference.md").writeText("Keep me")
+    @Test fun removingSkillRequiresVersionAndDeletesItsWholeFolder() = runBlocking { fixture { work, personal, management ->
+        val saved = management.save(skillMarkdown(), "workspace"); management.save(skillMarkdown(body = "Personal"), "user")
+        val outside = work.resolve("notes.md").apply { writeText("Keep me") }
+        work.resolve(".droide/skills/review-code/references").mkdir()
+        work.resolve(".droide/skills/review-code/references/guide.md").writeText("Guide")
+        Files.createSymbolicLink(work.resolve(".droide/skills/review-code/link.md").toPath(), outside.toPath())
+        assertEquals(3, management.fileCount(saved))
         assertTrue(runCatching { management.remove("review-code", "workspace", "stale") }.isFailure)
+        assertTrue(work.resolve(".droide/skills/review-code/references/guide.md").isFile)
         management.remove("review-code", "workspace", saved.version.sha256)
-        assertTrue(management.catalog().none { it.sourceLabel != "builtin" })
-        assertEquals("Keep me", work.resolve(".droide/skills/review-code/reference.md").readText())
+        assertEquals(emptyList<String>(), work.resolve(".droide/skills").list()!!.toList())
+        assertEquals(emptyList<String>(), work.resolve(".droide/skill-imports").list()!!.toList())
+        assertEquals("Keep me", outside.readText())
+        assertEquals("The other library keeps its own copy", "Personal", management.document("review-code").skill.body)
+        assertTrue(personal.resolve("review-code/SKILL.md").isFile)
+    } }
+
+    @Test fun onlyTheUsersOwnSkillsCanBeRemoved() = runBlocking { fixture { work, _, management ->
+        work.resolve(".github/skills/shared/SKILL.md").apply { parentFile.mkdirs(); writeText(skillMarkdown("shared")) }
+        for (name in listOf("shared", "documents", "remotion-motion-video"))
+            assertTrue(name, runCatching { management.remove(name, "workspace", management.document(name).version.sha256) }.isFailure)
+        assertTrue(work.resolve(".github/skills/shared/SKILL.md").isFile)
+        assertTrue(management.catalog().map { it.name }.containsAll(listOf("shared", "documents", "remotion-motion-video")))
     } }
 
     @Test fun resourcesRejectTraversalSymlinksAndReplacedParents() = runBlocking { fixture { work, _, management ->
