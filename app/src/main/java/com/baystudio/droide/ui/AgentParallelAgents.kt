@@ -320,7 +320,8 @@ private fun ParallelAgentRow(
 @Composable
 private fun ParallelAgentStateGlyph(state: SubagentTaskState, tint: Color) {
     when (state) {
-        SubagentTaskState.RUNNING, SubagentTaskState.STARTING -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
+        SubagentTaskState.RUNNING, SubagentTaskState.STARTING ->
+            AgentActivityPulse(DroideColors.Primary, rememberDroideMotionEnabled(), Modifier.size(14.dp))
         SubagentTaskState.QUEUED -> Icon(Icons.Default.Schedule, null, Modifier.size(14.dp), tint = tint)
         SubagentTaskState.IDLE -> Icon(Icons.Default.CheckCircle, null, Modifier.size(14.dp), tint = tint)
         SubagentTaskState.ERROR, SubagentTaskState.INTERRUPTED -> Icon(Icons.Default.ErrorOutline, null, Modifier.size(14.dp), tint = tint)

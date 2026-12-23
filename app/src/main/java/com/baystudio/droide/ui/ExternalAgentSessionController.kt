@@ -389,6 +389,9 @@ internal class ExternalAgentSessionController(
         private set
     var lifecycleBusyAgentId by mutableStateOf<String?>(null)
         private set
+    // Operation ids are never reused, so a finished connection cannot label a later operation.
+    private var connectingLifecycleId by mutableStateOf<Long?>(null)
+    val connecting: Boolean get() = lifecycleBusyAgentId != null && connectingLifecycleId != null && connectingLifecycleId == lifecycleId
     private var stoppingAgentId by mutableStateOf<String?>(null)
     var historyLoadingAgentId by mutableStateOf<String?>(null)
         private set
@@ -1153,7 +1156,10 @@ internal class ExternalAgentSessionController(
         if (closed || lifecycleId != operationId || lifecycleBusyAgentId != agentId) return
         val current = this[agentId]
         when (event) {
-            is WorkspaceAgentEvent.Status -> states[agentId] = current.copy(activity = (current.activity + event.message).takeLast(6))
+            is WorkspaceAgentEvent.Status -> {
+                connectingLifecycleId = operationId.takeIf { event.connecting }
+                states[agentId] = current.copy(activity = (current.activity + event.message).takeLast(6))
+            }
             is WorkspaceAgentEvent.SessionBound -> states[agentId] = current.copy(sessionId = event.sessionId,
                 configuration = current.configuration.takeIf { current.sessionId == event.sessionId },
                 usage = if (current.sessionId == event.sessionId) current.usage else null)

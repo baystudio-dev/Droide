@@ -59,7 +59,7 @@ internal object WorkspaceAgentSessionBootstrap {
         val executables = WorkspaceMcpServers.startupExecutables(projectRoot, processHost, spec.command)
         val executable = executables[spec.command]
             ?: error("${spec.displayName} is not installed or not executable in the active Linux environment")
-        onEvent(WorkspaceAgentEvent.Status("Starting ${spec.displayName} ACP session…"))
+        onEvent(WorkspaceAgentEvent.Status("Starting ${spec.displayName} ACP session…", connecting = true))
         var mapper = requireNotNull(processHost.pathMapper()) { "Linux workspace mapper is unavailable" }
         try {
             val ownedHost = lifetime.processes.bind(processHost)
@@ -73,7 +73,7 @@ internal object WorkspaceAgentSessionBootstrap {
             }
             val rpc = AcpNdjsonConnection(process, files, mapper, ownedHost, approvals, permissions, lifetime.scope, workspaceIo)
             lifetime.rpc = rpc
-            onEvent(WorkspaceAgentEvent.Status("Connecting to ${spec.displayName}…"))
+            onEvent(WorkspaceAgentEvent.Status("Connecting to ${spec.displayName}…", connecting = true))
             val init = rpc.request(
                 "initialize",
                 buildJsonObject {
@@ -100,7 +100,8 @@ internal object WorkspaceAgentSessionBootstrap {
             val mcpServers = WorkspaceMcpServers.project(projectRoot, mapper, processHost, rpc.browserSession, executables)
             val sessionResult: JsonObject
             val sessionId: String
-            onEvent(WorkspaceAgentEvent.Status(if (resumeSessionId == null) "Loading ${spec.displayName} models and session…" else "Restoring ${spec.displayName} session…"))
+            onEvent(WorkspaceAgentEvent.Status(if (resumeSessionId == null) "Loading ${spec.displayName} models and session…" else "Restoring ${spec.displayName} session…",
+                connecting = true))
             if (resumeSessionId != null) {
                 require(resumeMethod != null) { "${spec.displayName} cannot resume ACP sessions; start a new session instead" }
                 require(resumeSessionId.isNotBlank() && resumeSessionId.length <= 512) { "Invalid ACP resume session id" }

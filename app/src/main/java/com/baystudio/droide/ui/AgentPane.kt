@@ -799,7 +799,8 @@ fun AgentPane(
                             renderTranscript = false)
                     }
                     if (lifecycleTail) {
-                        AgentActivityStatus(AgentActivityPresentation(AgentActivityKind.WORKING,
+                        AgentActivityStatus(AgentActivityPresentation(
+                            if (externalController.connecting) AgentActivityKind.CONNECTING else AgentActivityKind.WORKING,
                             externalState.activity.lastOrNull() ?: "Loading ${selectedPlugin?.spec?.displayName} models…"),
                             Modifier.padding(vertical = 8.dp))
                     }

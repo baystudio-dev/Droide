@@ -87,6 +87,15 @@ class AgentActivityStateTest {
         assertEquals(AgentActivityKind.RESPONDING, state.presentation().kind)
     }
 
+    @Test fun cliConnectionIsNamedUntilItsSessionIsReady() {
+        var activity = ExternalAgentActivity().accept(WorkspaceAgentEvent.Status("Connecting to OpenCode…", connecting = true))
+        assertEquals(AgentActivityPresentation(AgentActivityKind.CONNECTING, "Connecting to OpenCode…"), activity.presentation())
+        activity = activity.accept(WorkspaceAgentEvent.SessionBound("session"))
+        assertEquals(AgentActivityPresentation(AgentActivityKind.WORKING), activity.presentation())
+        activity = activity.accept(WorkspaceAgentEvent.Thought("plan")).accept(WorkspaceAgentEvent.SessionBound("session"))
+        assertEquals("A repeated binding must not hide real progress", AgentActivityKind.THINKING, activity.presentation().kind)
+    }
+
     @Test fun cliToolsTrackIdentityAndDoNotReopenCompletedItems() {
         var state = ExternalAgentActivity().accept(event("a", "in_progress")).accept(event("b", "pending"))
         assertEquals("2 tools active", state.presentation().detail)

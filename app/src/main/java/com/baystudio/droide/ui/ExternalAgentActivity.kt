@@ -13,6 +13,7 @@ internal data class ExternalAgentActivity(
     val tools: Map<String, ExternalToolActivity> = emptyMap(),
     val incomplete: Boolean = false,
     val finished: Boolean = false,
+    val connection: String = "",
 ) {
     fun finish(kind: AgentActivityKind) = copy(phase = kind, finished = true)
 
@@ -22,7 +23,9 @@ internal data class ExternalAgentActivity(
             is WorkspaceAgentEvent.Text -> if (event.text.isEmpty()) this else copy(phase = AgentActivityKind.RESPONDING)
             is WorkspaceAgentEvent.Thought -> if (event.text.isEmpty()) this else copy(phase = AgentActivityKind.THINKING)
             is WorkspaceAgentEvent.Tool -> tool(event)
-            is WorkspaceAgentEvent.Status -> copy(phase = AgentActivityKind.WORKING)
+            is WorkspaceAgentEvent.Status -> if (event.connecting) copy(phase = AgentActivityKind.CONNECTING, connection = event.message)
+                else copy(phase = AgentActivityKind.WORKING)
+            is WorkspaceAgentEvent.SessionBound -> if (phase == AgentActivityKind.CONNECTING) copy(phase = AgentActivityKind.WORKING) else this
             else -> this
         }
     }
@@ -53,6 +56,7 @@ internal data class ExternalAgentActivity(
         if (finished) return AgentActivityPresentation(phase)
         if (approval) return AgentActivityPresentation(AgentActivityKind.APPROVAL)
         if (incomplete) return AgentActivityPresentation(AgentActivityKind.WORKING, "Additional tool details omitted")
+        if (phase == AgentActivityKind.CONNECTING) return AgentActivityPresentation(phase, connection)
         if (phase != AgentActivityKind.TOOL) return AgentActivityPresentation(phase)
         val active = tools.values.filterNot { it.finished }
         if (active.size > 1) return AgentActivityPresentation(AgentActivityKind.TOOL, "${active.size} tools active")

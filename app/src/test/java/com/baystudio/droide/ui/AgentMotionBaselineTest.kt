@@ -68,7 +68,7 @@ class AgentMotionBaselineTest {
         assertEquals(collapsed, height(), 1f)
     }
 
-    @Test fun statusChangeFadesOnlyCurrentContent() {
+    @Test fun statusChangeFadesThePreviousLabelOutAndOnlyHoldsTheCurrentOne() {
         compose.mainClock.autoAdvance = false
         var kind by mutableStateOf(AgentActivityKind.WORKING)
         lateinit var view: View
@@ -91,10 +91,15 @@ class AgentMotionBaselineTest {
                 } finally { image.recycle() }
             }
         }
-        val entering = ink()
-        compose.mainClock.advanceTimeBy(240)
-        val settled = ink()
-        assertTrue("Only the current label should ease into its final appearance", entering > 0 && entering < settled * .98)
         compose.onNodeWithText("Working…").assertDoesNotExist()
+        val leaving = ink()
+        compose.mainClock.advanceTimeBy(112)
+        val crossing = ink()
+        compose.mainClock.advanceTimeBy(400)
+        val settled = ink()
+        assertTrue("The previous label must not vanish at once", leaving > settled * .5)
+        assertTrue("The labels must not overlap at full strength", crossing > 0 && crossing < settled * .6)
+        compose.mainClock.advanceTimeBy(240)
+        assertEquals(settled, ink())
     }
 }

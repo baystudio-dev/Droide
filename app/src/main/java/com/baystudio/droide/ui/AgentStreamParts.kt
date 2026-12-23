@@ -510,7 +510,7 @@ private fun StreamDetailRow(label: String, value: String) {
 private fun AgentStreamStateGlyph(state: AgentStreamPartState) {
     when (state) {
         AgentStreamPartState.PENDING -> Icon(Icons.Default.MoreHoriz, null, Modifier.size(14.dp), tint = DroideColors.Muted)
-        AgentStreamPartState.RUNNING -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
+        AgentStreamPartState.RUNNING -> AgentActivityPulse(DroideColors.Primary, rememberDroideMotionEnabled(), Modifier.size(14.dp))
         AgentStreamPartState.COMPLETED -> Icon(Icons.Default.CheckCircle, null, Modifier.size(14.dp), tint = DroideColors.Success)
         AgentStreamPartState.ERROR -> Icon(Icons.Default.ErrorOutline, null, Modifier.size(14.dp), tint = DroideColors.Error)
         AgentStreamPartState.CANCELLED -> Icon(Icons.Default.Cancel, null, Modifier.size(14.dp), tint = DroideColors.Muted)
@@ -603,10 +603,9 @@ private fun AgentToolStateGlyph(state: ToolUiState) {
 private fun AgentToolStateGlyphContent(state: ToolUiState, motionEnabled: Boolean) {
     when (state) {
         ToolUiState.PREPARING -> Icon(Icons.Default.MoreHoriz, null, Modifier.size(14.dp), tint = DroideColors.Muted)
-        ToolUiState.RUNNING, ToolUiState.WAITING_APPROVAL, ToolUiState.WAITING_INPUT -> {
-            if (motionEnabled) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = toolUiTint(state))
-            else Icon(Icons.Default.MoreHoriz, null, Modifier.size(14.dp), tint = toolUiTint(state))
-        }
+        // Waiting can last for hours, so only actual work keeps moving.
+        ToolUiState.RUNNING, ToolUiState.WAITING_APPROVAL, ToolUiState.WAITING_INPUT ->
+            AgentActivityPulse(toolUiTint(state), motionEnabled && state == ToolUiState.RUNNING, Modifier.size(14.dp))
         ToolUiState.STARTED -> Icon(Icons.Default.PlayArrow, null, Modifier.size(14.dp), tint = DroideColors.Warning)
         ToolUiState.SUCCEEDED -> Icon(Icons.Default.CheckCircle, null, Modifier.size(14.dp), tint = DroideColors.Success)
         ToolUiState.FAILED -> Icon(Icons.Default.ErrorOutline, null, Modifier.size(14.dp), tint = DroideColors.Error)

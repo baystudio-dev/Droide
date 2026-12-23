@@ -107,7 +107,7 @@ sealed interface WorkspaceAgentEvent {
         }
     }
     data class Plan(val entries: List<ExternalAgentPlanEntry>) : WorkspaceAgentEvent
-    data class Status(val message: String, val publishedFiles: Boolean = false) : WorkspaceAgentEvent
+    data class Status(val message: String, val publishedFiles: Boolean = false, val connecting: Boolean = false) : WorkspaceAgentEvent
     data class Usage(val snapshot: WorkspaceAgentUsageSnapshot) : WorkspaceAgentEvent
     data class SessionBound(val sessionId: String) : WorkspaceAgentEvent
     data class Configuration(val sessionId: String, val value: WorkspaceAgentSessionConfiguration) : WorkspaceAgentEvent

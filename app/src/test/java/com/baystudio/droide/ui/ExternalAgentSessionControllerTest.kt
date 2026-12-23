@@ -237,6 +237,24 @@ class ExternalAgentSessionControllerTest {
         assertTrue(controller[spec.id].messages.last().content.contains("src/Main.kt"))
     }
 
+    @Test fun connectingIsReportedOnlyWhileTheCliSessionOpens() = fixture { _, controller, host ->
+        host.holdPrepare = CompletableDeferred()
+        controller.prepare(host, spec)
+        host.prepareStarted.await()
+        assertFalse(controller.connecting)
+        host.callbacks.last()(WorkspaceAgentEvent.Status("Connecting to CLI…", connecting = true)); yield()
+        assertTrue(controller.connecting)
+        assertEquals("Connecting to CLI…", controller[spec.id].activity.last())
+        host.holdPrepare!!.complete(Unit); controller.idle()
+        assertFalse(controller.connecting)
+        host.holdReview = CompletableDeferred()
+        controller.reviewWorkspaceChanges(host, spec)
+        host.reviewStarted.await()
+        assertEquals(spec.id, controller.lifecycleBusyAgentId)
+        assertFalse("A later operation is not a connection", controller.connecting)
+        host.holdReview!!.complete(Unit); controller.idle()
+    }
+
     @Test fun stopBeforeDispatchDoesNotLeaveTheControlsPermanentlyBusy() = fixture { _, controller, host ->
         controller.prepare(host, spec)
         controller.cancel(host)

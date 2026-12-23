@@ -145,12 +145,7 @@ internal fun AgentComposerRunStatus(label: String, trailing: @Composable () -> U
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(
-                Modifier.size(12.dp),
-                color = DroideColors.Warning,
-                strokeWidth = 2.dp,
-                trackColor = DroideColors.Warning.copy(alpha = .25f),
-            )
+            AgentActivityPulse(DroideColors.Primary, rememberDroideMotionEnabled(), Modifier.size(12.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = DroideColors.Muted, maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))

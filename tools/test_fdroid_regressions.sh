@@ -49,6 +49,7 @@ suites=(
     ui.BrowserDownloadPromptTest
     ui.ExecutionOutputTest
     ui.GitPanelReadActionsTest
+    ui.AgentActivityGlyphTest
     core.UbuntuGitDefaultsTest
     core.UbuntuSshClientDefaultsTest
     core.UbuntuEnvironmentSetupInspectionTest

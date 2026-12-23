@@ -4,6 +4,8 @@ package com.baystudio.droide.ui
 internal object AgentActivityMotion {
     const val EntranceMillis = 180
     const val StatusMillis = 120
+    const val LabelMillis = 360
+    const val GlyphMillis = 480
     const val DisclosureMillis = 180
     const val InitialAlpha = .72f
     const val MaxRememberedEntrances = 1_024
