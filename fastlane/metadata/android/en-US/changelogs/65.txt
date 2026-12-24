@@ -1,0 +1,1 @@
+Ubuntu installs on Android 11 again. bun, uv and other tools that use hard links work in the terminal, and linked files stay in your project. The built-in agent searches with regular expressions, reports new errors after an edit and saves long chats faster. A stopped CLI synchronization no longer blocks your agents. Import whole skill folders, and try two new video skills.

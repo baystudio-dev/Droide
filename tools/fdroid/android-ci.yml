@@ -51,7 +51,7 @@ jobs:
           frameworks="$RUNNER_TEMP/robolectric"
           typescript="$RUNNER_TEMP/host-typescript"
           mkdir -p "$frameworks" "$typescript"
-          for version in 10-robolectric-5803371-i7 15-robolectric-12650502-i7; do
+          for version in 10-robolectric-5803371-i7 11-robolectric-6757853-i7 15-robolectric-12650502-i7; do
             jar="android-all-instrumented-$version.jar"
             curl --fail --silent --show-error --location --retry 3 -o "$frameworks/$jar" \
               "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar"
@@ -59,6 +59,7 @@ jobs:
           cd "$frameworks"
           sha256sum --check <<'HASHES'
           700fb3bb88ff346969b955241b86d2f55d395488bf5df1e8eddfbd003980c78a  android-all-instrumented-10-robolectric-5803371-i7.jar
+          7f4accae465a47e75e7591877b98e71fb982a908cffc4ba4b3ca0319cb6a0a10  android-all-instrumented-11-robolectric-6757853-i7.jar
           33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f  android-all-instrumented-15-robolectric-12650502-i7.jar
           HASHES
           cd "$typescript"
@@ -102,6 +103,7 @@ jobs:
           python3 -B -m unittest discover -s tools/tests -p 'test_fdroid_input_integrity.py' -v
           python3 -B -m unittest discover -s tools/tests -p 'test_dependency_trust.py' -v
           python3 -B -m unittest discover -s tools/tests -p 'test_upstream_apk_verification.py' -v
+          python3 -B -m unittest discover -s tools/tests -p 'test_proot_hard_links.py' -v
 
       - name: Set up Java 17
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
