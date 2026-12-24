@@ -606,6 +606,7 @@
   "files": {
     ".env.example": "91c5206cc20b7e1e052b2852090ffe206b20e4f2d5243275d4de15a695c4411e",
     ".gitattributes": "5857c21672dc7dd88d2aa626c72c0cc4a927221a88d754b0583b9ddc0ddd3b44",
+    ".github/FUNDING.yml": "f7c804185bf37897571a91c251d42b6385607353f00f5c0841d3a15170187101",
     ".github/ISSUE_TEMPLATE/bug_report.yml": "1caaceabf4adb2855e27fe9fa7c59f05e21122ae256a9833f16a93c065edd65d",
     ".github/ISSUE_TEMPLATE/feature_request.yml": "f22ab417c83daf374a895db5aacc6f6327fdfd6b5a626659cc22e65fa4a0bef7",
     ".github/PULL_REQUEST_TEMPLATE.md": "7b1670a51d2c3b0e811bf500ce5733b3fb844d3ec8aeb1cc540b0a8cc0befaf0",
@@ -618,7 +619,7 @@
     "COPYING.LESSER": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
     "LICENSE": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
     "LICENSE_SCOPE.md": "8d206c498f1102098eee9dbae78fd73feb15e3fc3f99d6d855caa1cbdf643108",
-    "README.md": "251a13d989f28fe25a02cbaa5847fe77948665ba3d4d62f63e5dee9123d95399",
+    "README.md": "b7e89e419c4d4975c01b7b67c37e6337a1c8870d18ecc3a08ae6d23762e0e1f8",
     "RELEASE_AND_COMPLIANCE.md": "d292b789955a69025a2ad504c0a52fb9292ee3ab840fc5cd39921c22d5043ce1",
     "app/build.gradle.kts": "9f1a1950df6b144745a92726f375285aa8c6eedd346de3475f5fb0ba35afe0e6",
     "app/gradle-fdroid.lockfile": "fd1d3d5e24da827ee01c2ab9324f82756e706cfb6448df7270c2f0c05c790ef8",
