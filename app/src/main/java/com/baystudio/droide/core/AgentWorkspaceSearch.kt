@@ -17,7 +17,8 @@ class AgentWorkspaceSearch(
         require(maxResults in 1..500) { "max_results must be between 1 and 500" }
         return files.searchPageBounded(query, maxResults, options = options,
             documents = snapshot?.observe(documents) ?: documents, includeDependencies = includeDependencies,
-            openInput = { snapshot?.open(it) ?: it.inputStream() })
+            openInput = { snapshot?.open(it) ?: it.inputStream() },
+            withheld = { SensitivePathPolicy.isSensitive(it) || AgentWorkspacePathPolicy.internalArtifact(it) })
     }
 
     internal fun endOffset(page: TextSearchPage, offset: Int): Int {

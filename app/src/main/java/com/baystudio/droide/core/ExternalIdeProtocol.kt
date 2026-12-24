@@ -2,6 +2,7 @@ package com.baystudio.droide.core
 
 import com.baystudio.droide.BuildConfig
 
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 
@@ -16,7 +17,7 @@ internal object ExternalIdeProtocol {
         put("env", JsonArray(emptyList()))
     }
 
-    suspend fun cli(workspaceId: String?, args: List<String>): DroideCliExecutionResult {
+    suspend fun cli(workspaceId: String?, args: List<String>, directory: File? = null): DroideCliExecutionResult {
         if (args == listOf("--help") || args == listOf("help") || args == listOf("-h")) return ok(usage)
         if (args.firstOrNull() == "rpc") {
             require(args.size == 3) { usage }
@@ -34,7 +35,7 @@ internal object ExternalIdeProtocol {
             }
             args.size == 3 && args[0] == "call" -> {
                 val arguments = parse(args[2])
-                val text = ExternalIdeToolRegistry.call(workspaceId, binding.token, args[1], arguments)
+                val text = ExternalIdeToolRegistry.call(workspaceId, binding.token, args[1], arguments, directory)
                 if (AgentToolResultSemantics.parseAnnotation(text)?.isFailure == true)
                     DroideCliExecutionResult(DroideCliExitCode.UNAVAILABLE, stderr = text) else ok(text)
             }

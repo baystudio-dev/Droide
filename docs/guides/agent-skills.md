@@ -107,7 +107,8 @@ project path or an attachment of the current conversation. An external CLI in ch
 writes the skill folder in its own working directory (or saves the attachment there)
 and imports that path in the same turn: `import` looks in the CLI working copy before
 the project, and `copy_resource` writes into that copy, where the usual review at the
-end of the turn applies. A CLI in a Droide terminal works directly in the project.
+end of the turn applies. `droide ide call droide_skill` does the same when the CLI runs
+it from its working directory. A CLI in a Droide terminal works directly in the project.
 Several skills in one import need one approval; a deny rule for any of them still
 refuses the request.
 

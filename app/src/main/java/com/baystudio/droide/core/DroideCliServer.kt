@@ -160,7 +160,8 @@ object DroideCliServer {
                 CliConnectionLifetime.serve(
                     operation = {
                         val action: suspend () -> DroideCliExecutionResult = {
-                            DroideCliTool(authority, workspaceId).executeResult(request.arguments)
+                            val directory = if (request.arguments.first() == "ide") cliCallerDirectory(client.peerCredentials.pid) else null
+                            DroideCliTool(authority, workspaceId).executeResult(request.arguments, directory)
                         }
                         if (request.streamProgress) CliProgressRelay.execute(action) { text ->
                             DroideCliWireProtocol.writeProgress(client.outputStream, text)

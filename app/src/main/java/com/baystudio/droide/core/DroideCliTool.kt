@@ -1,8 +1,15 @@
 package com.baystudio.droide.core
 
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** The folder a command was started in. Shells export it, and the kernel keeps the starting environment readable. */
+internal fun cliCallerDirectory(pid: Int, proc: File = File("/proc")): File? = runCatching {
+    File(proc, "$pid/environ").inputStream().use { it.readBytes() }.toString(Charsets.UTF_8).split('\u0000')
+        .last { it.startsWith("PWD=/") }.removePrefix("PWD=").let(::File)
+}.getOrNull()
 
 class DroideCliTool(
     private val authority: UnifiedPackageAuthority,
@@ -23,7 +30,7 @@ class DroideCliTool(
         }
     }
 
-    suspend fun executeResult(args: List<String>): DroideCliExecutionResult = withContext(Dispatchers.IO) {
+    suspend fun executeResult(args: List<String>, directory: File? = null): DroideCliExecutionResult = withContext(Dispatchers.IO) {
         if (args.isEmpty() || args.size == 1 && args[0] in setOf("--help", "-h", "help")) return@withContext success(usage())
         if (args.size == 2 && args[1] in setOf("--help", "-h", "help") &&
             args[0] in setOf("pkg", "plugin", "runtime", "process", "file", "attachment")) {
@@ -40,7 +47,7 @@ class DroideCliTool(
                 "process" -> handleProcess(args.drop(1))
                 "file" -> handleFile(args.drop(1))
                 "attachment" -> success(AcpAttachmentAccess.execute(boundWorkspaceId, args.drop(1)))
-                "ide" -> ExternalIdeProtocol.cli(boundWorkspaceId, args.drop(1))
+                "ide" -> ExternalIdeProtocol.cli(boundWorkspaceId, args.drop(1), directory)
                 "run" -> failure(DroideCliExitCode.USAGE,
                     "The terminal CLI has no file runner. Use IDE Run/ide run_file, or the installed runtime command (for example: python3 hello.py). Check/install the runtime through Extensions first.")
                 else -> usageResult()

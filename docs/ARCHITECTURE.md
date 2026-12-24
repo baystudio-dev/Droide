@@ -52,7 +52,7 @@ External chat uses `WorkspaceAgentPluginHost`, ACP integration and [ExternalAgen
 
 External agents can edit a persistent review copy. A tool permission and approval to publish a reviewed diff have different scopes. Canonical publication goes through reconciliation/conflict handling. Pending files remain retained if publication, cleanup or ownership is uncertain; erasing old writer data is not recovery.
 
-[ExternalIdeTools](../app/src/main/java/com/baystudio/droide/core/ExternalIdeTools.kt) complements CLI-native tools with editor-aware read/search/list, project instructions, diagnostics, read-only LSP, text help, IDE status and supported toolchain operations when advertised. `droide ide tools`, `droide ide call` and MCP configuration provide access/discovery. This bridge does not duplicate every built-in browser/media/provider capability. Its editor workspace can differ from the CLI review copy.
+[ExternalIdeTools](../app/src/main/java/com/baystudio/droide/core/ExternalIdeTools.kt) complements CLI-native tools with editor-aware read/search/list, project instructions, diagnostics, read-only LSP, text help, IDE status and supported toolchain operations when advertised. `droide ide tools`, `droide ide call` and MCP configuration provide access/discovery. This bridge does not duplicate every built-in browser/media/provider capability. For a CLI in chat, read/search/list and skill imports use its working copy plus unsaved editor text; the other operations use the editor workspace, which can differ.
 
 ### User-managed providers
 

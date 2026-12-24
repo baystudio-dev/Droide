@@ -18,7 +18,7 @@ Each ordinary ACP prompt carries the current message and its selected attachment
 
 When a CLI accepts embedded text resources, Droide sends each verified file excerpt in its typed resource and removes the matching composer preview from the outgoing text. Saved chat messages retain their original text and attachment references. A CLI using the local attachment bridge can read the original with the current turn's lease. If a stored preview differs from the file, Droide preserves both for comparison.
 
-The CLI discovers Droide's IDE tools through MCP `tools/list` and decides how to present their schemas to its model. It can request editor buffers, project instructions, diagnostics and handbook sections as needed. [ACP context measurements](../verification/konteks-acp-cli.md)
+The CLI discovers Droide's IDE tools through MCP `tools/list` and decides how to present their schemas to its model. It can request editor buffers, project instructions, diagnostics and handbook sections as needed. For a CLI in chat, Droide's read, search and list tools use its working copy, including files it just created, together with unsaved editor text. Diagnostics and language queries use the project in the editor. [ACP context measurements](../verification/konteks-acp-cli.md)
 
 Droide reuses the project’s CLI working copy after a clean shutdown. If Android interrupted a session and its process may still write files, Droide opens a separate working copy from the saved project. This applies to external agents in the chat panel. The CLI handles conversation resume through its own ACP transport.
 

@@ -1,5 +1,6 @@
 package com.baystudio.droide.core
 
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -87,16 +88,17 @@ internal class ExternalIdeTools(
 
     override fun forAcp(session: AcpBrowserSession): ExternalIdeToolRegistry.Provider? {
         val browser = super.forAcp(session)
-        val workingFiles = session.workingFiles.takeIf { skills != null }
-        if (storage == null && themes == null && workingFiles == null) return browser
+        val copy = session.workingFiles
+        if (storage == null && themes == null && copy == null) return browser
         val base = browser ?: this
         // Storage and theme calls take the prompt's mode; a Plan or Ask turn cannot change either.
         val bound = setOf("droide_storage", "droide_theme")
         return object : ExternalIdeToolRegistry.Provider {
             override val definitions get() = base.definitions
+            override val workingFiles get() = copy
             override fun close() = session.close()
             override suspend fun call(name: String, arguments: JsonObject): String {
-                if (name == "droide_skill") return execute(name, arguments, null, workingFiles)
+                if (copy != null && name in WORKING_COPY_TOOLS) return this@ExternalIdeTools.callIn(copy, name, arguments)
                 if (name !in bound) return base.call(name, arguments)
                 return session.use { turn, _ ->
                     if (name == "droide_storage") turn.grants.onRevoke(releaseAcpStorage)
@@ -108,11 +110,14 @@ internal class ExternalIdeTools(
             // lolos, nang HP ambyar. Lek sampek ilang maneh, tak sambatno nang grup sak RT.
             // Browser screenshots reach the client as images only through callResult.
             override suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult =
-                if (name in bound || name == "droide_skill") ExternalIdeToolResult(call(name, arguments)) else base.callResult(name, arguments)
+                if (name in bound || name in WORKING_COPY_TOOLS) ExternalIdeToolResult(call(name, arguments)) else base.callResult(name, arguments)
         }
     }
 
     override suspend fun call(name: String, arguments: JsonObject) = execute(name, arguments, null)
+
+    override suspend fun callIn(copy: FileRepository, name: String, arguments: JsonObject) =
+        execute(name, arguments, null, copy.takeIf { name in WORKING_COPY_TOOLS })
 
     private suspend fun execute(name: String, arguments: JsonObject, turn: AcpBrowserSession.Turn?,
                                 workingFiles: FileRepository? = null): String = withContext(Dispatchers.IO) {
@@ -140,6 +145,7 @@ internal class ExternalIdeTools(
             }
             checkCurrent()
         }
+        var source = files
         try {
             val result = when (native) {
                 "storage" -> {
@@ -176,14 +182,21 @@ internal class ExternalIdeTools(
                     if (approved) null else "DENIED: $action $resource"
                 }
                 "read_file" -> {
-                    val path = path(arguments)
+                    val (from, target) = locate(workingFiles, arguments)
+                    source = from
+                    val path = path(target, from = from)
                     allow("read", path)
-                    "[DROIDE_READ_RESULT returned=true]\n" + reader.read(path, integer(arguments, "start"), integer(arguments, "end"), integer(arguments, "offset"))
+                    // Clean editor text is the project's version; the copy may already hold the CLI's change.
+                    val view = if (from === files) reader else AgentWorkspaceReader(from,
+                        reads.documentAuthority?.takeIf { it.currentSnapshot(path)?.dirty == true })
+                    "[DROIDE_READ_RESULT returned=true]\n" + view.read(path, integer(arguments, "start"), integer(arguments, "end"), integer(arguments, "offset"))
                 }
                 "list_files" -> {
-                    val path = path(arguments, default = "")
+                    val (from, target) = locate(workingFiles, arguments)
+                    source = from
+                    val path = path(target, default = "", from = from)
                     allow("read", path)
-                    val items = files.listFiles(path).filter { AgentWorkspacePathPolicy.visible(it.path) }
+                    val items = from.listFiles(path).filter { AgentWorkspacePathPolicy.visible(it.path) }
                     items.take(150).joinToString("\n") { (if (it.isDir) "DIR  " else "FILE ") + it.path } +
                         if (items.size > 150) "\n[output_truncated=true; list a narrower directory]" else ""
                 }
@@ -195,7 +208,8 @@ internal class ExternalIdeTools(
                 }
                 "search_files" -> {
                     allow("grep", string(arguments, "query"))
-                    search.execute(arguments, reads)
+                    source = workingFiles ?: files
+                    search.execute(arguments, reads.copy(files = source))
                 }
                 "diagnose", "lsp" -> {
                     val path = path(arguments)
@@ -230,6 +244,7 @@ internal class ExternalIdeTools(
             }
             checkCurrent()
             val resultSource = when {
+                source !== files -> "[DROIDE_IDE_RESULT source=cli_working_copy; unsaved editor text included]\n"
                 native != "storage" -> "[DROIDE_IDE_RESULT source=editor_workspace; CLI working copy may differ]\n"
                 string(arguments, "operation") == "import" ->
                     "[DROIDE_STORAGE_RESULT source=editor_workspace; import target=saved project; CLI working copy may differ]\n"
@@ -242,13 +257,23 @@ internal class ExternalIdeTools(
         } finally { approvals.clearSessionApprovals(approvalId, reads.permissionScope) }
     }
 
-    private fun path(args: JsonObject, default: String? = null, allowRoot: Boolean = false): String {
+    /** The CLI's working copy, unless only the project has this path. Models also send absolute paths inside either folder. */
+    private fun locate(copy: FileRepository?, args: JsonObject): Pair<FileRepository, JsonObject> {
+        if ("path" !in args) return (copy ?: files) to args
+        val given = string(args, "path")
+        val base = listOfNotNull(copy, files).firstOrNull { given.startsWith('/') && PathSecurity.contains(it.root, File(given)) }
+        val path = if (base == null) given else File(given).canonicalFile.relativeTo(base.root.canonicalFile).invariantSeparatorsPath
+        val from = copy?.takeIf { path.isEmpty() || AgentWorkspacePathPolicy.visible(path) && it.resolveChecked(path).exists() } ?: files
+        return from to JsonObject(args + ("path" to JsonPrimitive(path)))
+    }
+
+    private fun path(args: JsonObject, default: String? = null, allowRoot: Boolean = false, from: FileRepository = files): String {
         val value = if ("path" in args) string(args, "path") else default ?: error("Missing path")
         require(value.isEmpty() && (default == "" || allowRoot) || AgentWorkspacePathPolicy.visible(value)) {
             "Use a visible workspace-relative path; internal state, secrets and dependency directories are unavailable"
         }
-        val root = files.root.canonicalFile
-        val canonical = files.resolveChecked(value).canonicalFile.relativeTo(root).invariantSeparatorsPath
+        val root = from.root.canonicalFile
+        val canonical = from.resolveChecked(value).canonicalFile.relativeTo(root).invariantSeparatorsPath
         require(canonical.isEmpty() || AgentWorkspacePathPolicy.visible(canonical)) { "Path resolves outside the visible workspace" }
         return canonical
     }
@@ -261,11 +286,13 @@ internal class ExternalIdeTools(
     }
 
     companion object {
+        private val WORKING_COPY_TOOLS = setOf("droide_skill", "droide_read_file", "droide_search_files", "droide_list_files")
+
         // The native catalog supplies parameter types. External clients see the operations and
         // files their bridge can actually reach, including the editor's unsaved buffers.
         private fun description(native: String, fallback: String): String = when (native) {
-            "read_file" -> "Read a visible Droide project file or its unsaved editor buffer. Use 1-based start/end lines or continue with next_offset in UTF-16 units."
-            "search_files" -> "Search literal text, or a regular expression with regex=true, in Droide project files and unsaved buffers. context_lines adds nearby lines. Continue with result_id and next_offset from SEARCH_RESULT_PAGE."
+            "read_file" -> "Read a visible Droide project file or its unsaved editor buffer; in a Droide chat, your working copy. Use 1-based start/end lines or continue with next_offset in UTF-16 units."
+            "search_files" -> "Search literal text, or a regular expression with regex=true, in Droide project files and unsaved buffers; in a Droide chat, your working copy including new files. context_lines adds nearby lines. Continue with result_id and next_offset from SEARCH_RESULT_PAGE."
             "list_files" -> "List up to 150 visible children of a Droide project directory. Omit path for the project root."
             "project_instructions" -> "Read applicable AGENTS.md files in the Droide project, from root to nearest directory. Check for incomplete results before editing."
             "diagnose" -> "Check diagnostics for a Droide editor file. The CLI working copy may differ."

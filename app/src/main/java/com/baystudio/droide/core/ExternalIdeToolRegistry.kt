@@ -18,6 +18,9 @@ internal object ExternalIdeToolRegistry {
         val acpBrowser: AcpBrowserTool? get() = null
         fun forAcp(session: AcpBrowserSession): Provider? = acpBrowser?.provider(this, session)
         suspend fun call(name: String, arguments: JsonObject): String
+        /** The copy of the project that a chat CLI edits; its changes reach the project after review. */
+        val workingFiles: FileRepository? get() = null
+        suspend fun callIn(copy: FileRepository, name: String, arguments: JsonObject): String = call(name, arguments)
         /** MCP clients receive images as content blocks; text-only callers keep using call. */
         suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult = ExternalIdeToolResult(call(name, arguments))
         fun close() = Unit
@@ -85,8 +88,15 @@ internal object ExternalIdeToolRegistry {
         useBound(workspaceId, token, true, action)
 
     /** Transfers and interactive consent may outlive an observation timeout. Disconnect and owner cancellation still apply. */
-    suspend fun call(workspaceId: String?, token: String, name: String, args: JsonObject): String =
-        useBound(workspaceId, token, bounded(name)) { it.call(name, args) }
+    suspend fun call(workspaceId: String?, token: String, name: String, args: JsonObject, directory: File? = null): String {
+        val copy = directory?.let { workingCopy(workspaceId, it) }
+        return useBound(workspaceId, token, bounded(name)) { if (copy == null) it.call(name, args) else it.callIn(copy, name, args) }
+    }
+
+    /** A chat CLI can also run the terminal command. Its folder tells it apart from the user's own terminal. */
+    private fun workingCopy(workspaceId: String?, directory: File): FileRepository? =
+        synchronized(entries) { entries[workspaceId]?.connections?.values?.mapNotNull { it.provider.workingFiles } }.orEmpty()
+            .firstOrNull { runCatching { PathSecurity.contains(it.root, directory) }.getOrDefault(false) }
 
     suspend fun callResult(workspaceId: String?, token: String, name: String, args: JsonObject): ExternalIdeToolResult =
         useBound(workspaceId, token, bounded(name)) { it.callResult(name, args) }
