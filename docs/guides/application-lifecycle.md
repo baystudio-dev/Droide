@@ -10,6 +10,20 @@ Abnormal prior exits can defer automatic editor reopening while preserving recov
 
 When investigating a startup failure, record the exact APK/version, Android version, last visible stage and affected file type. Distinguish Java exceptions, native tombstones, ANRs and OS memory kills before changing editor dependencies. Do not delete recovery data as a diagnostic shortcut.
 
+## Ubuntu setup errors
+
+Before a new download, Droide runs one short Android shell command under PRoot that starts a second process, with a 10-second limit. Only when it freezes does a command without a second process follow. If that one runs, the kernel is at fault and the installation stops with an explanation; any other result continues. Existing environments and later launches skip this probe.
+
+Some 4.14 kernels took the cgroup v2 freezer backport without its follow-up, Linux commit `05b289263772`: `ptrace_stop()` then never leaves the frozen state and `clone()` restarts forever. Other 4.14 kernels clear the ptrace event message and freeze the same way. The version number does not identify either defect, so Droide tests the behavior.
+
+When the health check fails, its error names the exit code or the time without an answer, the last step and the kernel. Without a step, Ubuntu stopped before its first check:
+
+| Error | Meaning |
+|---|---|
+| `no answer after 30.0 s` | Ubuntu froze; Droide ended its processes |
+| `exit code 182` without a step | PRoot could not map the first Ubuntu program |
+| `exit code 1, step dpkg` | That check ran and did not pass |
+
 ## Explicit Exit
 
 Exit closes new-work admission, starts independent shutdown owners, waits for admitted saves, checkpoints editor/chat drafts, then stops owned runtimes, transfers, notifications and CPU leases. A verified checkpoint can be reused when its exact content/version still matches; new native edits require another durable checkpoint. Recovery that has not loaded must remain preserved.

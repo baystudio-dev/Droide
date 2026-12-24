@@ -8,6 +8,7 @@
     <string name="environment_setup_install">Install environment</string>
     <string name="environment_setup_retry">Continue setup</string>
     <string name="environment_setup_unverified_download">Droide could not verify the Ubuntu download and discarded it. Try again. If this keeps happening, use another connection.</string>
+    <string name="environment_setup_kernel_freeze">This phone\'s kernel (%1$s) freezes Ubuntu as soon as one program starts another, so nothing was downloaded. The editor and Explorer keep working. Ask the maker of your ROM or kernel for a fix. %2$s</string>
     <string name="environment_setup_later">Not now</string>
     <string name="environment_setup_pause">Pause installation</string>
     <string name="environment_setup_checking">Checking your saved environment…</string>

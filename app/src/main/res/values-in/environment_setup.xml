@@ -8,6 +8,7 @@
     <string name="environment_setup_install">Instal environment</string>
     <string name="environment_setup_retry">Lanjutkan setup</string>
     <string name="environment_setup_unverified_download">Droide membuang unduhan Ubuntu karena gagal diverifikasi. Coba lagi. Jika masih gagal, gunakan koneksi lain.</string>
+    <string name="environment_setup_kernel_freeze">Kernel HP ini (%1$s) membuat Ubuntu macet begitu satu program membuka program lain, jadi belum ada yang diunduh. Editor dan Explorer tetap bisa dipakai. Minta perbaikan ke pembuat ROM atau kernelmu. %2$s</string>
     <string name="environment_setup_later">Nanti</string>
     <string name="environment_setup_pause">Jeda instalasi</string>
     <string name="environment_setup_checking">Memeriksa environment tersimpan…</string>

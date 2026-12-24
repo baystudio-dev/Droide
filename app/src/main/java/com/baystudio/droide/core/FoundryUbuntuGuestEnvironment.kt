@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.baystudio.droide.BuildConfig
+import com.baystudio.droide.R
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -188,7 +189,14 @@ class FoundryUbuntuGuestEnvironmentManager(
         } finally { gate.unlock() }
     }
 
-    private suspend fun healthyProfile(revision: String): Boolean = probeProfile(revision).exitCode == 0
+    private var profileFailure = ""
+
+    private suspend fun healthyProfile(revision: String): Boolean {
+        val started = System.nanoTime()
+        val probe = probeProfile(revision)
+        profileFailure = if (probe.exitCode == 0) "" else UbuntuGuestDiagnosis.describe(probe, elapsedMs(started))
+        return probe.exitCode == 0
+    }
 
     private suspend fun probeProfile(vararg revisions: String, currentLauncher: String? = null, timeoutMs: Long = 30_000): ExecResult = withContext(Dispatchers.IO) {
         LocalExecutionSubstrate.requireContextRoot(root)
@@ -260,6 +268,7 @@ class FoundryUbuntuGuestEnvironmentManager(
             admitHealthyGuest(attempt, checkCancelled)
             return finalRoot
         }
+        val currentFailure = profileFailure
         if (isLegacyHealthyUnlocked()) {
             migrateLegacyProfileInPlaceUnlocked()
             check(isHealthy()) { "Migrated Ubuntu guest failed layered-profile health verification" }
@@ -268,7 +277,7 @@ class FoundryUbuntuGuestEnvironmentManager(
         }
         if (existingGuestPresent()) {
             error(
-                "Existing Ubuntu guest failed its health check and was preserved. " +
+                "Existing Ubuntu guest failed its health check ($currentFailure) and was preserved. " +
                     "Droide will not replace user packages or /root automatically; use an explicit recovery/reset action."
             )
         }
@@ -278,6 +287,7 @@ class FoundryUbuntuGuestEnvironmentManager(
             UbuntuEnvironmentSetup.requireConsent(appContext)
         }
 
+        requireKernelRunsUbuntu(attempt, checkCancelled)
         DeviceWorkstationStorageGuard.requireHeadroom(
             
             additionalBytes = maxOf(
@@ -327,11 +337,14 @@ class FoundryUbuntuGuestEnvironmentManager(
             pushText("$stage/launch", launcherScript(attempt, checkCancelled), 493)
             LocalGuestCertificates.seed(File("$stage/rootfs"))
             pushText("$stage/BOOTSTRAP_LOCK.txt", bootstrapLock() + "bootstrap_tls=android-system-ca\n", 420)
+            val healthStarted = System.nanoTime()
             val stageHealth = LocalExecutionSubstrate.shellBounded(
-                "/system/bin/sh ${q("$stage/launch")} /bin/sh -lc ${q("cd . && /bin/pwd -P >/dev/null && test -x /usr/bin/apt-get && test \"\$(/usr/bin/dpkg --print-architecture)\" = arm64 && test -s /etc/ssl/certs/ca-certificates.crt")}",
+                "/system/bin/sh ${q("$stage/launch")} /bin/sh -lc ${q(UbuntuGuestDiagnosis.BOOTSTRAP_CHECK)}",
                 maxOutputBytes = 16_384,
             )
-            check(stageHealth.exitCode == 0) { "Rootless Ubuntu bootstrap health check failed: ${stageHealth.output}" }
+            check(stageHealth.exitCode == 0) {
+                "Rootless Ubuntu bootstrap health check failed: " + UbuntuGuestDiagnosis.describe(stageHealth, elapsedMs(healthStarted))
+            }
 
             val move = LocalExecutionSubstrate.shell(
                 // Bootstrap is creation-only. An existing guest, healthy or not, is never replaced
@@ -863,6 +876,23 @@ exec /system/bin/linker64 ${q(engine.absolutePath)} -0 --link2symlink --kill-on-
         LocalExecutionSubstrate.requireSafeLocalPath(path)
         ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)).use { LocalExecutionSubstrate.pushStream(it, path, mode = mode) }
     }
+
+    /** Only a new installation asks this, before its download. Any other probe failure is left to the health check. */
+    private suspend fun requireKernelRunsUbuntu(attempt: PackagedNativeAdmissionAttempt?, checkCancelled: () -> Unit) {
+        val admitted = attempt?.require(checkCancelled)
+        val engine = admitted?.launcher ?: PackagedLinuxEngine.requireReady(appContext)
+        val environment = (admitted?.loaderEnvironment ?: PackagedLinuxEngine.loaderEnvironment(appContext)) +
+            mapOf("PROOT_NO_SECCOMP" to "1", "PROOT_TMP_DIR" to File(root, "runtime-tmp").apply { mkdirs() }.absolutePath)
+        val command = environment.entries.joinToString("") { (key, value) -> "export $key=${q(value)}; " } +
+            "exec /system/bin/linker64 ${q(engine.absolutePath)} --kill-on-exit -r / -w / /system/bin/sh -c "
+        val printed = UbuntuGuestDiagnosis.frozenFork { script ->
+            LocalExecutionSubstrate.shellBounded(command + q(script), maxOutputBytes = 4_096, timeoutMs = UbuntuGuestDiagnosis.FORK_LIMIT_MS)
+        } ?: return
+        error(appContext.getString(R.string.environment_setup_kernel_freeze, UbuntuGuestDiagnosis.kernel,
+            printed.ifEmpty { "Linux fix: commit 05b289263772" }))
+    }
+
+    private fun elapsedMs(startedNanos: Long): Long = (System.nanoTime() - startedNanos) / 1_000_000
 
     private fun requireArm64() {
         require(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "aarch64" }) {
