@@ -18,7 +18,7 @@ object ProfessionalSmartTyping {
     private val backtickLanguages = setOf("javascript", "typescript", "react", "vue", "svelte", "kotlin", "shell", "luau")
 
     // Generated scripts can be one very long line; the end of it decides the indent.
-    private const val LUA_LINE_TAIL = 256
+    private const val LINE_TAIL = 256
     private val luaLanguages = setOf("lua", "luau")
     private val luaBlockStart = Regex(""".*\b(?:then|do|else|repeat|function|function\b(?!.*\bend\b).*\)(?:\s*:.*)?)""")
 
@@ -102,11 +102,36 @@ object ProfessionalSmartTyping {
         if (trimmed.last() in charArrayOf('[', '(')) return continuation
         if (id == "python" && trimmed.endsWith(':') && !trimmed.trimStart().startsWith('#')) return advance
         if (id == "yaml" && (trimmed.endsWith(':') || Regex("^\\s*-\\s+.*:\\s*$").matches(trimmed))) return advance
-        if (id == "ruby" && Regex(".*\\b(def|class|module|if|unless|case|while|until|for|begin|do)\\b(?:.*)?$").matches(trimmed)) return advance
-        if (id in luaLanguages && !trimmed.trimStart().startsWith("--") && luaBlockStart.matches(trimmed.takeLast(LUA_LINE_TAIL))) return advance
+        if (id == "ruby" && rubyBlockStarts(trimmed)) return advance
+        if (id in luaLanguages && !trimmed.trimStart().startsWith("--") && luaBlockStart.matches(trimmed.takeLast(LINE_TAIL))) return advance
         if (id == "elixir" && Regex(".*\\b(do|fn)\\s*$").matches(trimmed)) return advance
         return 0
     }
+
+    /** A keyword opens a block only where a statement or value begins; "return if x" and "end if x" do not. */
+    private fun rubyBlockStarts(line: String): Boolean {
+        val code = StringBuilder()
+        var quote: Char? = null
+        var index = 0
+        while (index < line.length) {
+            val c = line[index]
+            when {
+                quote != null -> if (c == '\\') index++ else if (c == quote) { quote = null; code.append(c) }
+                c == '#' -> break
+                else -> { if (c == '"' || c == '\'' || c == '`') quote = c; code.append(c) }
+            }
+            index++
+        }
+        val text = code.trimEnd().toString()
+        if (rubyClosed.containsMatchIn(text) || rubyEndlessMethod.containsMatchIn(text)) return false
+        return rubyStatement.containsMatchIn(text) || rubyValue.containsMatchIn(text) || rubyDo.containsMatchIn(text.takeLast(LINE_TAIL))
+    }
+    private val rubyStatement = Regex("^\\s*(?:(?:private|protected|public|private_class_method|module_function)\\s+def|def|class|module|begin|case|" +
+        "if|unless|while|until|for|else|elsif|when|in|rescue|ensure)\\b(?![?!:=.])")
+    private val rubyValue = Regex("[=(\\[]\\s*(?:case|if|unless|while|until|begin)\\b(?![?!:=.])")
+    private val rubyDo = Regex("\\bdo(?:\\s*\\|[^|]*\\|)?$")
+    private val rubyClosed = Regex("(?:(?<![.:])\\bend|\\bthen\\s+\\S.*)$")
+    private val rubyEndlessMethod = Regex("^\\s*(?:[a-z_]+\\s+)?def\\s+[\\w.]+[?!]?(?:\\([^)]*\\))?\\s*=\\s")
 
     fun betweenMatchingPair(languageId: String, beforeText: CharSequence, afterText: CharSequence): Boolean {
         val before = beforeText.lastNonWhitespace() ?: return false
