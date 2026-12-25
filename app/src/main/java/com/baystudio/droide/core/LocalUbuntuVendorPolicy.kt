@@ -236,6 +236,7 @@ internal object LocalUbuntuVendorPolicy {
                 LocalUbuntuBufPolicy.FAMILY -> argv(recipe, target) + listOf("--log-format=json", "lsp", "serve")
                 LocalUbuntuTerraformPolicy.FAMILY -> LspIsolatedHealthLaunchPolicy.command(argv(recipe, target) + "serve")
                 LocalUbuntuTexlabPolicy.FAMILY -> LspTexlabLaunchPolicy.command(argv(recipe, target), health = true)
+                "lsp.luau-lsp" -> argv(recipe, target) + "lsp"
                 else -> argv(recipe, target)
             }
     }

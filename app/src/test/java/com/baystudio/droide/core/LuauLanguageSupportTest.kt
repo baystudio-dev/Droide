@@ -2,6 +2,7 @@ package com.baystudio.droide.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,13 +17,39 @@ class LuauLanguageSupportTest {
     private fun kind(language: String, line: String, word: String): DroideHighlightKind? =
         marks(language, line).firstOrNull { it.second == word }?.third
 
-    @Test fun editorAndRunShareOneLanguage() {
+    @Test fun editorRunServerAndCatalogShareOneLanguage() {
         val path = "folder with spaces/main.luau"
         val language = requireNotNull(LanguageRegistry.forFile(path))
         assertEquals("luau", language.id)
         assertEquals("lua", LanguageRegistry.forFile("main.lua")!!.id)
         assertEquals("luau", LanguageServerRegistry.protocolLanguageId(path))
         assertEquals(listOf(listOf("lute", "run", path)), language.runner!!.invoke(path).steps)
+        assertEquals(listOf(listOf("luau-lsp", "lsp")), LanguageServerRegistry.forPath(path).single().commands)
+        assertEquals("lua-language-server", LanguageServerRegistry.forPath("main.lua").single().id)
+        assertEquals("runtime.lute", UbuntuAptCatalog.languageRuntime[language.id])
+        assertNotNull(DevelopmentExtensionCatalog.byId("runtime.lute"))
+        assertNotNull(DevelopmentExtensionCatalog.byId("lsp.luau-lsp"))
+        assertNull("Opening a file must not install the server", ManagedLanguageServerPlan.forServer("luau-lsp"))
+    }
+
+    @Test fun pluginsDownloadArm64PublisherBuildsAndNothingStartsTheServerForPlainCommands() {
+        val server = requireNotNull(LocalUbuntuVendorCatalog.find("lsp.luau-lsp"))
+        assertEquals("luau-lsp-linux-arm64.zip", server.asset("1.71.0"))
+        assertEquals("", server.tagPrefix)
+        assertTrue(server.lsp)
+        val runtime = requireNotNull(LocalUbuntuVendorCatalog.find("runtime.lute"))
+        assertEquals("lute-linux-aarch64.zip", runtime.asset("1.0.0"))
+        assertFalse("The runtime must not pull Node.js in", "nodejs" in runtime.packages)
+        val recipe = LocalUbuntuVendorRecipe(server, "1.71.0", "1.71.0", server.asset("1.71.0"),
+            "https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.71.0/luau-lsp-linux-arm64.zip", "8".repeat(64), 4_335_149,
+            "https://github.com/JohnnyMorganz/luau-lsp/releases/tag/1.71.0")
+        recipe.validate()
+        assertEquals(listOf("/opt/luau-lsp"), LocalUbuntuVendorPolicy.argv(recipe, "/opt/luau-lsp"))
+        assertEquals(listOf("/opt/luau-lsp", "lsp"), LocalUbuntuVendorPolicy.lspProbe(recipe, "/opt", "/opt/luau-lsp").takeLast(2))
+        for ((family, repository) in listOf("lsp.luau-lsp" to "JohnnyMorganz/luau-lsp", "runtime.lute" to "luau-lang/lute")) {
+            val update = ToolUpdatePlanner.recipe(requireNotNull(DevelopmentExtensionCatalog.byId(family)), "latest", null)
+            assertTrue(update.command, "github:$repository" in update.command)
+        }
     }
 
     @Test fun longCommentsAndStringsEndAtTheirOwnLevel() {

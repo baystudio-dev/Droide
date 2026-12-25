@@ -129,7 +129,7 @@ object UbuntuAptCatalog {
         "go" to "toolchain.go", "rust" to "toolchain.rust", "java" to "toolchain.jdk", "kotlin" to "toolchain.kotlin",
         "goose" to "toolchain.goose",
         "c" to "toolchain.gcc", "cpp" to "toolchain.gcc", "csharp" to "toolchain.dotnet", "php" to "runtime.php",
-        "ruby" to "runtime.ruby", "lua" to "runtime.lua", "r" to "runtime.r", "perl" to "runtime.perl",
+        "ruby" to "runtime.ruby", "lua" to "runtime.lua", "luau" to "runtime.lute", "r" to "runtime.r", "perl" to "runtime.perl",
         "haskell" to "toolchain.haskell", "scala" to "toolchain.scala", "erlang" to "toolchain.erlang",
         "elixir" to "toolchain.elixir", "clojure" to "toolchain.clojure", "nim" to "toolchain.nim",
         "dart" to "runtime.dart", "powershell" to "runtime.powershell", "swift" to "toolchain.swift",

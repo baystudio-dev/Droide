@@ -39,6 +39,7 @@ object LanguageServerRegistry {
         LanguageServerSpec("ruby-lsp", setOf("ruby"), setOf("rb"), listOf(listOf("ruby-lsp"))),
         LanguageServerSpec("intelephense", setOf("php"), setOf("php"), listOf(listOf("intelephense", "--stdio"))),
         LanguageServerSpec("lua-language-server", setOf("lua"), setOf("lua"), listOf(listOf("lua-language-server"))),
+        LanguageServerSpec("luau-lsp", setOf("luau"), setOf("luau"), listOf(listOf("luau-lsp", "lsp"))),
         LanguageServerSpec("bash-language-server", setOf("shell"), setOf("sh", "bash", "zsh"), listOf(listOf("bash-language-server", "start"))),
         LanguageServerSpec("yaml-language-server", setOf("yaml"), setOf("yaml", "yml"), listOf(listOf("yaml-language-server", "--stdio"))),
         LanguageServerSpec("vscode-json-language-server", setOf("json", "jsonc"), setOf("json", "jsonc"), listOf(listOf("vscode-json-language-server", "--stdio"))),

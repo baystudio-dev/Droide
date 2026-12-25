@@ -10,6 +10,7 @@ Language registration, file artwork, syntax highlighting and local completion ar
 | `.makefile` suffix | Syntax support with an explicit status message | The reviewed Make server accepts `Makefile`, `GNUmakefile`, `.mk` and `.mak`. The `.makefile` suffix remains syntax-only unless a custom server supports it. |
 | `.mdx` | Markdown editing plus optional dedicated MDX intelligence | Install **MDX** from Extensions. Its Node runtime and compatible TypeScript SDK are installed separately on demand. |
 | `.goose` | Official Goose grammar and file icon, completion, snippets and Run registration | Separately install the aardappel/goose compiler; its built-in server supplies language intelligence. |
+| `.luau` | Syntax highlighting, completion, block indentation, `require` paths and Run registration | Install **luau-lsp** for diagnostics, typed completion and navigation, and **Lute** for Run. |
 
 Local document analysis uses the current unsaved editor buffer. It is read-only, bounded to 256 Ki characters and 2,000 symbols/diagnostics, and never scans the project. Held navigation results are invalidated when their document changes or closes. Local INI/Properties checks cover the rules listed above; a clean result does not certify application configuration. Batch local support does not claim syntax validation. Explicit custom server declarations take precedence.
 
@@ -74,6 +75,32 @@ Typing a path in one of these places lists the files and folders of the project 
 Use the existing Install/Update actions in Extensions. The reviewed server is `@mdx-js/language-server` 0.6.4; publisher updates remain available. Installation resolves a compatible TypeScript SDK, locks package integrity and performs an initialize/shutdown check before activation. A failed installation does not replace a working installation.
 
 The registered built-in route uses the SDK belonging to the selected managed MDX installation, rather than a project `node_modules` copy. It does not enable the server's general TypeScript analysis. The upstream MDX server can load project-specified remark and virtual-code plugins, so project analysis uses the existing explicit Enable/Revoke controls. Opening a file grants neither installation nor project execution permission.
+
+## Luau
+
+Coloring, completion and indentation for `.luau` files are part of Droide and need no download. Words that Luau treats as ordinary names, such as `new`, `data` or `type` outside a declaration, are not colored as keywords. `.lua` files share the same scanner, including long comments (`--[[ ]]`) and long strings (`[[ ]]`).
+
+The other parts are optional and are installed only when you ask for them:
+
+| Part | Extensions | Purpose |
+| --- | --- | --- |
+| [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) | **luau-lsp**, under language servers | Type checking, typed completion, hover, navigation and rename |
+| [Lute](https://github.com/luau-lang/lute) | **Lute (Luau Runtime)** | Runs the open file with `lute run <file>` |
+| [StyLua](https://github.com/JohnnyMorganz/StyLua) | **StyLua** | Formats Lua and Luau from the terminal |
+
+Both downloads are the publishers' Linux ARM64 releases. The Luau project does not publish its own `luau` command for Linux ARM64, so Run uses Lute. Installing the server from Extensions also installs Node.js, which runs the start and stop check before activation.
+
+A copy installed from the terminal works as well. Droide uses `luau-lsp` and `lute` from the Ubuntu PATH, for example:
+
+```sh
+apt-get install -y curl unzip libstdc++6
+curl -fLO https://github.com/JohnnyMorganz/luau-lsp/releases/latest/download/luau-lsp-linux-arm64.zip
+mkdir -p "$HOME/.local/bin"
+unzip luau-lsp-linux-arm64.zip luau-lsp -d "$HOME/.local/bin"
+luau-lsp --version
+```
+
+The server reads `.luaurc` from the project. Roblox globals such as `game` and `workspace` are not included yet, so the server reports them as unknown in Roblox scripts.
 
 ## Goose compiler and server
 
