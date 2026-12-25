@@ -7,15 +7,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import org.eclipse.jgit.api.CommitCommand
 import org.eclipse.jgit.api.CreateBranchCommand
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.dircache.DirCacheEditor
 import org.eclipse.jgit.internal.storage.file.DroideStashDrop
 import org.eclipse.jgit.lib.CommitConfig
+import org.eclipse.jgit.lib.Config
 import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.GpgConfig
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.lib.RepositoryState
+import org.eclipse.jgit.treewalk.EmptyTreeIterator
 import org.eclipse.jgit.treewalk.filter.PathFilter
 
 internal const val MAX_COMMIT_MESSAGE_CHARS = 20_000
@@ -70,7 +74,20 @@ class GitManager(
         }.getOrNull()
     }
 
-     
+    /** A worktree or submodule keeps its data outside this folder, behind a `.git` file. */
+    private fun noRepository(): String =
+        if (File(workDir, ".git").isFile) "this folder is a linked Git worktree or submodule; use git in the terminal here"
+        else "not a git repository"
+
+    /** JGit has no signing service and refuses even an unsigned commit when gpg.format is ssh. */
+    private fun CommitCommand.withoutSigning(repository: Repository): CommitCommand {
+        require(!repository.config.getBoolean("commit", "gpgSign", false)) {
+            "This repository signs its commits (commit.gpgSign), which works only with git in the terminal. " +
+                "Commit there, or turn signing off with: git config commit.gpgSign false"
+        }
+        return setSign(false).setGpgConfig(GpgConfig(Config()))
+    }
+
     internal fun forWorkDir(root: File, documentAuthority: WorkspaceDocumentAuthority? = null): GitManager =
         GitManager(root, documentAuthority, githubCredentialResolver)
 
@@ -140,6 +157,7 @@ class GitManager(
 
     suspend fun init(): String = gitIo {
         openExisting()?.use { return@gitIo "Git repository already initialized" }
+        if (File(workDir, ".git").isFile) return@gitIo "git error: ${noRepository()}"
         Git.init().setDirectory(workDir).call().close()
         ensureRuntimeExclude()
         "Initialized Git repository"
@@ -228,7 +246,7 @@ class GitManager(
     }
 
     suspend fun status(): String = gitIo {
-        try { openExisting()?.use { statusSummary(it, it.status().call()) } ?: "(not a git repository)" }
+        try { openExisting()?.use { statusSummary(it, it.status().call()) } ?: "(${noRepository()})" }
         catch (failure: Exception) { "git error: ${failure.message}" }
     }
 
@@ -238,7 +256,7 @@ class GitManager(
 
     suspend fun stage(path: String, allowConflictResolution: Boolean = false): String = gitIo {
         val repoPath = validateRepoPath(path)
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         var resolvedConflict = false
         g.use {
             val status = it.status().call()
@@ -296,7 +314,7 @@ class GitManager(
         } }
 
     suspend fun stageAll(): String = gitIo {
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         g.use {
             val s = it.status().call()
             require(s.conflicting.isEmpty()) { "Resolve and explicitly stage merge conflicts before Stage all: ${s.conflicting.sorted().take(8).joinToString()}" }
@@ -315,7 +333,7 @@ class GitManager(
 
     suspend fun unstage(path: String): String = gitIo {
         val repoPath = validateRepoPath(path)
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         g.use {
             if (it.repository.resolve(Constants.HEAD) != null) {
                 it.reset().setRef(Constants.HEAD).addPath(repoPath).call()
@@ -352,7 +370,7 @@ class GitManager(
     suspend fun discardWorkingTree(path: String): String = discardWorkingTree(path, null)
     private suspend fun discardWorkingTree(path: String, selection: DiscardSelection?): String = mutatePersisted("Discard") { gitIo {
         val repoPath = validateRepoPath(path)
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         g.use {
             val s = it.status().call()
             require(repoPath !in s.conflicting) { "Resolve the conflict explicitly; discard is disabled for conflicted files" }
@@ -384,7 +402,7 @@ class GitManager(
     }
 
     suspend fun configureIdentity(name: String, email: String): String = gitIo {
-        val g = openExisting() ?: return@gitIo "git error: initialize repository first"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         g.use {
             val identity = GitIdentityPolicy.configureLocal(it.repository, name, email)
             "Git identity set to ${identity.name} <${identity.email}>"
@@ -392,14 +410,14 @@ class GitManager(
     }
 
     suspend fun clearIdentity(): String = gitIo {
-        val g = openExisting() ?: return@gitIo "git error: initialize repository first"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         g.use { GitIdentityPolicy.clearLocal(it.repository) }
         "Cleared repository Git identity"
     }
 
     suspend fun commitStaged(message: String): String = gitIo {
         val safeMessage = validateCommitMessage(message)
-        val g = openExisting() ?: return@gitIo "git error: initialize repository first"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         ensureRuntimeExclude()
         g.use {
             val s = it.status().call()
@@ -411,7 +429,7 @@ class GitManager(
             val sensitive = if (merge) emptyList() else (s.added + s.changed).filter(SensitivePathPolicy::isSecret).sorted()
             require(sensitive.isEmpty()) { "Refusing to commit sensitive path(s): ${sensitive.take(8).joinToString()}" }
             val identity = GitIdentityPolicy.require(it.repository)
-            val c = it.commit()
+            val c = it.commit().withoutSigning(it.repository)
                 .setMessage(safeMessage)
                 .setCleanupMode(CommitConfig.CleanupMode.WHITESPACE)
                 .setAuthor(identity.name, identity.email)
@@ -422,7 +440,7 @@ class GitManager(
     }
 
     suspend fun fetch(username: String? = null, token: String? = null): String = gitIo {
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         try {
             g.use {
                 requireConfiguredRemotesAllowed(it.repository)
@@ -444,7 +462,7 @@ class GitManager(
     }
 
     suspend fun stash(includeUntracked: Boolean = true): String = mutatePersisted("Stash") { gitIo {
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         g.use {
             val status = it.status().call()
             require(status.conflicting.isEmpty()) { "Resolve merge conflicts before stashing" }
@@ -466,19 +484,19 @@ class GitManager(
 
     suspend fun applyStash(stash: GitStash): String = mutatePersisted("Apply stash") { gitIo {
         require(org.eclipse.jgit.lib.ObjectId.isId(stash.id)) { "Invalid stash identity" }
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         g.use { it.stashApply().setStashRef(stash.id).call() }
         "Applied stash ${stash.id.take(12)}"
     } }
 
     suspend fun dropStash(stash: GitStash): String = gitIo {
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         g.use { DroideStashDrop.drop(it.repository, stash.index, stash.id) }
         "Dropped stash ${stash.id.take(12)}"
     }
 
     suspend fun branches(): String = gitIo {
-        val g = openExisting() ?: return@gitIo "(not a git repository)"
+        val g = openExisting() ?: return@gitIo "(${noRepository()})"
         try {
             g.use {
                 val cur = runCatching { it.repository.branch }.getOrNull() ?: "?"
@@ -498,7 +516,7 @@ class GitManager(
     suspend fun checkout(ref: String, create: Boolean = false): String = mutatePersisted("Checkout") { gitIo {
         val requested = ref.trim()
         require(GitBranchSwitchAuthority.isValidBranchName(requested)) { "Invalid branch name" }
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         try {
             g.use { git ->
                 val localBranches = git.branchList().call()
@@ -538,7 +556,10 @@ class GitManager(
                         is GitBranchSwitchAuthority.Plan.ExistingLocal -> {
                             git.checkout().setName(plan.localName).call()
                         }
-                        is GitBranchSwitchAuthority.Plan.NewLocal -> {
+                        is GitBranchSwitchAuthority.Plan.NewLocal -> if (beforeHead == null) {
+                            // Before the first commit a branch is only the name that HEAD points to.
+                            git.repository.updateRef(Constants.HEAD).link(targetRef)
+                        } else {
                             git.checkout()
                                 .setName(plan.localName)
                                 .setCreateBranch(true)
@@ -584,9 +605,10 @@ class GitManager(
     } }
 
     suspend fun log(max: Int = 20): String = gitIo {
-        val g = openExisting() ?: return@gitIo "(not a git repository)"
+        val g = openExisting() ?: return@gitIo "(${noRepository()})"
         try {
             g.use {
+                if (it.repository.resolve(Constants.HEAD) == null) return@gitIo "(no commits)"
                 it.log().setMaxCount(max.coerceIn(1, 100)).call().joinToString("\n") { c ->
                     "${c.name.take(7)} ${c.shortMessage} — ${c.authorIdent.name}"
                 }.ifEmpty { "(no commits)" }
@@ -615,12 +637,13 @@ class GitManager(
     suspend fun diffPath(path: String, staged: Boolean): String = gitIo {
         val repoPath = validateRepoPath(path)
         require(!SensitivePathPolicy.isSecret(repoPath)) { "Refusing to expose diff for sensitive path: $repoPath" }
-        val g = openExisting() ?: return@gitIo "(not a git repository)"
+        val g = openExisting() ?: return@gitIo "(${noRepository()})"
         try {
             g.use { git ->
                 val out = BoundedOutput(96_000)
                 git.diff()
                     .setCached(staged)
+                    .apply { if (staged && git.repository.resolve(Constants.HEAD) == null) setOldTree(EmptyTreeIterator()) }
                     .setPathFilter(PathFilter.create(repoPath))
                     .setContextLines(3)
                     .setOutputStream(out)
@@ -637,7 +660,7 @@ class GitManager(
     }
 
     suspend fun diff(withheld: (String) -> Boolean = SensitivePathPolicy::isSensitive): String = gitIo {
-        val g = openExisting() ?: return@gitIo "(not a git repository)"
+        val g = openExisting() ?: return@gitIo "(${noRepository()})"
         try {
             g.use {
                 val out = BoundedOutput(96_000)
@@ -652,7 +675,7 @@ class GitManager(
     }
 
     suspend fun pull(username: String? = null, token: String? = null): String = mutatePersisted("Pull") { gitIo {
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         try {
             g.use {
                 requireConfiguredRemotesAllowed(it.repository)
@@ -673,7 +696,7 @@ class GitManager(
     } }
 
     suspend fun push(username: String? = null, token: String? = null): String = gitIo {
-        val g = openExisting() ?: return@gitIo "git error: not a git repository"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         try {
             g.use {
                 requireConfiguredRemotesAllowed(it.repository)
@@ -736,7 +759,7 @@ class GitManager(
 
     suspend fun commitAll(message: String): String = gitIo {
         val safeMessage = validateCommitMessage(message)
-        val g = openExisting() ?: return@gitIo "git error: initialize repository first"
+        val g = openExisting() ?: return@gitIo "git error: ${noRepository()}"
         ensureRuntimeExclude()
         g.use {
             val before = it.status().call()
@@ -745,9 +768,10 @@ class GitManager(
             val sensitive = candidates.filter(SensitivePathPolicy::isSensitive).sorted()
             require(sensitive.isEmpty()) { "Refusing to commit sensitive path(s): ${sensitive.take(8).joinToString()}" }
             val identity = GitIdentityPolicy.require(it.repository)
+            val commit = it.commit().withoutSigning(it.repository)
             it.add().addFilepattern(".").call()
             it.add().setUpdate(true).addFilepattern(".").call()
-            val c = it.commit()
+            val c = commit
                 .setMessage(safeMessage)
                 .setCleanupMode(CommitConfig.CleanupMode.WHITESPACE)
                 .setAuthor(identity.name, identity.email)
