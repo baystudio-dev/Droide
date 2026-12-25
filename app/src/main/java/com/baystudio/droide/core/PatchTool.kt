@@ -436,9 +436,10 @@ object PatchTool {
     }
     internal fun updatedText(text: String, op: Op.Update): String {
         if (op.canonical) return CodexPatchParser.apply(text, op.hunks, op.path)
-        val count = countOccurrences(text, op.search)
+        val (search, replace) = AgentTextMatches.withLineBreaksOf(text, op.search, op.replace)
+        val count = countOccurrences(text, search)
         require(count == 1) { "Search in ${op.path} must match exactly once (found $count)" }
-        return text.replaceFirst(op.search, op.replace)
+        return text.replaceFirst(search, replace)
     }
 
     private fun countOccurrences(text: String, needle: String): Int {

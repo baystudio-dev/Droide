@@ -604,10 +604,10 @@ object AgentTools {
             }
             "edit_file" -> {
                 val requestedPath = req(args, "path")
-                val search = req(args, "search")
-                val replace = req(args, "replace")
+                val requestedSearch = req(args, "search")
+                val requestedReplace = req(args, "replace")
                 val all = args["replace_all"]?.jsonPrimitive?.booleanOrNull == true
-                require(search.isNotEmpty()) { "search must not be empty" }
+                require(requestedSearch.isNotEmpty()) { "search must not be empty" }
                 val mutation = AgentWorkspaceMutation(c.files, c.documentAuthority)
                 when (val target = mutation.inspect(requestedPath)) {
                     is AgentWorkspaceMutation.Target.Live -> {
@@ -615,6 +615,7 @@ object AgentTools {
                         val expected = mutation.expectedVersion(args)
                             ?: if (mutation.expectsLiveDocument(args)) return mutation.versionRequired(target) else target.snapshot.version
                         if (target.snapshot.version != expected) return mutation.versionConflict(target.path, target.snapshot)
+                        val (search, replace) = AgentTextMatches.withLineBreaksOf(target.content, requestedSearch, requestedReplace)
                         val occurrences = countOccurrences(target.content, search)
                         if (occurrences != 1 && !(all && occurrences > 1)) return AgentTextMatches.error(target.path, target.content, search, occurrences)
                         val updated = if (all) target.content.replace(search, replace) else target.content.replaceFirst(search, replace)
@@ -633,6 +634,7 @@ object AgentTools {
                     }
                     is AgentWorkspaceMutation.Target.Disk -> {
                         if (mutation.expectsLiveDocument(args)) return mutation.liveDocumentUnavailable(target.path)
+                        val (search, replace) = AgentTextMatches.withLineBreaksOf(target.content, requestedSearch, requestedReplace)
                         val occurrences = countOccurrences(target.content, search)
                         if (occurrences != 1 && !(all && occurrences > 1)) return AgentTextMatches.error(target.path, target.content, search, occurrences)
                         val updated = if (all) target.content.replace(search, replace) else target.content.replaceFirst(search, replace)

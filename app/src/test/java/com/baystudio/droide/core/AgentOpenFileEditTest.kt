@@ -68,4 +68,29 @@ class AgentOpenFileEditTest {
             assertEquals("Replacement text is literal", "\$1y \$1y", root.resolve("b.txt").readText())
         } finally { PathSecurity.deleteTreeNoFollow(root) }
     }
+
+    @Test fun editsKeepTheLineBreaksOfAWindowsFile() = fixture("one\r\ntwo\r\nthree\r\n") {
+        assertTrue(call("edit_file") { put("search", "one\ntwo"); put("replace", "1\n1b\n2") }.startsWith("OK: 1 replacement"))
+        assertEquals("1\r\n1b\r\n2\r\nthree\r\n", documents.current.content)
+        assertTrue(call("edit_file") { put("search", "three"); put("replace", "3\n4") }.startsWith("OK: 1 replacement"))
+        assertEquals("1\r\n1b\r\n2\r\n3\r\n4\r\n", documents.current.content)
+
+        root.resolve("b.txt").writeText("a\r\nb\r\na\r\nb\r\n")
+        val edit = AgentTools.execute("edit_file", buildJsonObject {
+            put("path", "b.txt"); put("search", "a\nb\n"); put("replace", "c\n"); put("replace_all", true)
+        }, context)
+        assertTrue(edit, edit.startsWith("OK: 2 replacement"))
+        assertEquals("c\r\nc\r\n", root.resolve("b.txt").readText())
+    }
+
+    @Test fun lineBreaksAreOnlyAdaptedWhereTheFileUsesThem() {
+        fun adapt(content: String, search: String, replace: String) = AgentTextMatches.withLineBreaksOf(content, search, replace)
+        assertEquals("a\nb" to "c\nd", adapt("a\nb\n", "a\nb", "c\nd"))
+        // A mixed file keeps the break it has at the edited place and nothing else changes.
+        assertEquals("a\nb" to "c\nd", adapt("a\nb\nx\r\ny\r\n", "a\nb", "c\nd"))
+        assertEquals("x\r\ny" to "c\r\nd", adapt("a\nb\nx\r\ny\r\n", "x\ny", "c\nd"))
+        // Changing the line breaks themselves stays possible.
+        assertEquals("a\r\n" to "a\n", adapt("a\r\nb\r\n", "a\r\n", "a\n"))
+        assertEquals("missing\r\ntext" to "", adapt("a\r\n", "missing\ntext", ""))
+    }
 }
