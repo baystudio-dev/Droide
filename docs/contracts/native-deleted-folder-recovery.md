@@ -1,6 +1,6 @@
 # Native Agent: rescue locally deleted folders
 
-The native Agent provides a consumer for local directory-deletion custody. It creates an independent, create-only TAR archive while preserving the retained original and every deletion record. It does not change editor UI or LSP, add an external CLI route, restore the old pathname, implement directory Undo, or release disk space.
+The native Agent provides a consumer for local directory-deletion custody. It creates an independent, create-only TAR archive while preserving the retained original and every deletion record. It does not change editor UI or LSP, add an external CLI route, restore the old pathname, implement directory Undo, or release disk space. The user releases it from Explorer, see [File changes and continuation](../guides/workbench-actions.md#file-changes-and-continuation). A folder that an archive is being made from is kept until the archive is finished.
 
 ## User workflow
 

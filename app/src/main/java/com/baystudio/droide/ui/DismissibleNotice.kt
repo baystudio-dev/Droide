@@ -108,8 +108,9 @@ internal fun DismissibleNotice(
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     ownerKey: Any? = null,
     actions: (@Composable () -> Unit)? = null,
+    keepActions: Boolean = true,
 ) = DismissibleNotice(message = message, dismissalKey = message, modifier = modifier,
-    color = color, ownerKey = ownerKey, actions = actions)
+    color = color, ownerKey = ownerKey, keepActions = keepActions, actions = actions)
 
 @Composable
 internal fun DismissibleNotice(
@@ -119,9 +120,11 @@ internal fun DismissibleNotice(
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     ownerKey: Any? = null,
     actions: (@Composable () -> Unit)? = null,
+    /** Whether the actions stay after the message is dismissed. */
+    keepActions: Boolean = true,
 ) {
     var dismissed by rememberSaveable(ownerKey, dismissalKey) { mutableStateOf(false) }
-    if (message.isBlank()) return
+    if (message.isBlank() || dismissed && !keepActions) return
     NoticeRow(message, modifier, color, actions, dismissed) { dismissed = true }
 }
 

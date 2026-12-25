@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deleted_folders_title">Folder terhapus</string>
+    <string name="deleted_folders_notice">Folder dihapus. Salinannya masih disimpan dan memakai ruang.</string>
+    <string name="deleted_folders_free_space">Kosongkan</string>
+    <string name="deleted_folders_none">Tidak ada folder terhapus.</string>
+    <string name="deleted_folders_counting">Menghitung ukuran</string>
+    <string name="deleted_folders_total">Folder: %1$d, memakai %2$s.</string>
+    <string name="deleted_folders_unknown">Folder dengan catatan yang tidak terbaca</string>
+    <string name="deleted_folders_delete_all">Hapus semua</string>
+    <string name="deleted_folders_confirm">Hapus permanen?</string>
+    <string name="deleted_folders_confirm_all">Semua folder terhapus (%1$d)</string>
+    <string name="deleted_folders_effect">Tidak bisa dibatalkan. File di proyek saat ini tetap utuh.</string>
+    <string name="deleted_folders_delete_permanently">Hapus permanen</string>
+    <string name="deleted_folders_deleted">Folder yang dihapus permanen: %1$d. Ruang yang kosong: %2$s.</string>
+    <string name="deleted_folders_kept">Folder yang masih dipakai atau terkunci, dan tetap disimpan: %1$d.</string>
+</resources>

@@ -163,7 +163,7 @@ A failed sync does not lock the project: leaving keeps pending changes in Droide
 **Edit file locations**
 Open the item's menu for **Rename**, **Move to…**, export, or **Delete**. Use the destination browser with **Project root**, **Parent folder**, folder entries and **More folders** when offered. Check the displayed destination before confirming. Paths are project-relative; empty means root. Moving does not rewrite code references. **Explorer options** includes **Undo Move**, **Redo Move**, and **Recover misplaced files**. If an open document has pending changes, resolve the displayed save/conflict flow rather than assuming an operation includes all unsaved editor text. A change on disk may differ from the editor's current buffer. Internal Droide metadata is protected; use the corresponding recovery/settings controls instead of moving it through generic file operations.
 
-Deletion, removing a workspace from the list, and releasing a retained recovery copy are different actions. Some protected local deletions retain originals for recovery and therefore do not immediately reclaim disk space. Read the confirmation and result. Never promise recovered storage merely because an item disappeared from Explorer.
+Deletion, removing a workspace from the list, and releasing a retained recovery copy are different actions. Some protected local deletions retain originals for recovery and therefore do not immediately reclaim disk space. **Deleted folders** in the Explorer menu frees it. Read the confirmation and result. Never promise recovered storage merely because an item disappeared from Explorer.
 
 **Export a file or folder**
 1. In Files, open the selected item's action menu and choose **Export file** or **Export folder**.

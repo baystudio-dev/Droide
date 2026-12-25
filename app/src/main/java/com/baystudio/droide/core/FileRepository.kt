@@ -234,6 +234,7 @@ class FileRepository internal constructor(
         ?: ProjectCopyJournal(root)
 
     internal val localDirectoryRecovery by lazy { LocalDirectoryRecovery(this, directoryCustody) }
+    internal val deletedFolders by lazy { DeletedFolderCleanup(root, directoryCustody) }
 
     private val retainedWorkLock = Any()
     private val _retainedWork = MutableStateFlow(RetainedWorkSnapshot("", emptyList(), 0L))

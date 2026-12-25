@@ -116,6 +116,8 @@ private fun WorkspaceFileExplorer(
     var moveDirectory by remember(workspaceKey) { mutableStateOf("") }
     var movingRecoveredFile by remember(workspaceKey) { mutableStateOf(false) }
     var showRecovery by remember(workspaceKey) { mutableStateOf(false) }
+    var showDeletedFolders by remember(workspaceKey) { mutableStateOf(false) }
+    var hasDeletedFolders by remember(workspaceKey) { mutableStateOf(false) }
     var recoveryEntries by remember(workspaceKey) { mutableStateOf<List<FileEntry>>(emptyList()) }
     var recoveryCursor by remember(workspaceKey) { mutableStateOf<DirectoryPageCursor?>(null) }
     var recoveryPageRequest by remember(workspaceKey) { mutableIntStateOf(0) }
@@ -512,6 +514,7 @@ private fun WorkspaceFileExplorer(
                 }
                 Box {
                     IconButton(onClick = { toolbarMenu = true }, Modifier.size(34.dp)) { Icon(Icons.Default.MoreVert, stringResource(R.string.ui_explorer_options), Modifier.size(18.dp)) }
+                    LaunchedEffect(toolbarMenu) { if (toolbarMenu) hasDeletedFolders = files.deletedFolders.any() }
                     DropdownMenu(expanded = toolbarMenu, onDismissRequest = { toolbarMenu = false }) {
                         if (compactToolbar) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.ui_import_file)) }, enabled = canImport,
@@ -560,6 +563,8 @@ private fun WorkspaceFileExplorer(
                             toolbarMenu = false
                             importRecovery?.open()
                         })
+                        if (hasDeletedFolders) DropdownMenuItem(text = { Text(stringResource(R.string.deleted_folders_title)) },
+                            onClick = { toolbarMenu = false; showDeletedFolders = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.ui_recover_misplaced_files)) }, onClick = {
                             toolbarMenu = false; recoveryError = null; recoveryEntries = emptyList(); recoveryCursor = null
                             recoveryPageRequest = 0; recoveryLoaded = false; recoveryNotice = null; showRecovery = true
@@ -634,7 +639,10 @@ private fun WorkspaceFileExplorer(
             else {
                 WorkspaceNotice("explorer.import", state.importNotice, color = importNoticeColor(state))
                 if (state.importNotice == null) mutationNotice?.let {
-                    DismissibleNotice(it.message, color = if (it.pending) DroideColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant, ownerKey = state)
+                    DismissibleNotice(it.message, color = if (it.pending) DroideColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant, ownerKey = state,
+                        keepActions = false, actions = if (it.deletedFolder) ({
+                            TextButton(onClick = { mutationNotice = null; showDeletedFolders = true }) { Text(stringResource(R.string.deleted_folders_free_space)) }
+                        }) else null)
                 }
             }
             WorkspaceNotice("explorer.move", state.moveNotice, color = DroideColors.Warning)
@@ -935,6 +943,9 @@ private fun WorkspaceFileExplorer(
         dismissButton = { TextButton(enabled = !mutationBusy, onClick = { showRename = null }) { Text(stringResource(R.string.ui_cancel)) } },
     )
 
+    if (showDeletedFolders) DeletedFoldersDialog(files.deletedFolders, scope) { showDeletedFolders = false }
+
+    val deletedFolderNotice = stringResource(R.string.deleted_folders_notice)
     showDelete?.let { selection ->
         val target = selection.entry
         AlertDialog(
@@ -969,8 +980,7 @@ private fun WorkspaceFileExplorer(
                         if (state.activeDirectory == target.path || state.activeDirectory.startsWith("${target.path}/")) state.activeDirectory = target.path.substringBeforeLast('/', "")
                         onDeleted(target.path); refreshLocalTreeAfterMutation(); searchRevision++
                         showDelete = null
-                        if (target.isDir && !safLinked) mutationNotice = ExplorerActionNotice(
-                            "Folder removed from the project. Recovery data is retained; storage has not been reclaimed.")
+                        if (target.isDir && !safLinked) mutationNotice = ExplorerActionNotice(deletedFolderNotice, deletedFolder = true)
                     }
                 }) { Text(stringResource(R.string.ui_delete)) }
             },
@@ -980,7 +990,7 @@ private fun WorkspaceFileExplorer(
 }
 
 /** A finished file action. [pending] means the project is correct but a copy elsewhere still has to catch up. */
-private data class ExplorerActionNotice(val message: String, val pending: Boolean = false)
+private data class ExplorerActionNotice(val message: String, val pending: Boolean = false, val deletedFolder: Boolean = false)
 
 @Composable
 private fun importNoticeColor(state: ExplorerWorkspaceState): Color =

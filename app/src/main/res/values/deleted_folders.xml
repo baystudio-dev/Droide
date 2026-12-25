@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deleted_folders_title">Deleted folders</string>
+    <string name="deleted_folders_notice">Folder deleted. A copy is still kept and uses storage.</string>
+    <string name="deleted_folders_free_space">Free up space</string>
+    <string name="deleted_folders_none">There are no deleted folders.</string>
+    <string name="deleted_folders_counting">Counting size</string>
+    <string name="deleted_folders_total">Folders: %1$d, using %2$s.</string>
+    <string name="deleted_folders_unknown">Folder with an unreadable record</string>
+    <string name="deleted_folders_delete_all">Delete all</string>
+    <string name="deleted_folders_confirm">Delete permanently?</string>
+    <string name="deleted_folders_confirm_all">All %1$d deleted folders</string>
+    <string name="deleted_folders_effect">This cannot be undone. The files in your project now stay as they are.</string>
+    <string name="deleted_folders_delete_permanently">Delete permanently</string>
+    <string name="deleted_folders_deleted">Folders deleted permanently: %1$d. Freed %2$s.</string>
+    <string name="deleted_folders_kept">Folders still in use or locked, and kept: %1$d.</string>
+</resources>
