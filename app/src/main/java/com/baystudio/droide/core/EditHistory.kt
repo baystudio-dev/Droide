@@ -262,7 +262,7 @@ class EditHistory(
     suspend fun undo(): String = undoLock.withLock {
         val entry = synchronized(stackLock) {
             stack.lastOrNull()?.also { activeUndo = it.id }
-        } ?: return@withLock "Tidak ada yang bisa di-undo."
+        } ?: return@withLock "Nothing to undo."
         var restored = 0
         val syncPending = mutableListOf<String>()
         val restoredLive = mutableListOf<WorkspaceDocumentMutationResult.Applied>()

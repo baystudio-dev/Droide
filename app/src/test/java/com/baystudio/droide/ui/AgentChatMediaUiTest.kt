@@ -244,6 +244,11 @@ class AgentChatMediaUiTest {
         assertFalse(agentAttachmentIsText("image.png", "image/png"))
         assertTrue(agentAttachmentIsText("README.md", "application/octet-stream"))
         assertTrue(agentAttachmentIsText("data.json", "application/json"))
+        for (name in listOf("init.lua", "game.luau", "app.rb", "index.php", "build.gradle.kts", "Dockerfile"))
+            assertTrue(name, agentAttachmentIsText(name, "application/octet-stream"))
+        assertTrue(agentAttachmentIsText("index.php", "application/x-httpd-php"))
+        assertFalse(agentAttachmentIsText("logo.svg", "image/svg+xml"))
+        assertFalse(agentAttachmentIsText("data.bin", "application/octet-stream"))
     }
 
     @Test fun aLargeHistoryMediaListOnlyComposesFourCardsUntilTheUserPagesIt() {

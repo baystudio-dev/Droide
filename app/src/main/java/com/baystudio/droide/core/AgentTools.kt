@@ -482,7 +482,7 @@ object AgentTools {
                     ?: c.files.listFiles(args["path"]?.jsonPrimitive?.contentOrNull ?: "",
                         includeDependencies = includeDependencies(args))
                         .joinToString("\n") { (if (it.isDir) "DIR  " else "FILE ") + it.path }
-                        .ifEmpty { "(kosong)" }
+                        .ifEmpty { "(empty)" }
             }
             "read_file" -> {
                 val p = req(args, "path")
@@ -659,7 +659,7 @@ object AgentTools {
                 val changes = AgentFileChanges.patch(ops, reviewed.before)
                 val preview = changes.joinToString("\n") { it.diff }
                 // The reviewed snapshot includes every source and move destination, never a clipped label.
-                gatePatchWithPreview(endpoints, "Terapkan patch (${ops.size} operasi)", preview, c,
+                gatePatchWithPreview(endpoints, "Apply patch (${ops.size} operation(s))", preview, c,
                     AgentFileChanges.totals(changes))?.let { return it }
                 // Raw aliases must not redirect approved operations to different canonical endpoints.
                 if (patchEndpointBindings(reviewed.before.keys, c.files) != endpoints)
@@ -899,7 +899,7 @@ object AgentTools {
                 gate("skill", "rule:$n", c)?.let { return it }
                 val discovery = AgentRuleManager(c.workDir, c.pluginSource).loadWithDiagnostics(n)
                 val rule = discovery.values.firstOrNull()
-                    ?: return if (discovery.isComplete) "ERROR: rule tidak ada: ${AgentContextToolResult.identifier(n)}"
+                    ?: return if (discovery.isComplete) "ERROR: rule not found: ${AgentContextToolResult.identifier(n)}"
                     else "ERROR: Rule unavailable: ${AgentContextToolResult.identifier(n)}. ${discovery.notice()} The requested name was not resolved; absence is not confirmed."
                 AgentContextToolResult.loaded(rule.name, rule.description, rule.sourceLabel, rule.body, rule.activation.name.lowercase())
             }
@@ -908,7 +908,7 @@ object AgentTools {
                 val n = args["name"]?.jsonPrimitive?.contentOrNull ?: ""
                 val wm = WorktreeManager(c.workDir)
                 gate("shell", if (a == "create") "worktree create $n" else "worktree list", c)?.let { return it }
-                if (a == "create") wm.create(n) else wm.list().joinToString("\n").ifEmpty { "(belum ada worktree)" }
+                if (a == "create") wm.create(n) else wm.list().joinToString("\n").ifEmpty { "(no worktrees)" }
             }
             "task" -> {
                 val manager = c.subagents ?: return "DENIED: subagent depth limit reached or subagents unavailable in this context."
@@ -1293,7 +1293,7 @@ object AgentTools {
                 isStillCurrent = { reviewStillCurrent() && files.all { it.isUnchanged() } })
             if (decision is ApprovalDecision.Denied) {
                 c.onProgress(AgentToolProgress(detail = "Approval denied"))
-                return "DENIED oleh user — batalkan upload"
+                return "DENIED by user: upload"
             }
             readDenied()?.let { return "DENIED (policy changed after approval): read ${it.path}" }
             if (!files.all { it.isUnchanged() }) return "DENIED: a file changed during review. Nothing was uploaded; request a fresh upload."
@@ -1538,7 +1538,7 @@ object AgentTools {
         )
         if (decision is ApprovalDecision.Denied) {
             c.onProgress(AgentToolProgress(detail = "Approval denied"))
-            return "DENIED oleh user — batalkan edit $label"
+            return "DENIED by user: edit $label"
         }
         // Includes cached manager grants. Approval never overrides a newly denied endpoint.
         val denied = targets.firstOrNull { c.perms.decide("edit", it, c.permissionScope) == PermEffect.DENY }
@@ -1568,7 +1568,7 @@ object AgentTools {
             )
             if (dec is ApprovalDecision.Denied) {
                 c.onProgress(AgentToolProgress(detail = "Approval denied"))
-                "DENIED oleh user — batalkan $action $resource"
+                "DENIED by user: $action $resource"
             } else if (!ApprovalPolicyGuard.remainsPermitted(c.perms, action, resource, c.permissionScope)) {
                 c.onProgress(AgentToolProgress(detail = "Approval revoked by updated policy"))
                 "DENIED (policy changed after approval): $action $resource"
@@ -1772,7 +1772,7 @@ object AgentTools {
                     "DENIED: browser document changed or request, dialog or policy became invalid during permission review; inspect the page and request fresh approval."
                 } else if (dec is ApprovalDecision.Denied) {
                     c.onProgress(AgentToolProgress(detail = "Approval denied"))
-                    "DENIED oleh user — batalkan $action $resource"
+                    "DENIED by user: $action $resource"
                 } else if (!ApprovalPolicyGuard.remainsPermitted(c.perms, action, resource, c.permissionScope)) {
                     c.onProgress(AgentToolProgress(detail = "Approval revoked by updated policy"))
                     "DENIED (policy changed after approval): $action $resource"

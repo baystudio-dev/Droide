@@ -50,6 +50,15 @@ class TerminalLinksTest {
         assertNull(TerminalLinks.findAt("($url).", url.length + 1))
     }
 
+    @Test fun trimsQuestionMarksMarkdownBoldAndTableCells() {
+        val url = "https://example.test/a"
+        for (text in listOf("$url?", "**$url**", "(**$url**).", "|$url|", "|$url|next|", "*$url*,", "$url|"))
+            assertEquals(text, url, TerminalLinks.findAt(text, text.indexOf("https") + 10))
+        for (exact in listOf("https://example.test/a|b", "https://example.test/?id=a|b", "https://example.test/*", "https://example.test/?q=a?"))
+            assertEquals(exact, TerminalLinks.findAt(exact, 9))
+        assertNull(TerminalLinks.findAt("https://a|b.test/", 9))
+    }
+
     @Test fun preservesQueryAndFragmentPunctuationRatherThanRewritingTokens() {
         for (url in listOf("https://example.test/?value=a,b.;!:", "https://example.test/#fragment.", "https://example.test/?state=a(b)", "https://example.test/?value=o'brien",
             "https://example.test/?state=a)", "https://example.test/?state=a]", "https://example.test/#state=a)", "https://example.test/#state=a]")) {

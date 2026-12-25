@@ -89,6 +89,19 @@ class AcpChatMediaTest {
         assertArrayEquals(byteArrayOf(1, 2, 3, 4), file.readBytes())
     }
 
+    @Test fun sourceFilesTravelAsTextAndOtherEncodingsAsTheirOriginalBytes() {
+        val file = File(root, "init.lua")
+        fun resource(bytes: ByteArray): kotlinx.serialization.json.JsonObject {
+            file.writeBytes(bytes)
+            val media = ref("application/octet-stream").copy(name = file.name, path = "virtual-init.lua", bytes = file.length())
+            return AcpChatMedia.prompt("Read", emptyList(), listOf(media to file), root, AcpPromptCapabilities(embeddedContext = true))[1]
+                .jsonObject["resource"]!!.jsonObject
+        }
+        assertTrue(resource("return 1".toByteArray())["text"]!!.jsonPrimitive.content.endsWith("return 1"))
+        val latin = byteArrayOf('-'.code.toByte(), '-'.code.toByte(), 0xE9.toByte())
+        assertArrayEquals(latin, Base64.getDecoder().decode(resource(latin)["blob"]!!.jsonPrimitive.content))
+    }
+
     @Test fun largeTextAttachmentsUseBoundedHonestExcerptsAndPreserveOriginalFiles() {
         val file = File(root, "large.txt").apply { writeText("a".repeat(12_000) + "🚀tail") }
         val text = ref("text/plain").copy(name = file.name, path = "virtual-large.txt", bytes = file.length())

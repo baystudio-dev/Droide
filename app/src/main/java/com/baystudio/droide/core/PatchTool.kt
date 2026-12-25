@@ -64,10 +64,10 @@ object PatchTool {
                             }
                             l.startsWith("*** Move to:") -> { moveTo = l.removePrefix("*** Move to:").trim(); i++ }
                             l.isBlank() -> i++
-                            else -> throw IllegalArgumentException("Baris tak dikenal di Update $path: $l")
+                            else -> throw IllegalArgumentException("Unknown line in Update $path: $l")
                         }
                     }
-                    require(!search.isNullOrEmpty() && replace != null) { "Update $path butuh Search + Replace" }
+                    require(!search.isNullOrEmpty() && replace != null) { "Update $path needs both Search and Replace" }
                     ops += Op.Update(path, search, replace, moveTo?.takeIf { it.isNotBlank() })
                 }
                 h.startsWith("*** Delete File:") -> {
@@ -75,10 +75,10 @@ object PatchTool {
                     ops += Op.Delete(path); i++
                 }
                 h.isEmpty() -> i++
-                else -> throw IllegalArgumentException("Marker tak dikenal: $h")
+                else -> throw IllegalArgumentException("Unknown patch marker: $h")
             }
         }
-        require(ops.isNotEmpty()) { "patchText kosong / tanpa operasi" }
+        require(ops.isNotEmpty()) { "patchText is empty or has no operations" }
         require(ops.size <= 100) { "Too many patch operations" }
         return ops
     }
@@ -344,7 +344,7 @@ object PatchTool {
                 is Op.Delete -> delete(op.path)
             }
             history.commitBatch(pending, appliedLive.associate { it.path to it.transition }, appliedDisk)
-            "OK: ${ops.size} operasi patch diterapkan secara transaksional" +
+            "OK: applied ${ops.size} patch operation(s) as one transaction" +
                 if (syncPending.isEmpty()) "" else "; saved locally; synchronization pending: ${syncPending.joinToString()}"
         } catch (failure: Throwable) {
             val rollbackErrors = mutableListOf<String>()

@@ -13,6 +13,7 @@ import com.baystudio.droide.core.AgentService
 import com.baystudio.droide.core.ChatAttachmentEnvelope
 import com.baystudio.droide.core.ChatMediaRef
 import com.baystudio.droide.core.ChatMediaStore
+import com.baystudio.droide.core.LanguageRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -54,7 +55,7 @@ internal fun agentAttachmentIsText(name: String, mime: String): Boolean = mime.s
     mime in setOf("application/json", "application/xml", "application/yaml", "application/javascript", "application/x-sh") ||
     (mime == "application/octet-stream" && name.substringAfterLast('.').lowercase() in setOf(
         "txt", "md", "markdown", "json", "xml", "yaml", "yml", "toml", "ini", "csv", "log", "kt", "java", "py", "js", "ts", "tsx", "jsx", "html", "css", "rs", "go", "c", "h", "cpp", "hpp", "sh",
-    ))
+    )) || (mime.startsWith("application/") && LanguageRegistry.forFile(name) != null)
 
 private fun readAgentAttachmentPreview(reader: java.io.Reader): String {
     val out = StringBuilder()

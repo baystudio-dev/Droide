@@ -145,6 +145,7 @@ object PathCompletion {
         val longLine = fullLine.length > MAX_LINE_SCAN
         val lineBefore = if (longLine) fullLine.takeLast(MAX_LINE_SCAN) else fullLine
         val lineAfter = after.substringBefore('\n').removeSuffix("\r")
+        if (language !in markupLanguages && !longLine && DroideSyntaxSemanticEngine.endsInComment(lineBefore, language)) return null
         if (language in markupLanguages) {
             htmlAttribute(before, after)?.let { return it }
         }

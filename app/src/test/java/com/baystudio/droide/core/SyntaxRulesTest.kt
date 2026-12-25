@@ -97,12 +97,28 @@ class SyntaxRulesTest {
         )) assertNotEquals("$language: $source", DroideHighlightKind.KEYWORD, kind(language, source, word))
     }
 
+    @Test fun textContinuesOnlyWhileItsLinesEndWithABackslash() {
+        for ((language, source) in listOf(
+            "luau" to "local a = \"one\\\ntwo\"\nlocal b",
+            "c" to "char *a = \"one\\\ntwo\";\nint b;",
+            "javascript" to "a = 'one\\\ntwo'\nlet b",
+        )) {
+            assertKind(DroideHighlightKind.STRING, language, source, "two")
+            val spans = DroideSyntaxSemanticEngine.highlight(source, language).spans
+            assertTrue(source, spans.any { it.line == 2 && it.kind == DroideHighlightKind.KEYWORD })
+        }
+        assertKind(DroideHighlightKind.KEYWORD, "c", "char *a = \"one\\\ntwo\nint b;", "int")
+        assertKind(DroideHighlightKind.KEYWORD, "c", "char *a = \"one\nint b;", "int")
+        assertKind(DroideHighlightKind.KEYWORD, "java", "a = \"C:\\\\\";\nint b;", "int")
+    }
+
     @Test fun unfinishedOrShiftedHeredocsStayCode() {
         assertKind(DroideHighlightKind.KEYWORD, "shell", "echo \$((1 << a))\nexport b=1", "export")
         assertKind(DroideHighlightKind.KEYWORD, "shell", "cat <<EOF\nexport b=1", "export")
         assertKind(DroideHighlightKind.KEYWORD, "ruby", "list <<ITEM\ndef b", "def")
         assertKind(DroideHighlightKind.NUMBER, "javascript", "a = b / 2 / c", "2")
         assertKind(null, "react", "<br />after", "after")
+        assertKind(DroideHighlightKind.OPERATOR, "javascript", "/> </div>", "> <")
     }
 
     @Test(timeout = 20_000) fun hostileLinesStayLinear() {

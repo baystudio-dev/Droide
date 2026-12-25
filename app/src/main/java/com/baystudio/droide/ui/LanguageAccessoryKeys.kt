@@ -96,6 +96,11 @@ internal object LanguageAccessoryKeys {
             snippet("match", "match §{1:value} {\n    §{2:pattern} => §{3:result},\n    _ => §0,\n}"),
             text("impl"), text("struct"), text("use"),
         ),
+        "goose" to listOf(
+            snippet("fn", "fn §{1:name}(§{2:args}) {\n    §0\n}"), text("let"), text("var"),
+            snippet("struct", "struct §{1:Name} { §{2:field}: §{3:i32} }§0"),
+            text("if"), text("for"), text("match"), text("import"), text("return"),
+        ),
         "c" to listOf(
             text("int"), text("void"), snippet("if", "if (§{1:condition}) {\n    §0\n}"),
             snippet("for", "for (§{1:int i = 0}; §{2:i < count}; §{3:i++}) {\n    §0\n}"),

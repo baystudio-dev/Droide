@@ -91,6 +91,8 @@ suites=(
     core.IniEditorSupportTest
     core.BatchEditorSupportTest
     core.GitFirstCommitTest
+    core.PathCompletionTest
+    core.AcpChatMediaTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.
 # The release gate must run them even on a freshly provisioned runner.

@@ -94,7 +94,7 @@ class AgentRuleDiagnosticsWorkflowTest {
 
     @Test fun genuinelyMissingRuleKeepsTheExistingError() = fixture { root, _, source ->
         val result = AgentTools.execute("rule", buildJsonObject { put("name", "fixture:missing") }, context(root, source))
-        assertEquals("ERROR: rule tidak ada: fixture:missing", result)
+        assertEquals("ERROR: rule not found: fixture:missing", result)
     }
 
     @Test fun deniedRuleNeverEnumeratesThePluginSource() = fixture { root, _, _ ->

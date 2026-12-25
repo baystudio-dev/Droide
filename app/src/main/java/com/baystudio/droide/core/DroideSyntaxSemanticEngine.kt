@@ -36,6 +36,8 @@ object DroideSyntaxSemanticEngine {
         var tripleQuote: String? = null
         var multilineQuote: Char? = null
         var quoteEscapes = true
+        /** The text continues only while each line ends with a backslash. */
+        var quoteContinued = false
         var documentation = false
         val heredocs = ArrayDeque<Heredoc>()
         val unfinished = HashSet<String>()
@@ -88,6 +90,19 @@ object DroideSyntaxSemanticEngine {
         }
         val lexical = DroideHighlightResult(lineCount, spans)
         return if (semanticTokens.isEmpty()) lexical else withSemanticTokens(lexical, lines, semanticTokens)
+    }
+
+    /** Whether text typed after [line] would belong to a comment that starts on this line. */
+    internal fun endsInComment(line: String, languageId: String): Boolean {
+        if (languageId == "properties" || languageId in BuiltInEditorGrammars.languageIds())
+            return line.trimStart().firstOrNull().let { it == '#' || it == ';' && languageId == "ini" }
+        val spans = ArrayList<DroideHighlightSpan>()
+        when (family(languageId)) {
+            Family.CODE -> scanCode(line, 0, languageId, State(), spans)
+            Family.YAML -> scanYaml(line, 0, spans)
+            else -> return false
+        }
+        return spans.any { it.kind == DroideHighlightKind.COMMENT && it.end == line.length }
     }
 
     /**
@@ -161,7 +176,10 @@ object DroideSyntaxSemanticEngine {
         state.multilineQuote?.let { quote ->
             val close = quoteEnd(line, 0, quote, rules.escape.takeIf { state.quoteEscapes })
             add(0, close?.plus(1) ?: line.length, DroideHighlightKind.STRING)
-            if (close == null) return
+            if (close == null) {
+                if (state.quoteContinued && !endsWithBackslash(line)) state.multilineQuote = null
+                return
+            }
             i = close + 1
             state.multilineQuote = null
         }
@@ -250,7 +268,10 @@ object DroideSyntaxSemanticEngine {
                 val escapes = !verbatim && !raw && (ch !in rules.literal || (i > 0 && line[i - 1] == '$'))
                 val close = quoteEnd(line, i + 1, ch, rules.escape.takeIf { escapes })
                 if (close == null && ch == '`' && rules.regex && !startsTemplate(line, i, rules)) { i++; continue }
-                if (close == null && !state.markup && (verbatim || ch in rules.spanning)) { state.multilineQuote = ch; state.quoteEscapes = escapes }
+                val spans = verbatim || ch in rules.spanning
+                if (close == null && !state.markup && (spans || escapes && rules.escape == '\\' && endsWithBackslash(line))) {
+                    state.multilineQuote = ch; state.quoteEscapes = escapes; state.quoteContinued = !spans
+                }
                 val end = close?.plus(1) ?: line.length
                 add(i, end, DroideHighlightKind.STRING); i = end; command = false; continue
             }
@@ -407,7 +428,7 @@ object DroideSyntaxSemanticEngine {
 
     private fun startsRegex(line: String, i: Int, id: String): Boolean {
         val next = line.getOrNull(i + 1)
-        if (next == null || next == '>' && id == "react") return false
+        if (next == null || next == '>' && id != "ruby" && id != "perl") return false
         val previous = previousVisible(line, i)
         if (previous < 0) return !next.isWhitespace()
         val before = line[previous]
@@ -665,6 +686,9 @@ object DroideSyntaxSemanticEngine {
 
     private fun scanQuoted(line: String, start: Int, quote: Char): Int =
         quoteEnd(line, start + 1, quote)?.plus(1) ?: line.length
+
+    private fun endsWithBackslash(line: String): Boolean =
+        line.trimEnd('\r').let { text -> text.length - text.trimEnd('\\').length } % 2 == 1
 
     private fun quoteEnd(line: String, from: Int, quote: Char, escape: Char? = '\\'): Int? {
         var i = from

@@ -119,7 +119,7 @@ internal fun AgentApprovalContent(request: ApprovalRequest, maxHeight: Dp,
                                 Modifier.fillMaxWidth().padding(8.dp), style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace)
                         }
-                    } else if (request.kind in setOf("write_file", "edit_file", "apply_patch", "lsp_edit") || request.summary.startsWith("Terapkan patch")) {
+                    } else if (request.kind in setOf("write_file", "edit_file", "apply_patch", "lsp_edit")) {
                         DiffText(request.detail.take(16_000), path = request.resource,
                             wrapFileNames = true, leadingSummary = proposalSummary)
                     } else {

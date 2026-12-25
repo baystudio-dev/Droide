@@ -58,7 +58,7 @@ class AgentWorkspaceSearch(
                 "unreadable=${page.unreadableFiles} skipped_large=${page.skippedLargeFiles} " +
                 "skipped_dirty=${page.skippedDirtyBuffers}]")
             hits.forEach { lines(it).forEach(::appendLine) }
-            if (hits.isEmpty()) appendLine("(tidak ada hasil)")
+            if (hits.isEmpty()) appendLine("(no results)")
             if (page.scanLimitReached) {
                 appendLine("Results are incomplete because search stopped; use a known explicit path when available.")
             } else if (page.resultLimitReached || end < page.hits.size) {

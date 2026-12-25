@@ -211,6 +211,14 @@ class PathCompletionTest {
         assertNull(detect("dockerfile", "ADD https://example.com/", document = "Dockerfile"))
     }
 
+    @Test fun commentsGetNoPathSuggestions() {
+        for ((language, line) in listOf("python" to "# see './da", "luau" to "-- require('./mo", "shell" to "echo a # ./li", "yaml" to "a: b # ./sr",
+            "ini" to "; path = ./da", "c" to "x(); // \"./sr", "kotlin" to "/* \"./sr", "makefile" to "# ./sr", "lua" to "--[[ './mo"))
+            assertNull("$language $line", detect(language, "first\n$line", document = "a/file"))
+        for ((language, line) in listOf("python" to "a = '#' + './da", "shell" to "echo \$# ./li", "yaml" to "a: ./sr", "c" to "s = \"//\"; t = \"./sr", "ini" to "path = ./da"))
+            assertTrue("$language $line", detect(language, "# './x\n$line", document = "a/file") != null)
+    }
+
     @Test fun stringsThatStartWithDotSlashAreFilesInEveryLanguage() {
         val python = detect("python", "with open(\"./data/", "\") as f:", document = "tools/run.py")!!
         assertEquals(PathCompletionSyntax.STRING, python.syntax)

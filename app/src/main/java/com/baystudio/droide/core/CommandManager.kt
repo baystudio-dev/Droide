@@ -11,8 +11,8 @@ class CommandManager(private val workDir: File) {
     fun list(): List<DroideCommand> {
         val out = mutableListOf<DroideCommand>()
         // IDE-local actions are intercepted by IdeScreen and never sent to the model.
-        out += DroideCommand("connect", "Hubungkan provider AI (seperti opencode /connect)", "Pilih provider dan paste API key di Settings")
-        out += DroideCommand("models", "Pilih model dari provider aktif", "Lihat daftar model dari provider aktif")
+        out += DroideCommand("connect", "Connect an AI provider", "Choose a provider and add its API key in Settings")
+        out += DroideCommand("models", "Choose a model from the active provider", "List the models of the active provider")
         out += DroideCommand("open-file", "Quick Open workspace file", "/open-file")
         out += DroideCommand("workspace-symbols", "Search symbols across the active language workspace", "/workspace-symbols")
         out += DroideCommand("save-all", "Save every dirty editor buffer", "/save-all")
@@ -41,10 +41,10 @@ class CommandManager(private val workDir: File) {
         out += DroideCommand("android-logcat", "Show PID-filtered logcat for the current Android app", "/android-logcat")
         out += DroideCommand("android-build-output", "Show output from the latest Android build/test/lint task", "/android-build-output")
         out += DroideCommand("build-cancel", "Cancel the active Build/Run/Test operation", "/build-cancel")
-        out += DroideCommand("init", "Inisialisasi AGENTS.md", "Analisis proyek dan buat AGENTS.md")
-        out += DroideCommand("undo", "Batalkan edit terakhir agent", "/undo")
-        out += DroideCommand("help", "Bantuan Droide", "Tampilkan bantuan Droide dan daftar perintah")
-        out += DroideCommand("compact", "Ringkas sesi (>30 pesan)", "/compact")
+        out += DroideCommand("init", "Create AGENTS.md for this project", "Analyze this project and create AGENTS.md")
+        out += DroideCommand("undo", "Undo the last agent edit", "/undo")
+        out += DroideCommand("help", "Show Droide help and commands", "Show Droide help and the command list")
+        out += DroideCommand("compact", "Compact a long conversation", "/compact")
         listOf(".droide/commands", ".opencode/commands").forEach { rel ->
             val base = runCatching { PathSecurity.resolveWithin(workDir, rel) }.getOrNull() ?: return@forEach
             if (!base.isDirectory) return@forEach

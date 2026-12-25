@@ -31,7 +31,9 @@ object TerminalLinks {
             val https = text.regionMatches(scheme, "https://", 0, 8, ignoreCase = true)
             val http = text.regionMatches(scheme, "http://", 0, 7, ignoreCase = true)
             if (https || http) {
-                val candidateEnd = trimProseSuffix(text, scheme, end)
+                // A link that follows "|" is a table cell and ends at the next one.
+                val cell = if (scheme > 0 && text[scheme - 1] == '|') text.indexOf('|', scheme) else -1
+                val candidateEnd = trimProseSuffix(text, scheme, if (cell in scheme until end) cell else end)
                 if (offset !in scheme until candidateEnd) return null
                 val candidate = text.substring(scheme, candidateEnd)
                 return if (isHttpUrl(candidate)) candidate else null
@@ -117,7 +119,8 @@ object TerminalLinks {
 
     private fun trimProseSuffix(text: String, start: Int, end: Int): Int {
         var result = end
-        val hasQueryOrFragment = (start until end).any { text[it] == '?' || text[it] == '#' }
+        // A lone "?" at the end is the sentence's own.
+        val hasQueryOrFragment = (start until end - 1).any { text[it] == '?' || text[it] == '#' }
         var wrapper = start
         while (wrapper > 0 && closingWrapper(text[wrapper - 1]) != null) wrapper--
         val counts = IntArray(6)
@@ -139,8 +142,8 @@ object TerminalLinks {
                 ']' -> counts[3] > counts[2] && (!hasQueryOrFragment || matchesWrapper)
                 '}' -> counts[5] > counts[4] && (!hasQueryOrFragment || matchesWrapper)
                 // A quoted URL is common in CLI help. Interior apostrophes remain unchanged.
-                '\'' -> matchesWrapper
-                '.', ',', ';', '!', ':' -> !hasQueryOrFragment
+                '\'', '*' -> matchesWrapper
+                '.', ',', ';', '!', ':', '?', '|' -> !hasQueryOrFragment
                 else -> false
             }
             if (!remove) break
@@ -159,12 +162,13 @@ object TerminalLinks {
         '(' -> ')'
         '[' -> ']'
         '{' -> '}'
-        '\'' -> '\''
+        '\'', '*' -> char
         else -> null
     }
 
     fun isHttpUrl(value: String): Boolean = try {
-        val uri = URI(value)
+        // Browsers accept a bare "|" that java.net.URI refuses. The link itself is not changed.
+        val uri = URI(value.replace("|", "%7C"))
         value.length <= MAX_CHARS &&
             (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) &&
             !uri.host.isNullOrEmpty() && (uri.port == -1 || uri.port in 0..65535)

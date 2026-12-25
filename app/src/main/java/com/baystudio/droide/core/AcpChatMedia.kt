@@ -3,6 +3,7 @@ package com.baystudio.droide.core
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
 import java.util.Base64
@@ -89,7 +90,9 @@ internal object AcpChatMedia {
                 // Do not inline base64 archives/documents or pretend an excerpt is the source file.
                 if (attachmentAccess != null && (!capabilities.embeddedContext || !textFile(ref))) return@forEach
                 require(file.isFile && !Files.isSymbolicLink(file.toPath()) && file.length() == ref.bytes) { "CLI file attachment is unavailable" }
-                val text = if (textFile(ref)) textExcerpt(file) else null
+                // A source file in another encoding travels as the original bytes.
+                val text = if (!textFile(ref)) null else try { textExcerpt(file) } catch (_: CharacterCodingException) { null }
+                if (text == null && attachmentAccess != null) return@forEach
                 if (text != null) embedded[ref] = text
                 val blob = if (text == null) {
                     require(file.length() in 1..(VisionSupport.MAX_TOTAL_BYTES - total)) { "CLI image and binary file input exceeds eight MiB" }
@@ -162,7 +165,8 @@ internal object AcpChatMedia {
 
     fun textFile(ref: ChatMediaRef): Boolean = ref.mediaType.startsWith("text/") ||
         ref.mediaType in setOf("application/json", "application/xml", "application/javascript", "application/x-yaml") ||
-        ref.name.substringAfterLast('.', "").lowercase() in setOf("txt", "md", "json", "xml", "yaml", "yml", "csv", "kt", "kts", "java", "js", "jsx", "ts", "tsx", "py", "rs", "go", "c", "cpp", "h", "hpp", "sh", "html", "css", "toml", "gradle")
+        ref.name.substringAfterLast('.', "").lowercase() in setOf("txt", "md", "json", "xml", "yaml", "yml", "csv", "kt", "kts", "java", "js", "jsx", "ts", "tsx", "py", "rs", "go", "c", "cpp", "h", "hpp", "sh", "html", "css", "toml", "gradle") ||
+        (ref.mediaType.startsWith("application/") && LanguageRegistry.forFile(ref.name) != null)
 
     private fun boundedBytes(file: File, limit: Long): ByteArray = file.inputStream().use { input ->
         val output = ByteArrayOutputStream()
