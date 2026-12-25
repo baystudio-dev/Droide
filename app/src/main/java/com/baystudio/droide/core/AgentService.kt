@@ -1542,10 +1542,12 @@ class AgentService(
                     }
                     val nextConfig = promotePendingAtBoundary(runLease = runLease, allowQueue = true, uiHistory = uiHistory,
                         activeConfig = activeConfig, runSessionId = runSessionId, generation = generation, step = turn + 1,
-                        mediaAdmission = mediaAdmission, owner = owner)
+                        mediaAdmission = mediaAdmission, owner = owner,
+                        onPromoted = { classifyAtBoundary(uiHistory, publicPresentationId, "text:$turn", stopHook.blocked, it, owner) })
                     if (nextConfig != null) {
                         activeConfig = nextConfig; modelStepsInSegment = 0; greetingOnly = false; continue
                     }
+                    classifyAtBoundary(uiHistory, publicPresentationId, "text:$turn", stopHook.blocked, null, owner)
                     break
                 }
 
@@ -1711,12 +1713,7 @@ class AgentService(
                         generation = generation,
                         step = turn + 1,
                         mediaAdmission = mediaAdmission, owner = owner,
-                        onPromoted = { inputs ->
-                            classifyPublicResponse(uiHistory, publicPresentationId, "text:$turn",
-                                AgentPublicTextPresentation.afterBoundary(stopHook.blocked,
-                                    inputs.any { it.origin == AgentInputOrigin.USER },
-                                    inputs.any { it.origin == AgentInputOrigin.SUBAGENT }, promotionAbsent = false), owner)
-                        },
+                        onPromoted = { classifyAtBoundary(uiHistory, publicPresentationId, "text:$turn", stopHook.blocked, it, owner) },
                     )
                     if (nextConfig != null) {
                         activeConfig = nextConfig
@@ -1724,9 +1721,7 @@ class AgentService(
                         greetingOnly = false
                         continue
                     }
-                    classifyPublicResponse(uiHistory, publicPresentationId, "text:$turn",
-                        if (stopHook.blocked) AgentTextPresentation.RESPONSE else
-                            AgentPublicTextPresentation.afterBoundary(false, false, false, promotionAbsent = true), owner)
+                    classifyAtBoundary(uiHistory, publicPresentationId, "text:$turn", stopHook.blocked, null, owner)
                     break
                 }
                 if (finalStep || greetingOnly) {
@@ -2503,6 +2498,14 @@ class AgentService(
         updateStreamPart(partId) { it.copy(textPresentation = presentation) }
         publishUiHistory(history, owner)
     }
+
+    /** [promoted] holds the inputs that continue this run, or null when the run ends here. */
+    private fun classifyAtBoundary(history: MutableList<AgentMessage>, presentationId: String, partId: String,
+        stopBlocked: Boolean, promoted: List<AgentPendingInput>?, owner: RunPublicationOwner) =
+        classifyPublicResponse(history, presentationId, partId,
+            if (promoted == null && stopBlocked) AgentTextPresentation.RESPONSE else AgentPublicTextPresentation.afterBoundary(stopBlocked,
+                promoted.orEmpty().any { it.origin == AgentInputOrigin.USER },
+                promoted.orEmpty().any { it.origin == AgentInputOrigin.SUBAGENT }, promotionAbsent = promoted == null), owner)
 
     private suspend fun promotePendingAtBoundary(
         runLease: Long, allowQueue: Boolean, uiHistory: MutableList<AgentMessage>, activeConfig: AgentConfig,

@@ -25,7 +25,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -62,6 +64,27 @@ internal fun AgentMessageInteractionHost(conversationKey: Any?, content: @Compos
     }
 }
 
+private val REPLY_ACTION_SIZE = 36.dp
+private val REPLY_ACTION_ICON = 16.dp
+
+/** The first icon lines up with the reply text above it. */
+@Composable
+internal fun AgentReplyActionRow(content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().offset(x = (REPLY_ACTION_ICON - REPLY_ACTION_SIZE) / 2)
+        .semantics { contentDescription = "Agent response actions" },
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+)
+
+/** Compose accepts touches up to 48 dp around this smaller button, and the nearest neighbour wins between two. */
+@Composable
+internal fun AgentReplyAction(icon: ImageVector, label: String, enabled: Boolean = true, state: String = "",
+    tint: Color = DroideColors.Muted, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(REPLY_ACTION_SIZE).semantics { stateDescription = state }, enabled) {
+        Icon(icon, label, Modifier.size(REPLY_ACTION_ICON), tint = tint)
+    }
+}
+
 /** [fullText] and [onRead] replace the direct actions when [markdown] is only a preview of a saved reply. */
 @Composable
 internal fun AgentMessageActions(
@@ -84,36 +107,22 @@ internal fun AgentMessageActions(
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
     DisableSelection {
         Column {
-            Row(
-                Modifier.fillMaxWidth().semantics { contentDescription = "Agent response actions" },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                IconButton(
-                    onClick = {
-                        fun copy(text: String) {
-                            copyError = copyAgentText(context, text, "Droide response")
-                            copied = copyError == null
-                        }
-                        if (fullText == null) copy(markdown) else scope.launch {
-                            try { copy(fullText()) }
-                            catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) { copyError = COPY_FAILED }
-                        }
-                    },
-                    modifier = Modifier.size(48.dp).semantics { stateDescription = if (copied) "Copied" else "" },
-                ) {
-                    Icon(if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-                        stringResource(R.string.ui_copy_response), Modifier.size(19.dp),
-                        tint = copyTint)
-                }
-                val read = onRead ?: select?.let { { it(markdown) } }
-                if (read != null) {
-                    IconButton(onClick = read, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.TextFields, stringResource(if (onRead == null) R.string.ui_select_response_text
-                            else R.string.ui_read_response), Modifier.size(20.dp), tint = DroideColors.Muted)
+            AgentReplyActionRow {
+                AgentReplyAction(if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                    stringResource(R.string.ui_copy_response), state = if (copied) "Copied" else "", tint = copyTint) {
+                    fun copy(text: String) {
+                        copyError = copyAgentText(context, text, "Droide response")
+                        copied = copyError == null
+                    }
+                    if (fullText == null) copy(markdown) else scope.launch {
+                        try { copy(fullText()) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { copyError = COPY_FAILED }
                     }
                 }
+                val read = onRead ?: select?.let { { it(markdown) } }
+                if (read != null) AgentReplyAction(Icons.Default.TextFields, stringResource(
+                    if (onRead == null) R.string.ui_select_response_text else R.string.ui_read_response), onClick = read)
                 extra()
                 if (copied) Text(stringResource(R.string.ui_copied), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }

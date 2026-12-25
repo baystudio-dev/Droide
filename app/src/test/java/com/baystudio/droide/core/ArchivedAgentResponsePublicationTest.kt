@@ -28,6 +28,7 @@ class ArchivedAgentResponsePublicationTest {
         assertNull(env.agent.persistenceError.value)
         assertTrue(saved.messages.toString(), saved.messages.any { it.publicContent != null })
         val message = saved.messages.single { it.publicContent != null }
+        assertEquals("A reply that ends the run is the answer", AgentTextPresentation.ANSWER, message.textPresentation)
         val output = java.io.ByteArrayOutputStream()
         env.agent.sessions.publicContentArchive(sessionId).export(requireNotNull(message.publicContent), output)
         assertArrayEquals(original.toByteArray(Charsets.UTF_8), output.toByteArray())

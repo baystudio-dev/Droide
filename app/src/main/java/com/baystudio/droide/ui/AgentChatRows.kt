@@ -12,6 +12,9 @@ import com.baystudio.droide.core.PluginHistoryWindow
 internal fun AgentStreamState.chatBaseCount(busy: Boolean, messageCount: Int): Int? =
     baseMessageCount.takeIf { busy && status != AgentStreamState.Status.IDLE && it in 0..messageCount }
 
+// The service names a finished reply an answer once nothing continues it, possibly before it leaves the bridge below.
+private val FINISHED_REPLY = setOf(AgentTextPresentation.RESPONSE, AgentTextPresentation.ANSWER)
+
 /**
  * Keep a reply's lazy-list anchor through live, pending and saved projections.
  * Native replies carry a presentation ID. ACP stores text as a logical message,
@@ -62,7 +65,7 @@ internal class AgentChatRows(
         if (baseCount == null || baseCount >= messages.size) return null
         val last = messages.last()
         if (last.publicContent?.complete != true || last.role != "assistant" ||
-            last.textPresentation != AgentTextPresentation.RESPONSE || last.presentationId.isBlank() ||
+            last.textPresentation !in FINISHED_REPLY || last.presentationId.isBlank() ||
             last.presentationId in nativeReplies || parts.any { it.presentationId == last.presentationId }) return null
         return "reply:${last.presentationId}"
     }

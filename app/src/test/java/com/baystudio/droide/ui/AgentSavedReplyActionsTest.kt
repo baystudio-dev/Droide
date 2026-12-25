@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -87,5 +88,35 @@ class AgentSavedReplyActionsTest {
         compose.onNodeWithText("Partial response.").assertExists()
         copy()
         assertEquals("Baru separuh jawaban", clipboard())
+    }
+
+    private fun bounds(description: String) = compose.onNodeWithContentDescription(description, useUnmergedTree = true)
+        .fetchSemanticsNode().boundsInRoot
+
+    private fun touch(x: Float, y: Float) { compose.onRoot().performTouchInput { click(Offset(x, y)) }; compose.waitForIdle() }
+
+    @Test fun compactIconsLineUpWithTheTextAndStayEasyToTouch() {
+        val text = "Halo!"
+        compose.setContent { DroideTheme {
+            Column(Modifier.width(360.dp).padding(20.dp)) {
+                AgentPublicTextInteractionHost("conversation") {
+                    // The built-in agent and external CLIs share these controls.
+                    AgentPublicTextContent(text, AgentTextPresentation.RESPONSE, "reply", emptyList())
+                }
+            }
+        } }
+        val density = app.resources.displayMetrics.density
+        val copy = bounds("Copy response"); val select = bounds("Select response text")
+        assertEquals(16f, copy.width / density, .5f)
+        assertEquals(16f, select.width / density, .5f)
+        assertEquals(20f, (select.left - copy.right) / density, .5f)
+        assertEquals(compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.left, copy.left, density)
+        // Between the icons, each side belongs to the icon it is closer to.
+        touch(copy.right + 8 * density, copy.center.y)
+        assertEquals(text, clipboard())
+        compose.onNodeWithContentDescription("Close text selection").assertDoesNotExist()
+        // Android's 48 dp target reaches past the smaller button.
+        touch(select.center.x, select.center.y + 22 * density)
+        compose.onNodeWithContentDescription("Close text selection").assertExists()
     }
 }

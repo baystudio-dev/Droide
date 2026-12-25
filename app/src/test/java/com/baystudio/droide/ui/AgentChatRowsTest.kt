@@ -40,6 +40,8 @@ class AgentChatRowsTest {
         assertNull(saved.pendingArchiveKey(history, 1, emptyList()))
         assertEquals(live.nativeKey(1, part), live.pendingArchiveKey(history, 0, emptyList()))
         assertEquals(saved.keys.single(), live.pendingArchiveKey(history, 0, emptyList()))
+        val answered = listOf(message.copy(textPresentation = AgentTextPresentation.ANSWER))
+        assertEquals(saved.keys.single(), live.pendingArchiveKey(answered, 0, emptyList()))
     }
 
     @Test fun acpTextAfterAToolRetainsItsLogicalIndexAndItsPhysicalArchivePart() {
