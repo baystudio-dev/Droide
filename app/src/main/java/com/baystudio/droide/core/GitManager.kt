@@ -65,7 +65,8 @@ class GitManager(
         if (!gitDir.isDirectory) return null
         return runCatching {
             ensureRuntimeExclude()
-            Git(FileRepositoryBuilder().setGitDir(gitDir).setWorkTree(workDir).readEnvironment().build())
+            Git(FileRepositoryBuilder().setFS(WorkspaceGitFileSystem.instance).setGitDir(gitDir).setWorkTree(workDir)
+                .readEnvironment().build())
         }.getOrNull()
     }
 

@@ -79,6 +79,8 @@ suites=(
     core.AgentMalformedToolArgumentsWorkflowTest
     core.BuildDiagnosticsTest
     core.SourceRunPreparationTest
+    core.WorkspaceGlobGroupsTest
+    core.GitSpecialFilesTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.
 # The release gate must run them even on a freshly provisioned runner.

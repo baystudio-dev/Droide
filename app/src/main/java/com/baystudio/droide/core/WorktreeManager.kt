@@ -435,6 +435,7 @@ class WorktreeManager(private val workDir: File) {
         if (!gitDir.exists()) return null
         return runCatching {
             val repo = FileRepositoryBuilder()
+                .setFS(WorkspaceGitFileSystem.instance)
                 .setGitDir(gitDir)
                 .setWorkTree(root)
                 .readEnvironment()

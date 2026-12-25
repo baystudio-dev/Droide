@@ -71,7 +71,7 @@ internal object AgentToolCatalog {
             }, emptyList()))
         add(tool("project_instructions", "Load all AGENTS.md instructions applicable to a file/directory, ordered root to nearest directory. Use before changing an unfamiliar part of the project; nearer rules apply within their scope. Reports incomplete instructions explicitly.",
             buildJsonObject { put("path", buildJsonObject { put("type", "string") }) }, listOf("path")))
-        add(tool("glob", "Find files; node_modules directories are excluded by default.",
+        add(tool("glob", "Find files by pattern, e.g. src/**/*.{ts,tsx}; node_modules directories are excluded by default.",
             buildJsonObject {
                 put("pattern", buildJsonObject { put("type", "string") })
                 put("include_dependencies", dependencyDiscoveryOption())
