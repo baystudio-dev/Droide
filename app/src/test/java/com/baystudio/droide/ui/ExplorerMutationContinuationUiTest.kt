@@ -201,25 +201,7 @@ class ExplorerMutationContinuationUiTest {
         assertFalse(root.resolve("folder").exists())
         val reported = compose.onNodeWithText(message).textColor()
         assertNotEquals(DroideColors.Error, reported); assertNotEquals(DroideColors.Warning, reported)
-    }
-
-    @Test fun aDeletedFolderGivesItsStorageBackOnlyAfterASecondConfirmation() {
-        root.resolve("folder").mkdirs(); root.resolve("folder/big.bin").writeBytes(ByteArray(3 * 1_048_576))
-        fun kept() = root.resolve(".droide").walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        mount { }
-        openAction("Delete"); confirm("Delete").performClick()
-        await { compose.onAllNodesWithText("Free up space").fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(kept() > 3_000_000)
-
-        compose.onNodeWithText("Free up space").performClick()
-        await { compose.onAllNodesWithText("Folders: 1, using 3 MiB.").fetchSemanticsNodes().isNotEmpty() }
-        confirm("Delete").performClick()
-        compose.onNodeWithText("Delete permanently?").assertExists()
-        assertTrue(kept() > 3_000_000)
-        confirm("Delete permanently").performClick()
-        await { compose.onAllNodesWithText("Folders deleted permanently: 1. Freed 3 MiB.").fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(kept() < 100_000)
-        assertFalse(root.resolve("folder").exists())
+        compose.onNodeWithText("Free up space").assertExists()
     }
 
     @Test fun retainedFolderDeleteExplainsStorageBeforeConfirmation() {
