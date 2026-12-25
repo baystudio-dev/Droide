@@ -29,42 +29,25 @@ object DroideSyntaxSemanticEngine {
     const val MAX_HIGHLIGHT_CHARS = 1_048_576
     const val MAX_HIGHLIGHT_SPANS = 20_000
 
-    private enum class Family { C, PYTHON, HASH, SQL, LUA, HTML, CSS, JSON, YAML, MARKDOWN, LISP, PLAIN }
-    private class State {
+    private enum class Family { CODE, HTML, CSS, JSON, YAML, MARKDOWN }
+    /** What is still open at the end of a line. [lines] allows a heredoc to be believed only when its end really exists. */
+    private class State(val lines: List<String> = emptyList()) {
         var blockComment: String? = null
         var tripleQuote: String? = null
         var multilineQuote: Char? = null
+        var quoteEscapes = true
+        var documentation = false
+        val heredocs = ArrayDeque<Heredoc>()
+        val unfinished = HashSet<String>()
+        var delimiter: Delimiter? = null
+        /** Text around `<?php ... ?>`. */
+        var markup = false
     }
+    private class Heredoc(val end: String, val indented: Boolean)
+    private class Delimiter(val open: Char, val close: Char, var depth: Int = 1)
 
-    private val commonKeywords = setOf(
-        "if", "else", "for", "while", "do", "switch", "case", "break", "continue", "return", "throw", "try", "catch", "finally",
-        "class", "interface", "enum", "struct", "trait", "object", "extends", "implements", "new", "this", "super", "public", "private",
-        "protected", "internal", "static", "final", "const", "let", "var", "val", "fun", "function", "def", "fn", "func", "void", "async",
-        "await", "yield", "import", "from", "export", "package", "module", "namespace", "using", "in", "is", "as", "with", "where", "when",
-        "match", "type", "typeof", "sizeof", "true", "false", "null", "nil", "none", "self", "operator", "override", "abstract", "sealed",
-        "data", "record", "readonly", "mutable", "unsafe", "extern", "inline", "virtual", "suspend", "synchronized", "volatile", "transient",
-    )
-    // Lua leaves words such as `new`, `data` and `type` free for names, so it does not share the common set.
-    private val luaWords = setOf("and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in",
-        "local", "nil", "not", "or", "repeat", "return", "self", "then", "true", "until", "while")
     private val luauStatement = Regex("""(?:export|type|const)(?=\s+(?!(?:and|or|then|do|end|else|elseif|until|in)\b)[A-Za-z_])|continue(?!\s*[=.,:(\[])""")
     private val luauPrimitives = setOf("any", "boolean", "buffer", "never", "number", "string", "thread", "unknown")
-    private val perLanguageKeywords = mapOf(
-        "python" to setOf("and", "or", "not", "elif", "lambda", "nonlocal", "global", "pass", "raise", "assert", "del", "None", "True", "False"),
-        "kotlin" to setOf("companion", "reified", "crossinline", "noinline", "lateinit", "tailrec", "infix", "actual", "expect"),
-        "java" to setOf("instanceof", "native", "strictfp", "assert"),
-        "rust" to setOf("crate", "impl", "dyn", "move", "mut", "pub", "ref", "loop", "use", "mod", "macro_rules"),
-        "go" to setOf("chan", "defer", "fallthrough", "go", "map", "range", "select", "go", "interface"),
-        "swift" to setOf("guard", "defer", "protocol", "extension", "associatedtype", "some", "any"),
-        "ruby" to setOf("begin", "rescue", "ensure", "unless", "until", "elsif", "end", "require", "include"),
-        "lua" to luaWords + "goto",
-        "luau" to luaWords,
-        "php" to setOf("echo", "foreach", "elseif", "endif", "endforeach", "require", "include", "namespace", "use"),
-        "sql" to setOf("select", "from", "where", "join", "left", "right", "inner", "outer", "on", "group", "order", "by", "having", "insert", "into", "update", "delete", "create", "alter", "drop", "table", "index", "values", "set", "distinct", "limit", "offset", "union", "all", "and", "or", "not", "null", "as", "case", "when", "then", "end"),
-        "dart" to setOf("mixin", "extension", "required", "late", "factory"),
-        "scala" to setOf("given", "implicit", "lazy", "opaque", "extension"),
-        "elixir" to setOf("defmodule", "defp", "defmacro", "cond", "unless", "end"),
-    )
 
     fun highlight(
         text: String,
@@ -83,7 +66,7 @@ object DroideSyntaxSemanticEngine {
             ArrayList<DroideHighlightSpan>(declarativeSpans)
         } else {
             val family = family(languageId)
-            val state = State()
+            val state = State(lines)
             val css = if (family == Family.CSS) CssHighlighting(languageId) else null
             val html = if (family == Family.HTML) HtmlHighlighting(
                 allowStyles = languageId != "xml",
@@ -98,7 +81,7 @@ object DroideSyntaxSemanticEngine {
                         family == Family.MARKDOWN -> scanMarkdown(line, lineIndex, lexical)
                         family == Family.JSON -> scanJson(line, lineIndex, languageId == "jsonc", state, lexical)
                         family == Family.YAML -> scanYaml(line, lineIndex, lexical)
-                        else -> scanCode(line, lineIndex, languageId, family, state, lexical)
+                        else -> scanCode(line, lineIndex, languageId, state, lexical)
                     }
                 }
             }
@@ -119,7 +102,7 @@ object DroideSyntaxSemanticEngine {
             // Copy at most this line's segment so a trailing comment cannot cover "</script>".
             val segment = if (start == 0 && end == line.length) line else line.substring(start, end)
             if (languageId == "json") scanJson(segment, row, false, state, out, start)
-            else scanCode(segment, row, languageId, family(languageId), state, out, start)
+            else scanCode(segment, row, languageId, state, out, start)
         }
     }
 
@@ -141,14 +124,25 @@ object DroideSyntaxSemanticEngine {
     }
 
     private fun scanCode(
-        line: String, lineIndex: Int, languageId: String, family: Family, state: State,
-        out: MutableList<DroideHighlightSpan>, offset: Int = 0,
+        line: String, lineIndex: Int, languageId: String, state: State, out: MutableList<DroideHighlightSpan>, offset: Int = 0,
     ) {
-        val own = perLanguageKeywords[languageId].orEmpty()
-        val keywords = if (family == Family.LUA) own else commonKeywords + own
+        val rules = SyntaxRules.of(languageId)
+        val lua = languageId == "lua" || languageId == "luau"
         var i = 0
         fun add(start: Int, end: Int, kind: DroideHighlightKind) {
             if (end > start && out.size < MAX_HIGHLIGHT_SPANS) out += DroideHighlightSpan(lineIndex, start + offset, end + offset, kind)
+        }
+        state.heredocs.firstOrNull()?.let { heredoc ->
+            add(0, line.length, DroideHighlightKind.STRING)
+            if (endsHeredoc(line, heredoc, languageId)) state.heredocs.removeFirst()
+            return
+        }
+        val documentation = rules.documentation
+        if (documentation != null && (state.documentation || startsDocumentation(line, documentation.first))) {
+            add(0, line.length, DroideHighlightKind.COMMENT)
+            state.documentation = !line.startsWith(documentation.second)
+            if (line.startsWith("__")) state.blockComment = "\n"
+            return
         }
         state.blockComment?.let { endMarker ->
             val end = line.indexOf(endMarker)
@@ -165,63 +159,357 @@ object DroideSyntaxSemanticEngine {
             state.tripleQuote = null
         }
         state.multilineQuote?.let { quote ->
-            val close = quoteEnd(line, 0, quote)
+            val close = quoteEnd(line, 0, quote, rules.escape.takeIf { state.quoteEscapes })
             add(0, close?.plus(1) ?: line.length, DroideHighlightKind.STRING)
             if (close == null) return
             i = close + 1
             state.multilineQuote = null
         }
+        state.delimiter?.let { open ->
+            i = delimitedEnd(line, 0, open)
+            add(0, i, DroideHighlightKind.STRING)
+            if (open.depth > 0) return
+            state.delimiter = null
+        }
+        var first = i == 0
+        // In a shell, words are keywords only where a command may start, and `in` only after `for`, `case` or `select`.
+        var command = true
+        var loop = false
+        var regexMisses = 0
         while (i < line.length && out.size < MAX_HIGHLIGHT_SPANS) {
-            if (isLineCommentStart(line, i, family)) { add(i, line.length, DroideHighlightKind.COMMENT); break }
-            val block = blockCommentAt(line, i, family)
-            if (block != null) {
-                val (open, close) = block
-                val end = line.indexOf(close, i + open.length)
-                if (end < 0) { add(i, line.length, DroideHighlightKind.COMMENT); state.blockComment = close; break }
-                add(i, end + close.length, DroideHighlightKind.COMMENT); i = end + close.length; continue
-            }
-            val triple = if (family == Family.LUA) luaLongClose(line, i) else tripleQuoteAt(line, i, languageId)
-            if (triple != null) {
-                val end = line.indexOf(triple, i + triple.length)
-                if (end < 0) { add(i, line.length, DroideHighlightKind.STRING); state.tripleQuote = triple; break }
-                add(i, end + triple.length, DroideHighlightKind.STRING); i = end + triple.length; continue
-            }
             val ch = line[i]
-            if (ch == '\'' || ch == '"' || (ch == '`' && languageId in setOf("javascript", "typescript", "react", "svelte", "vue", "go", "luau"))) {
-                val close = quoteEnd(line, i + 1, ch)
+            if (ch.isWhitespace()) { i++; continue }
+            val leading = first
+            first = leading && ch == '-' && languageId == "makefile"
+            if (rules.marks(ch)) {
+                val block = (if (lua) longComment(line, i, "--") else if (languageId == "cmake") longComment(line, i, "#") else null)
+                    ?: rules.blocks.firstOrNull { line.startsWith(it.first, i) }
+                if (block != null) {
+                    val end = line.indexOf(block.second, i + block.first.length)
+                    if (end < 0) { add(i, line.length, DroideHighlightKind.COMMENT); state.blockComment = block.second; break }
+                    add(i, end + block.second.length, DroideHighlightKind.COMMENT); i = end + block.second.length; continue
+                }
+                if (startsComment(line, i, rules, languageId)) { add(i, line.length, DroideHighlightKind.COMMENT); break }
+            }
+            if (languageId == "vim" && ch == '"' && (leading || quoteEnd(line, i + 1, ch) == null)) {
+                add(i, line.length, DroideHighlightKind.COMMENT); break
+            }
+            if (languageId == "php") {
+                if (line.startsWith("?>", i)) state.markup = true
+                else if (line.startsWith("<?", i)) state.markup = false
+                else if (lineIndex == 0 && leading && ch == '<') state.markup = true
+            }
+            val triple = when {
+                lua || languageId == "cmake" -> luaLongClose(line, i)?.let { it to it.length }
+                rules.triples.isNotEmpty() && ch in "\"'" -> rules.triples.firstOrNull { line.startsWith(it, i) }?.let { it to it.length }
+                else -> null
+            } ?: rawClose(line, i, languageId)
+            if (triple != null) {
+                val (marker, opening) = triple
+                val end = line.indexOf(marker, i + opening)
+                if (end < 0) { add(i, line.length, DroideHighlightKind.STRING); state.tripleQuote = marker; break }
+                add(i, end + marker.length, DroideHighlightKind.STRING); i = end + marker.length; continue
+            }
+            if (rules.regex && ch == '/' && regexMisses < 32 && startsRegex(line, i, languageId)) {
+                val end = regexEnd(line, i)
+                if (end != null) { add(i, end, DroideHighlightKind.REGEXP); i = end; continue }
+                if (languageId == "perl" && previousVisible(line, i).let { it > 0 && line[it] == '~' }) {
+                    add(i, line.length, DroideHighlightKind.REGEXP); state.delimiter = Delimiter('/', '/'); break
+                }
+                regexMisses++
+            }
+            if (isPlainMark(line, i, languageId)) { i += 2; continue }
+            if (languageId == "latex" && ch == '\\') {
+                var j = i + 1; while (j < line.length && (line[j].isLetter() || line[j] == '@')) j++
+                add(i, j, DroideHighlightKind.KEYWORD); i = j; continue
+            }
+            if (ch == rules.directive && leading && rules.directives.isNotEmpty()) {
+                var a = i + 1; while (a < line.length && line[a] == ' ') a++
+                var b = a; while (b < line.length && isIdentifierPart(line[b])) b++
+                val word = line.substring(a, b)
+                if (word in rules.directives) {
+                    add(i, b, DroideHighlightKind.KEYWORD)
+                    if (ch == '#' && word in freeTextDirectives) return
+                    i = b
+                    val open = line.indexOf('<', b)
+                    if (ch == '#' && word.startsWith("i") && word != "if" && open > 0 && line.substring(b, open).isBlank()) {
+                        val close = line.indexOf('>', open).let { if (it < 0) line.length else it + 1 }
+                        add(open, close, DroideHighlightKind.STRING); i = close
+                    }
+                    continue
+                }
+            }
+            if (ch in rules.chars) {
+                val end = characterEnd(line, i)
+                if (end != null) add(i, end, DroideHighlightKind.STRING)
+                i = end ?: (i + 1); continue
+            }
+            if (ch in rules.quotes && !(rules.regex && ch == '\'' && isGluedToName(line, i, rules))) {
+                val verbatim = languageId == "csharp" && i > 0 && (line[i - 1] == '@' || (i > 1 && line[i - 1] == '$' && line[i - 2] == '@'))
+                val raw = i > 0 && line[i - 1] == 'r' && (languageId == "rust" || languageId == "dart")
+                val escapes = !verbatim && !raw && (ch !in rules.literal || (i > 0 && line[i - 1] == '$'))
+                val close = quoteEnd(line, i + 1, ch, rules.escape.takeIf { escapes })
+                if (close == null && ch == '`' && rules.regex && !startsTemplate(line, i, rules)) { i++; continue }
+                if (close == null && !state.markup && (verbatim || ch in rules.spanning)) { state.multilineQuote = ch; state.quoteEscapes = escapes }
                 val end = close?.plus(1) ?: line.length
-                val canContinue = (ch == '`' && family != Family.LUA) || languageId in setOf("ruby", "shell") || (languageId == "rust" && ch == '"')
-                if (close == null && canContinue) state.multilineQuote = ch
-                add(i, end, DroideHighlightKind.STRING); i = end; continue
+                add(i, end, DroideHighlightKind.STRING); i = end; command = false; continue
+            }
+            if (ch == '<' && rules.heredoc != null) {
+                val match = rules.heredoc.matchAt(line, i)
+                if (match != null && openHeredoc(state, lineIndex, match, languageId)) {
+                    add(i, match.range.last + 1, DroideHighlightKind.STRING); i = match.range.last + 1; continue
+                }
             }
             if (ch.isDigit()) {
                 val j = numberEnd(line, i)
                 add(i, j, DroideHighlightKind.NUMBER); i = j; continue
             }
-            if (ch == '@' && i + 1 < line.length && isIdentifierStart(line[i + 1])) {
-                var j = i + 2; while (j < line.length && isIdentifierPart(line[j])) j++
-                add(i, j, DroideHighlightKind.ANNOTATION); i = j; continue
-            }
-            if (isIdentifierStart(ch) || (ch == '$' && languageId in setOf("php", "javascript", "typescript", "react"))) {
-                var j = i + 1; while (j < line.length && isIdentifierPart(line[j])) j++
-                val word = line.substring(i, j)
-                val keywordHit = word in keywords || (languageId == "sql" && word.lowercase() in perLanguageKeywords["sql"].orEmpty()) ||
-                    (languageId == "luau" && isLuauStatementWord(line, i, j))
-                if (keywordHit) add(i, j, DroideHighlightKind.KEYWORD)
-                else {
-                    var k = j; while (k < line.length && line[k].isWhitespace()) k++
-                    when {
-                        k < line.length && line[k] == '(' -> add(i, j, DroideHighlightKind.FUNCTION)
-                        word.firstOrNull()?.isUpperCase() == true && family == Family.C -> add(i, j, DroideHighlightKind.TYPE)
-                        languageId == "luau" && isLuauType(line, i, word, line.getOrNull(k)) -> add(i, j, DroideHighlightKind.TYPE)
-                    }
+            if (ch == '@') {
+                if (rules.heredoc?.matchAt(line, i)?.let { openHeredoc(state, lineIndex, it, languageId) } == true) {
+                    add(i, line.length, DroideHighlightKind.STRING); break
                 }
+                if (i + 1 < line.length && isIdentifierStart(line[i + 1])) {
+                    var j = i + 2; while (j < line.length && isIdentifierPart(line[j])) j++
+                    add(i, j, if (languageId == "objectivec") DroideHighlightKind.KEYWORD else DroideHighlightKind.ANNOTATION); i = j; continue
+                }
+            }
+            val opening = delimitedStart(line, i, languageId)
+            if (opening != null) {
+                val end = delimitedEnd(line, opening.first, opening.second)
+                add(i, end, DroideHighlightKind.STRING); i = end
+                if (opening.second.depth > 0) state.delimiter = opening.second
+                continue
+            }
+            if (isIdentifierStart(ch) || ch == '$') {
+                var j = i + 1; while (j < line.length && (isIdentifierPart(line[j]) || line[j] in rules.nameChars)) j++
+                if (j < line.length && line[j] in "?!" && (languageId == "ruby" || languageId == "elixir") && line.getOrNull(j + 1) != '=') j++
+                val word = line.substring(i, j)
+                var k = j; while (k < line.length && line[k].isWhitespace()) k++
+                val next = line.getOrNull(k)
+                val keyword = if (lua) word in rules.words || (languageId == "luau" && isLuauStatementWord(line, i, j))
+                    else isKeyword(line, i, j, word, k, rules, leading, languageId) &&
+                        (languageId != "shell" || if (word == "in") loop else command)
+                when {
+                    keyword -> add(i, j, DroideHighlightKind.KEYWORD)
+                    ch == '$' && languageId != "javascript" && languageId != "typescript" && languageId != "react" -> Unit
+                    word in rules.types && isTypePosition(line, i) -> add(i, j, DroideHighlightKind.TYPE)
+                    languageId == "assembly" && leading && next != ':' -> add(i, j, DroideHighlightKind.KEYWORD)
+                    next == '(' -> add(i, j, DroideHighlightKind.FUNCTION)
+                    ch.isUpperCase() && rules.capitalTypes -> add(i, j, DroideHighlightKind.TYPE)
+                    languageId == "luau" && isLuauType(line, i, word, next) -> add(i, j, DroideHighlightKind.TYPE)
+                }
+                command = keyword
+                if (keyword) loop = word == "for" || word == "case" || word == "select"
                 i = j; continue
             }
-            if (!ch.isWhitespace() && ch in "+-*/%=!<>:&|^~?.;,()[]{}") add(i, i + 1, DroideHighlightKind.OPERATOR)
+            if (ch in "+-*/%=!<>:&|^~?.;,()[]{}") {
+                add(i, i + 1, DroideHighlightKind.OPERATOR)
+                if (ch in ";&|(){}!") command = true
+            }
             i++
         }
     }
+
+    private val freeTextDirectives = setOf("error", "warning", "region", "endregion", "pragma")
+    private val memberKeywords = setOf("class", "this", "super", "await", "self", "Self", "init")
+
+    private fun isKeyword(line: String, start: Int, end: Int, word: String, next: Int, rules: SyntaxRules, leading: Boolean, id: String): Boolean {
+        val key = if (rules.ignoreCase) word.lowercase() else word
+        if (key !in rules.words) {
+            if (leading && (if (id == "dockerfile") word.lowercase() else word) in rules.leading) return true
+            // A soft keyword needs a name, text or a block after it: `data class`, `from "x"`, `get { }`.
+            if (word !in rules.soft || next <= end || next >= line.length) return false
+            val after = line[next]
+            if (!isIdentifierStart(after) && after !in "\"'`{[*$@") return false
+        }
+        val before = line.getOrNull(start - 1)
+        if (before == '.' && line.getOrNull(start - 2) != '.' && (word !in memberKeywords || id == "ruby")) return false
+        if (before == '>' && line.getOrNull(start - 2) == '-' && (id == "php" || id == "perl")) return false
+        if (id == "perl" && before != null && before in "$@%&") return false
+        if (id == "php" && before == '$') return false
+        if (id == "ruby" || id == "elixir") {
+            if (before == ':' && line.getOrNull(start - 2) != ':') return false
+            if (id == "ruby" && line.getOrNull(end) == ':' && line.getOrNull(end + 1) != ':') return false
+        }
+        return true
+    }
+
+    private val typeStatement = Regex("""\s*(?:export\s+)?type\s""")
+
+    private fun isTypePosition(line: String, start: Int): Boolean {
+        val previous = previousVisible(line, start)
+        if (previous < 0) return false
+        if (line[previous] == '=') return typeStatement.matchAt(line, 0) != null
+        return line[previous] in ":|&<>,(" || previous > 1 && line[previous - 2].isWhitespace() &&
+            (line.startsWith("as", previous - 1) || line.startsWith("is", previous - 1))
+    }
+
+    private fun startsComment(line: String, i: Int, rules: SyntaxRules, id: String): Boolean {
+        val mark = rules.comments.firstOrNull { line.startsWith(it, i) || (it.endsWith(' ') && i + 1 == line.length && line[i] == it[0]) } ?: return false
+        if (mark != "#") return true
+        val before = line.getOrNull(i - 1)
+        return when (id) {
+            "shell", "dockerfile", "powershell" -> before == null || before.isWhitespace() || before in ";&|()"
+            "perl" -> before == null || before !in "$@{"
+            "php" -> line.getOrNull(i + 1) != '['
+            else -> true
+        }
+    }
+
+    /** `=begin` in Ruby. In Perl every `=word` at the start of a line opens documentation. */
+    private fun startsDocumentation(line: String, mark: String): Boolean =
+        line.startsWith(mark) && (mark.length > 1 || line.getOrNull(1)?.isLetter() == true) || mark == "=" && (line == "__END__" || line == "__DATA__")
+
+    private fun openHeredoc(state: State, row: Int, match: MatchResult, id: String): Boolean {
+        val end = when (id) { "powershell" -> match.groupValues[2] + "@"; else -> match.groupValues[2] }
+        if (end in state.unfinished || state.unfinished.size >= 32) return false
+        val heredoc = Heredoc(end, id != "powershell" && match.groupValues[1].isNotEmpty())
+        for (next in row + 1 until state.lines.size) if (endsHeredoc(state.lines[next], heredoc, id)) { state.heredocs += heredoc; return true }
+        state.unfinished += end
+        return false
+    }
+
+    private fun endsHeredoc(line: String, heredoc: Heredoc, id: String): Boolean {
+        var a = 0
+        if (heredoc.indented) while (a < line.length && line[a].isWhitespace()) a++
+        if (!line.startsWith(heredoc.end, a)) return false
+        val after = a + heredoc.end.length
+        return if (id == "php" || id == "powershell") after == line.length || !isIdentifierPart(line[after])
+            else (after until line.length).all { line[it].isWhitespace() }
+    }
+
+    /** The end of a raw string that starts at [i] and the length of its opening, such as `)"` for `R"(` or `"#` for `r#"`. */
+    private fun rawClose(line: String, i: Int, id: String): Pair<String, Int>? {
+        if (line[i] == '"' && id == "cpp" && line.getOrNull(i - 1) == 'R') {
+            val open = line.indexOf('(', i)
+            return if (open in i + 1..i + 17) ")" + line.substring(i + 1, open) + "\"" to open - i + 1 else null
+        }
+        if (line[i] == '#' && (id == "rust" && line.getOrNull(i - 1) == 'r' || id == "swift")) {
+            var j = i; while (j < line.length && j < i + 16 && line[j] == '#') j++
+            if (line.getOrNull(j) == '"') return "\"" + "#".repeat(j - i) to j - i + 1
+        }
+        return null
+    }
+
+    /** Marks that lose their meaning: `\"` outside text, `$"` in Ruby, Perl and Erlang, `?"` in Elixir. */
+    private fun isPlainMark(line: String, i: Int, id: String): Boolean {
+        val next = line.getOrNull(i + 1) ?: return false
+        return when (line[i]) {
+            '\\' -> !isIdentifierPart(next)
+            '$' -> id == "erlang" || (id == "ruby" || id == "perl") && next in "\"'`/&,;.!@\\#"
+            '?' -> id == "elixir" && next in "\"'#" && (i == 0 || !isIdentifierPart(line[i - 1]))
+            else -> false
+        }
+    }
+
+    private val regexWords = setOf("return", "typeof", "case", "in", "of", "do", "else", "void", "delete", "instanceof", "throw", "await", "yield",
+        "if", "unless", "when", "and", "or", "not", "while", "until", "elsif", "split", "grep", "x")
+
+    private fun startsRegex(line: String, i: Int, id: String): Boolean {
+        val next = line.getOrNull(i + 1)
+        if (next == null || next == '>' && id == "react") return false
+        val previous = previousVisible(line, i)
+        if (previous < 0) return !next.isWhitespace()
+        val before = line[previous]
+        if (!isIdentifierPart(before)) return before !in ")]}\"'`<" || id == "perl" && before == '{'
+        var a = previous; while (a > 0 && isIdentifierPart(line[a - 1])) a--
+        if (line.substring(a, previous + 1) in regexWords) return true
+        // `puts /x/` against `a / b`: only Ruby allows a call without brackets here.
+        return id == "ruby" && previous < i - 1 && !next.isWhitespace() && next != '='
+    }
+
+    private fun regexEnd(line: String, start: Int): Int? {
+        var group = false
+        var i = start + 1
+        while (i < line.length) {
+            when (line[i]) {
+                '\\' -> i++
+                '[' -> group = true
+                ']' -> group = false
+                '/' -> if (!group) { i++; while (i < line.length && line[i].isLetter()) i++; return i }
+            }
+            i++
+        }
+        return null
+    }
+
+    /** Quotes that take a delimiter of choice: `qw(a b)` in Perl, `%w[a b]` in Ruby, `~r/x/` in Elixir. */
+    private fun delimitedStart(line: String, i: Int, id: String): Pair<Int, Delimiter>? {
+        val before = line.getOrNull(i - 1)
+        var j = i
+        when (id) {
+            "perl" -> {
+                if (line[i] !in "qmsty" || before != null && (isIdentifierPart(before) || before in "@%&>-:$")) return null
+                while (j < line.length && line[j].isLetter()) j++
+                if (line.substring(i, j) !in perlQuotes) return null
+                if (line.getOrNull(j)?.isLetterOrDigit() != false || line[j] in "_=,;)>}") return null
+                val spaces = j; while (j < line.length && line[j] == ' ') j++
+                if (j == line.length || j > spaces && line[j] !in "{([") return null
+            }
+            "ruby" -> {
+                if (line[i] != '%' || before != null && !before.isWhitespace() && before !in "([{,=") return null
+                j++
+                if (line.getOrNull(j)?.let { it in "wWiIqQrsx" } == true) j++
+                if (line.getOrNull(j)?.let { it in "([{|!/<" } != true || j == i + 1 && line[j] !in "([{") return null
+            }
+            "elixir" -> {
+                if (line[i] != '~' || line.getOrNull(i + 1)?.isLetter() != true) return null
+                j++; while (j < line.length && line[j].isLetter()) j++
+                if (line.getOrNull(j)?.let { it in "/|([{<\"'" } != true || line.startsWith("\"\"\"", j)) return null
+            }
+            else -> return null
+        }
+        val open = line[j]
+        val close = when (open) { '(' -> ')'; '[' -> ']'; '{' -> '}'; '<' -> '>'; else -> open }
+        val twice = id == "perl" && line[i] in "sty" && close == open
+        return j + 1 to Delimiter(open, close, if (twice) 2 else 1)
+    }
+    private val perlQuotes = setOf("q", "qq", "qw", "qr", "qx", "m", "s", "tr", "y")
+
+    /** Moves past text that ends with [delimiter]. Its depth stays above zero when the text continues on the next line. */
+    private fun delimitedEnd(line: String, from: Int, delimiter: Delimiter): Int {
+        var i = from
+        while (i < line.length && delimiter.depth > 0) {
+            val c = line[i]
+            if (c == '\\') i++
+            else if (c == delimiter.close) delimiter.depth--
+            else if (c == delimiter.open) delimiter.depth++
+            i++
+        }
+        if (delimiter.depth == 0) while (i < line.length && line[i].isLetter()) i++
+        return minOf(i, line.length)
+    }
+
+    /** A character literal such as `'a'` or `'\n'`. Rust lifetimes and Haskell primes are not literals. */
+    private fun characterEnd(line: String, start: Int): Int? {
+        if (line.getOrNull(start + 1) == '\\') {
+            val close = line.indexOf('\'', start + 3)
+            return if (close in start + 3..start + 13) close + 1 else null
+        }
+        val close = if (line.getOrNull(start + 1)?.isHighSurrogate() == true) start + 3 else start + 2
+        return if (line.getOrNull(close) == '\'') close + 1 else null
+    }
+
+    /** An apostrophe inside a word, as in the text between JSX tags. */
+    private fun isGluedToName(line: String, i: Int, rules: SyntaxRules): Boolean {
+        if (i == 0 || !isIdentifierPart(line[i - 1])) return false
+        var a = i - 1; while (a > 0 && isIdentifierPart(line[a - 1])) a--
+        return line.substring(a, i) !in rules.words
+    }
+
+    /** A template string follows an operator, a keyword or its tag. In the text between JSX tags a backtick follows a word. */
+    private fun startsTemplate(line: String, i: Int, rules: SyntaxRules): Boolean {
+        val previous = previousVisible(line, i)
+        if (previous < 0 || previous == i - 1 && isIdentifierPart(line[previous])) return true
+        if (line[previous] == '>') return previous > 0 && line[previous - 1] == '='
+        if (!isIdentifierPart(line[previous])) return line[previous] !in "-.`*"
+        var a = previous; while (a > 0 && isIdentifierPart(line[a - 1])) a--
+        return line.substring(a, previous + 1) in rules.words
+    }
+
+    /** `--[[ ]]` in Lua and `#[[ ]]` in CMake. */
+    private fun longComment(line: String, i: Int, mark: String): Pair<String, String>? =
+        if (line.startsWith(mark, i)) luaLongClose(line, i + mark.length)?.let { mark + it to it } else null
 
     private fun scanJson(
         line: String, lineIndex: Int, comments: Boolean, state: State,
@@ -343,21 +631,6 @@ object DroideSyntaxSemanticEngine {
         )
     }
 
-    private fun isLineCommentStart(line: String, i: Int, family: Family): Boolean = when (family) {
-        Family.C -> line.startsWith("//", i)
-        Family.PYTHON, Family.HASH -> line[i] == '#'
-        Family.SQL -> line.startsWith("--", i)
-        Family.LUA -> line.startsWith("--", i) && luaLongClose(line, i + 2) == null
-        Family.LISP -> line[i] == ';'
-        else -> false
-    }
-
-    private fun blockCommentAt(line: String, i: Int, family: Family): Pair<String, String>? = when {
-        (family == Family.C || family == Family.SQL) && line.startsWith("/*", i) -> "/*" to "*/"
-        family == Family.LUA && line.startsWith("--", i) -> luaLongClose(line, i + 2)?.let { "--$it" to it }
-        else -> null
-    }
-
     /** The end of a long bracket opened at [i], such as `]]` for `[[` or `]=]` for `[=[`. Both sides have the same length. */
     private fun luaLongClose(line: String, i: Int): String? {
         if (line.getOrNull(i) != '[') return null
@@ -390,24 +663,15 @@ object DroideSyntaxSemanticEngine {
         return word in luauPrimitives && line[previous] in "<|&,{(?=" && (next == null || next in ">|&}),?")
     }
 
-    private fun tripleQuoteAt(line: String, i: Int, languageId: String): String? = when {
-        languageId == "python" && line.startsWith("\"\"\"", i) -> "\"\"\""
-        languageId == "python" && line.startsWith("'''", i) -> "'''"
-        languageId == "kotlin" && line.startsWith("\"\"\"", i) -> "\"\"\""
-        else -> null
-    }
-
     private fun scanQuoted(line: String, start: Int, quote: Char): Int =
         quoteEnd(line, start + 1, quote)?.plus(1) ?: line.length
 
-    private fun quoteEnd(line: String, from: Int, quote: Char): Int? {
+    private fun quoteEnd(line: String, from: Int, quote: Char, escape: Char? = '\\'): Int? {
         var i = from
-        var escaped = false
         while (i < line.length) {
             val c = line[i]
-            if (!escaped && c == quote) return i
-            if (!escaped && c == '\\') escaped = true else escaped = false
-            i++
+            if (c == quote) return i
+            i += if (c == escape) 2 else 1
         }
         return null
     }
@@ -421,17 +685,11 @@ object DroideSyntaxSemanticEngine {
     private fun isIdentifierPart(c: Char) = c == '_' || c == '$' || c.isLetterOrDigit()
 
     private fun family(id: String): Family = when (id) {
-        "python" -> Family.PYTHON
-        "ruby", "shell", "r", "perl", "powershell", "makefile", "dockerfile", "properties", "ini", "toml" -> Family.HASH
-        "sql" -> Family.SQL
-        "lua", "luau" -> Family.LUA
         "html", "xml", "vue", "svelte" -> Family.HTML
         "css", "scss", "less" -> Family.CSS
         "json", "jsonc" -> Family.JSON
         "yaml" -> Family.YAML
         "markdown" -> Family.MARKDOWN
-        "clojure" -> Family.LISP
-        "plaintext" -> Family.PLAIN
-        else -> Family.C
+        else -> Family.CODE
     }
 }
