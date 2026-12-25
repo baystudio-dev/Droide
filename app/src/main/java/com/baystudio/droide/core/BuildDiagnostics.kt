@@ -16,7 +16,9 @@ data class BuildDiagnostic(
 
 
 object GradleProblemParser {
-    private val kotlinUri = Regex("^(e|w):\\s+file://(.+?):(\\d+):(\\d+):\\s*(.+)$")
+    /** The Gradle plugin prints an encoded URI and no colon after the column; older plugins printed "path: (line, column):". */
+    private val kotlinDiagnostic = Regex("^(e|w):\\s+(?:\\[ksp\\]\\s+)?((?:file://)?/.+?\\.(?:kts?|java))" +
+        "(?::(\\d+)(?::(\\d+))?:?|:\\s*\\((\\d+),\\s*(\\d+)\\):?)?\\s+(.+)$")
     private val fileDiagnostic = Regex("^(.+?\\.(?:kt|kts|java|xml|aidl|gradle)):(\\d+)(?::(\\d+))?:\\s*(?:(error|warning):\\s*)?(.+)$", RegexOption.IGNORE_CASE)
 
     fun parse(output: String, remoteWorkspace: String): List<BuildDiagnostic> {
@@ -36,15 +38,17 @@ object GradleProblemParser {
     }
 
     private fun parseLine(text: String, remoteRoot: String): BuildDiagnostic? {
-        kotlinUri.matchEntire(text)?.let { m ->
-            val severity = if (m.groupValues[1] == "e") 1 else 2
-            val path = normalizePath(m.groupValues[2], remoteRoot) ?: return null
+        kotlinDiagnostic.matchEntire(text)?.let { m ->
+            val (level, location, line, column, oldLine, oldColumn, message) = m.destructured
+            val severity = if (level == "e") 1 else 2
+            val decoded = if (location.startsWith("file:")) runCatching { java.net.URI(location).path }.getOrNull() else null
+            val path = normalizePath(decoded ?: location, remoteRoot) ?: return null
             return BuildDiagnostic(
                 path = path,
-                line = m.groupValues[3].toIntOrNull()?.coerceAtLeast(1) ?: 1,
-                column = m.groupValues[4].toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                line = (line + oldLine).toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                column = (column + oldColumn).toIntOrNull()?.coerceAtLeast(1) ?: 1,
                 severity = severity,
-                message = m.groupValues[5].trim(),
+                message = message.trim().removePrefix("error: ").removePrefix("warning: "),
                 source = if (severity == 1) "Kotlin" else "Kotlin warning",
             )
         }

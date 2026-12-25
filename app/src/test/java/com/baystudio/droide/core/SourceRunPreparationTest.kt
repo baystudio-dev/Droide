@@ -34,6 +34,30 @@ class SourceRunPreparationTest {
         assertEquals("NodeNext", config.getValue("compilerOptions").jsonObject.getValue("module").jsonPrimitive.content)
     }
 
+    @Test fun scriptsRunWithTheShellTheyDeclare() {
+        fun steps(name: String, text: String): List<List<String>> {
+            temp.root.resolve(name).writeText(text)
+            return (DroideCli.handle(listOf("run", name), temp.root) as DroideCli.Result.Run).plan.steps
+        }
+        assertEquals(listOf(listOf("bash", "a.sh")), steps("a.sh", "#!/bin/bash\nlist=(a b)\n"))
+        assertEquals(listOf(listOf("bash", "a.sh")), steps("a.sh", "#! /usr/bin/env bash\r\ntrue\r\n"))
+        assertEquals(listOf(listOf("bash", "-eu", "a.sh")), steps("a.sh", "#!/bin/bash -eu\n"))
+        assertEquals(listOf(listOf("bash", "-e", "a.sh")), steps("a.sh", "#!/usr/bin/env -S bash -e\n"))
+        assertEquals(listOf(listOf("zsh", "a.sh")), steps("a.sh", "#!/usr/local/bin/zsh"))
+        assertEquals(listOf(listOf("bash", "./-a.sh")), steps("-a.sh", "#!/bin/bash\n"))
+        for (text in listOf("", "echo one\n", "#!/bin/sh\n", "# bash\n", "#!/usr/bin/python3\n", "#!")) assertEquals(text, listOf(listOf("sh", "a.sh")), steps("a.sh", text))
+        assertEquals(listOf(listOf("bash", "a.bash")), steps("a.bash", "#!/bin/sh\n"))
+        assertEquals("bash -eu a.sh", steps("a.sh", "#!/bin/bash -eu\n").let {
+            (DroideCli.handle(listOf("run", "a.sh"), temp.root) as DroideCli.Result.Run).plan.display })
+    }
+
+    @Test fun nativeSourcesLinkMathAndRustUsesACurrentEdition() {
+        val c = LanguageRegistry.runPlanFor("a.c")!!.steps[0]
+        assertEquals("-lm", c.last()); assertTrue(c.indexOf("./a.c") < c.indexOf("-lm"))
+        for (path in listOf("a.cpp", "a.C", "a.s")) assertFalse(path, "-lm" in LanguageRegistry.runPlanFor(path)!!.steps[0])
+        assertEquals(listOf("rustc", "--edition", "2021", "./a.rs"), LanguageRegistry.runPlanFor("a.rs")!!.steps[0].take(4))
+    }
+
     @Test fun typescriptModuleExtensionsMatchNodeOutput() {
         for ((extension, emitted) in mapOf("ts" to "js", "mts" to "mjs", "cts" to "cjs")) {
             val plan = LanguageRegistry.runPlanFor("main.$extension")!!

@@ -28,6 +28,11 @@ A check compares the size and time of files that language servers use and never 
 
 Packages installed into a Python environment are outside this check. Pyright finds them after the next Python file is added to the project, or when the project is opened again.
 
+## Run for one file
+
+- A `.sh` file runs with the shell named in its first line, such as `#!/bin/bash` or `#!/usr/bin/env zsh`, including its flags. Without one it runs with `sh`, which is `dash` in Ubuntu.
+- C files are linked with the math library. Rust files use the 2021 edition; a Cargo project keeps the edition in its own manifest.
+
 ## Path suggestions
 
 Typing a path in one of these places lists the files and folders of the project with their file icons. No language server is needed.

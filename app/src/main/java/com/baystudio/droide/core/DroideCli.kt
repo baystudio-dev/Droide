@@ -34,7 +34,9 @@ object DroideCli {
                         plan.copy(steps = listOf(it.runArgv(rel)), display = "${it.interpreter} $rel",
                             pythonConfigurationIdentity = "sha256:${it.configSha256}")
                     } ?: plan
-                } else plan
+                } else if (plan.steps.singleOrNull()?.firstOrNull() == "sh") runCatching { declaredShell(f) }.getOrNull()?.let {
+                    plan.copy(steps = listOf(it + plan.steps.single().drop(1)), display = "${it.joinToString(" ")} $rel")
+                } ?: plan else plan
                 Result.Run(configured)
             }
             "pkg", "plugin", "runtime", "process", "file", "ide" -> {
@@ -43,6 +45,17 @@ object DroideCli {
             else -> Result.Err("unknown command: ${argv[0]} (open|run|pkg|plugin|runtime|process|file|ide)")
         }
     }
+
+    /** The shell and flags a script names in its first line, when it names one other than sh. */
+    private fun declaredShell(file: File): List<String>? {
+        val head = file.inputStream().use { input -> ByteArray(256).let { String(it, 0, input.read(it).coerceAtLeast(0), Charsets.ISO_8859_1) } }
+        if (!head.startsWith("#!")) return null
+        var words = head.drop(2).lineSequence().first().trim().split(' ', '\t').filter { it.isNotEmpty() }
+        if (words.firstOrNull()?.substringAfterLast('/') == "env") words = words.drop(1).filterNot { it == "-S" }
+        val shell = words.firstOrNull()?.substringAfterLast('/')?.takeIf { it in DECLARED_SHELLS } ?: return null
+        return listOf(shell) + words.drop(1).filter { it.startsWith("-") }
+    }
+    private val DECLARED_SHELLS = setOf("bash", "zsh", "ksh", "mksh", "dash", "ash")
 
     fun parse(cmdline: String): List<String> {
         require(cmdline.length <= 16_384 && cmdline.none { it == '\u0000' || it == '\n' || it == '\r' }) { "Invalid CLI command" }

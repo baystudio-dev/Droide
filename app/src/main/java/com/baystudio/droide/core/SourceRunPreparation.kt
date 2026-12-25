@@ -110,7 +110,7 @@ internal object SourceRunPreparation {
         val source = checkedSourcePath(path)
         val directory = runDirectory("rust", source)
         val output = "$directory/program"
-        return RunPlan(listOf(listOf("rustc", "./$source", "-o", output), listOf("./$output")),
+        return RunPlan(listOf(listOf("rustc", "--edition", "2021", "./$source", "-o", output), listOf("./$output")),
             "rustc $source && ./$output", RunPreparation(directory, mapOf("source-path.txt" to "$source\n")))
     }
 
@@ -124,7 +124,9 @@ internal object SourceRunPreparation {
         val flags = if (extension in setOf("s", "asm")) listOf("-x", if (source.endsWith(".S")) "assembler-with-cpp" else "assembler") else
             listOf(if (cpp) "-std=c++17" else "-std=c17", "-Wall", "-Wextra")
         val output = "$directory/program"
-        return RunPlan(listOf(listOf(compiler, "-g", "-O0") + flags + listOf("./$source", "-o", output), listOf("./$output")),
+        // Unlike g++, gcc does not link the C math library by itself.
+        val libraries = if (extension == "c" && !cpp) listOf("-lm") else emptyList()
+        return RunPlan(listOf(listOf(compiler, "-g", "-O0") + flags + listOf("./$source", "-o", output) + libraries, listOf("./$output")),
             "$compiler $source && ./$output", RunPreparation(directory, mapOf("source-path.txt" to "$source\n")))
     }
 
