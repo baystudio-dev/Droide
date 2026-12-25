@@ -108,7 +108,7 @@ class HtmlScriptHighlightingTest {
 
     @Test fun xmlScriptsStayPlainAndBudgetsHold() {
         assertFalse(tokens("<script>const a = 1</script>", "xml").any { it.second == Kind.KEYWORD })
-        val dense = "<script>" + "a=1;".repeat(10_000) + "</script>"
+        val dense = "<script>" + "a=1;".repeat(30_000) + "</script>"
         assertEquals(DroideSyntaxSemanticEngine.MAX_HIGHLIGHT_SPANS, tokens(dense, "html").size)
         tokens("<script>/*", "html")
         assertTrue(tokens("/* a */ const b", "javascript").contains("const" to Kind.KEYWORD))

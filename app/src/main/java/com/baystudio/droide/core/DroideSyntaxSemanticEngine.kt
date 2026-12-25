@@ -22,6 +22,22 @@ data class DroideHighlightResult(
     val skippedForSize: Boolean = false,
 )
 
+/**
+ * Colors found so far, at most [limit]. Punctuation takes most of them, so a file that reaches the
+ * limit gives up the color of its punctuation and keeps words, text and comments colored further down.
+ */
+internal class HighlightSpans(private val limit: Int, capacity: Int) : ArrayList<DroideHighlightSpan>(capacity) {
+    private var punctuation = true
+
+    override fun add(element: DroideHighlightSpan): Boolean {
+        if (punctuation && size >= limit - 1) {
+            punctuation = false
+            removeAll { it.kind == DroideHighlightKind.OPERATOR }
+        }
+        return (punctuation || element.kind != DroideHighlightKind.OPERATOR) && super.add(element)
+    }
+}
+
 // This is deliberately conservative: malformed or oversized input becomes plain text, never a hot loop.
 
 
@@ -74,7 +90,7 @@ object DroideSyntaxSemanticEngine {
                 allowStyles = languageId != "xml",
                 startsInsideStyle = preview && languageId != "xml" && HtmlHighlighting.startsInsideStyle(lines),
             ) else null
-            ArrayList<DroideHighlightSpan>(minOf(text.length / 6, MAX_HIGHLIGHT_SPANS)).also { lexical ->
+            HighlightSpans(MAX_HIGHLIGHT_SPANS, minOf(text.length / 6, MAX_HIGHLIGHT_SPANS)).also { lexical ->
                 for ((lineIndex, line) in lines.withIndex()) {
                     if (lexical.size >= MAX_HIGHLIGHT_SPANS) break
                     when {

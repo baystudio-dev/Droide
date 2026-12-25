@@ -8,7 +8,7 @@ internal object JavaPropertiesHighlighting {
 
     fun highlight(text: String, maxSpans: Int): List<DroideHighlightSpan> {
         if (text.length > DroideSyntaxSemanticEngine.MAX_HIGHLIGHT_CHARS || maxSpans <= 0) return emptyList()
-        val out = ArrayList<DroideHighlightSpan>(minOf(maxSpans, 128))
+        val out = HighlightSpans(maxSpans, minOf(maxSpans, 128))
         var continued = false
         var phase = Phase.KEY
         for ((lineIndex, line) in text.split('\n').withIndex()) {

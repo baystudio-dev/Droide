@@ -121,6 +121,20 @@ class SyntaxRulesTest {
         assertKind(DroideHighlightKind.OPERATOR, "javascript", "/> </div>", "> <")
     }
 
+    @Test fun aLongFileGivesUpPunctuationBeforeWordsAndText() {
+        fun spans(lines: Int) = DroideSyntaxSemanticEngine.highlight((1..lines).joinToString("\n") { "val a$it = f(b[0], \"text\").c()" }, "kotlin").spans
+        val short = spans(1_000)
+        assertTrue(short.any { it.line == 999 && it.kind == DroideHighlightKind.OPERATOR })
+
+        val long = spans(4_000)
+        val last = long.filter { it.line == 3_999 }.map { it.kind }
+        assertTrue(last.toString(), last.containsAll(listOf(DroideHighlightKind.KEYWORD, DroideHighlightKind.STRING, DroideHighlightKind.FUNCTION)))
+        assertFalse(long.any { it.kind == DroideHighlightKind.OPERATOR })
+        assertEquals(long.sortedWith(compareBy({ it.line }, { it.start })), long)
+
+        assertEquals(DroideSyntaxSemanticEngine.MAX_HIGHLIGHT_SPANS, spans(30_000).size)
+    }
+
     @Test(timeout = 20_000) fun hostileLinesStayLinear() {
         val pieces = listOf("/[", "<<A", "%(", "in ", "= any ", "`", "'", "\"", "#", "R\"", "'\\", "qw(", "~r", "=> `", "$", "\\", "@'", "[[", "((")
         for (language in LanguageRegistry.all.map { it.id } - setOf("batch", "goose", "ini")) for (piece in pieces) {

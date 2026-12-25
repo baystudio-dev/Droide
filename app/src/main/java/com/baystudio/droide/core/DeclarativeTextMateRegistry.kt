@@ -91,7 +91,7 @@ object DeclarativeTextMateRegistry {
         grammar: IGrammar, text: String, maxSpans: Int, first: Boolean = false, bundled: Boolean = false,
     ): List<DroideHighlightSpan>? {
         val deadline = System.nanoTime() + if (first) FIRST_TOTAL_NANOS else MAX_TOTAL_NANOS
-        val spans = ArrayList<DroideHighlightSpan>(minOf(maxSpans, text.length / 5 + 8))
+        val spans = HighlightSpans(maxSpans, minOf(maxSpans, text.length / 5 + 8))
         var state: IStateStack? = null
         return runCatching {
             for ((lineIndex, line) in text.splitToSequence('\n').withIndex()) {
