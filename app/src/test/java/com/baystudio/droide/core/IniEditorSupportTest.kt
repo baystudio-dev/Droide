@@ -53,8 +53,12 @@ class IniEditorSupportTest {
         assertTrue(DroideSyntaxSemanticEngine.highlight("[section", "ini").spans.all { !it.semantic })
     }
 
-    @Test fun resourceBoundsAndTheKnownSupplementaryFallbackStayExplicit() {
-        assertTrue(DroideSyntaxSemanticEngine.highlight("key=😀", "ini").spans.isEmpty())
+    @Test fun emojiKeepsTheColorsAndResourceBoundsStayExplicit() {
+        val emoji = "; \uD83D\uDE80 note\nkey=\"\uD83D\uDE00\" ; end\n[a]"
+        val colors = DroideSyntaxSemanticEngine.highlight(emoji, "ini").spans
+        assertTrue(colors.any { it.line == 0 && it.kind == DroideHighlightKind.COMMENT && it.end == 9 })
+        assertTrue(colors.any { it.line == 1 && it.kind == DroideHighlightKind.STRING && it.start == 5 && it.end == 7 })
+        assertTrue(colors.any { it.line == 2 && it.kind == DroideHighlightKind.TYPE })
         assertTrue(DroideSyntaxSemanticEngine.highlight("x".repeat(DroideSyntaxSemanticEngine.MAX_HIGHLIGHT_CHARS + 1), "ini").skippedForSize)
         assertTrue(BuiltInEditorGrammars.highlight("a=b\n".repeat(100), "ini", 2)!!.size <= 2)
         assertTrue(BuiltInEditorGrammars.highlight("a=b", "ini", 0)!!.isEmpty())

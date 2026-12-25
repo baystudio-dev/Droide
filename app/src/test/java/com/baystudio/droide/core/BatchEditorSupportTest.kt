@@ -72,8 +72,13 @@ class BatchEditorSupportTest {
     }
 
     @Test fun supplementaryCharactersNeverProduceShiftedTextMateSpans() {
-        for (source in listOf("echo 😀 %PATH%", "REM 😀\necho %PATH%", "echo \uD800 %PATH%")) {
-            assertTrue(DroideSyntaxSemanticEngine.highlight(source, "batch").spans.isEmpty())
+        for (source in listOf("echo \uD83D\uDE00 %PATH%", "REM \uD83D\uDE00\necho %PATH%", "echo \uD800 %PATH%")) {
+            val spans = DroideSyntaxSemanticEngine.highlight(source, "batch").spans
+            val row = source.count { it == '\n' }
+            val line = source.split('\n')[row]
+            val path = spans.filter { it.line == row && it.end > line.indexOf('%') }
+            assertEquals("%PATH%", line.substring(path.minOf { it.start }, path.maxOf { it.end }))
+            assertTrue(spans.any { it.line == row && it.start == 0 && it.end == 4 })
         }
         assertTrue(renderActualGrammarTokens("REM ordinary again").any { it.kind == DroideHighlightKind.COMMENT })
         assertValidRuntimeFallback("REM ordinary again", DroideHighlightKind.COMMENT)

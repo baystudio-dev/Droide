@@ -14,6 +14,8 @@ import org.eclipse.tm4e.core.registry.IGrammarSource
 
 object DeclarativeTextMateRegistry {
     private const val MAX_TOTAL_NANOS = 120_000_000L
+    // The first pass also compiles the grammar's patterns, which costs more than coloring the text.
+    private const val FIRST_TOTAL_NANOS = 1_000_000_000L
     private val lineBudget = Duration.ofMillis(8)
 
     private data class LoadedGrammar(
@@ -22,6 +24,7 @@ object DeclarativeTextMateRegistry {
         val scopeName: String,
         val registry: GrammarRegistry,
         val grammar: IGrammar,
+        var first: Boolean = true,
     )
 
     private val byExtension = linkedMapOf<String, List<LoadedGrammar>>()
@@ -78,20 +81,25 @@ object DeclarativeTextMateRegistry {
         val loaded = synchronized(this) {
             byExtension.values.asSequence().flatMap { it.asSequence() }.firstOrNull { it.languageId == languageId }
         } ?: return null
-        return synchronized(loaded.grammar) { highlightGrammar(loaded.grammar, text, maxSpans) }
+        return synchronized(loaded.grammar) {
+            highlightGrammar(loaded.grammar, text, maxSpans, loaded.first.also { loaded.first = false })
+        }
     }
 
-    internal fun highlightGrammar(grammar: IGrammar, text: String, maxSpans: Int): List<DroideHighlightSpan>? {
-        val deadline = System.nanoTime() + MAX_TOTAL_NANOS
+    /** With [bundled], a grammar shipped with the app keeps the lines it finished when time runs out. */
+    internal fun highlightGrammar(
+        grammar: IGrammar, text: String, maxSpans: Int, first: Boolean = false, bundled: Boolean = false,
+    ): List<DroideHighlightSpan>? {
+        val deadline = System.nanoTime() + if (first) FIRST_TOTAL_NANOS else MAX_TOTAL_NANOS
         val spans = ArrayList<DroideHighlightSpan>(minOf(maxSpans, text.length / 5 + 8))
         var state: IStateStack? = null
         return runCatching {
             for ((lineIndex, line) in text.splitToSequence('\n').withIndex()) {
-                // A surrogate makes this tokenizer's offsets and subsequent multiline state unreliable.
-                if (line.any(Char::isSurrogate) || spans.size >= maxSpans) break
-                if (System.nanoTime() > deadline) error("TextMate tokenization budget exceeded")
-                val result = grammar.tokenizeLine(line, state, lineBudget)
-                if (result.isStoppedEarly) error("TextMate line tokenization budget exceeded")
+                if (spans.size >= maxSpans) break
+                val left = deadline - System.nanoTime()
+                if (left <= 0) { if (bundled) break else error("TextMate tokenization budget exceeded") }
+                val result = grammar.tokenizeLine(withoutSurrogates(line), state, if (first || bundled) Duration.ofNanos(left) else lineBudget)
+                if (result.isStoppedEarly) { if (bundled) break else error("TextMate line tokenization budget exceeded") }
                 state = result.ruleStack
                 result.tokens.forEach { token ->
                     if (spans.size >= maxSpans) return@forEach
@@ -115,6 +123,10 @@ object DeclarativeTextMateRegistry {
             spans
         }.getOrNull()
     }
+
+    /** The tokenizer miscounts characters outside the BMP, so it reads plain symbols of the same length. */
+    private fun withoutSurrogates(line: String): String =
+        if (line.none(Char::isSurrogate)) line else String(CharArray(line.length) { if (line[it].isSurrogate()) '\u25A1' else line[it] })
 
     private data class ScopeStyle(
         val kind: DroideHighlightKind,

@@ -13,6 +13,7 @@ internal object BuiltInEditorGrammars {
                 Registry().addGrammar(IGrammarSource.fromResource(BuiltInEditorGrammars::class.java, resource))
             } catch (_: Exception) { null }
         }
+        var first = true
     }
 
     private val entries = mapOf(
@@ -27,10 +28,10 @@ internal object BuiltInEditorGrammars {
         val entry = entries[languageId] ?: return null
         if (text.length > DroideSyntaxSemanticEngine.MAX_HIGHLIGHT_CHARS || maxSpans <= 0) return emptyList()
         val grammar = entry.grammar ?: return emptyList()
-        // No shared document state; serialize access to TM4E's grammar cache. A budget
-        // failure returns plain text instead of guessing this language's comment rules.
+        // No shared document state; serialize access to TM4E's grammar cache. Lines past the
+        // time budget stay plain instead of guessing this language's comment rules.
         return synchronized(grammar) {
-            DeclarativeTextMateRegistry.highlightGrammar(grammar, text, maxSpans)
+            DeclarativeTextMateRegistry.highlightGrammar(grammar, text, maxSpans, entry.first.also { entry.first = false }, bundled = true)
         } ?: emptyList()
     }
 }
