@@ -29,7 +29,7 @@
     <string name="ui_always_allow_for_this_session">Selalu izinkan untuk sesi ini</string>
     <string name="ui_loading_response">Memuat respons…</string>
     <string name="ui_text_preview_is_unavailable_export_preserves">Pratinjau teks tidak tersedia. Ekspor tetap menyimpan byte yang diterima.</string>
-    <string name="ui_preview_shown_read_or_export_the_full_saved">Menampilkan pratinjau. Baca atau ekspor respons lengkap yang tersimpan.</string>
+    <string name="ui_preview_shown_read_or_export_the_full_saved">Menampilkan pratinjau. Salin, buka, atau unduh respons lengkap yang tersimpan.</string>
     <string name="ui_read_response">Baca respons</string>
     <string name="ui_exporting">Mengekspor…</string>
     <string name="ui_export_response">Ekspor respons</string>

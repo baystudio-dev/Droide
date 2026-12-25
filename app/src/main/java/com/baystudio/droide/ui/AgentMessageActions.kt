@@ -35,8 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -47,6 +49,7 @@ internal const val AGENT_SELECTION_TEXT_TAG = "Droide agent selection text"
 // A conservative app-side IPC budget, not a promise about a device's shared Binder buffer.
 // The complete source remains available through bounded selection pages.
 internal const val MAX_AGENT_CLIPBOARD_TEXT_CHARS = 128_000
+private const val COPY_FAILED = "Could not copy this text. Try selecting a smaller section."
 
 /** Pane-owned: live items can be replaced by durable messages without closing a selection. */
 @Composable
@@ -59,9 +62,17 @@ internal fun AgentMessageInteractionHost(conversationKey: Any?, content: @Compos
     }
 }
 
+/** [fullText] and [onRead] replace the direct actions when [markdown] is only a preview of a saved reply. */
 @Composable
-internal fun AgentMessageActions(markdown: String, linkError: String? = null) {
+internal fun AgentMessageActions(
+    markdown: String,
+    linkError: String? = null,
+    fullText: (suspend () -> String)? = null,
+    onRead: (() -> Unit)? = null,
+    extra: @Composable RowScope.() -> Unit = {},
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val select = LocalSelectAgentText.current
     var copied by remember { mutableStateOf(false) }
     var copyError by remember { mutableStateOf<String?>(null) }
@@ -80,8 +91,15 @@ internal fun AgentMessageActions(markdown: String, linkError: String? = null) {
             ) {
                 IconButton(
                     onClick = {
-                        copyError = copyAgentText(context, markdown, "Droide response")
-                        copied = copyError == null
+                        fun copy(text: String) {
+                            copyError = copyAgentText(context, text, "Droide response")
+                            copied = copyError == null
+                        }
+                        if (fullText == null) copy(markdown) else scope.launch {
+                            try { copy(fullText()) }
+                            catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { copyError = COPY_FAILED }
+                        }
                     },
                     modifier = Modifier.size(48.dp).semantics { stateDescription = if (copied) "Copied" else "" },
                 ) {
@@ -89,11 +107,14 @@ internal fun AgentMessageActions(markdown: String, linkError: String? = null) {
                         stringResource(R.string.ui_copy_response), Modifier.size(19.dp),
                         tint = copyTint)
                 }
-                if (select != null) {
-                    IconButton(onClick = { select(markdown) }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.TextFields, stringResource(R.string.ui_select_response_text), Modifier.size(20.dp), tint = DroideColors.Muted)
+                val read = onRead ?: select?.let { { it(markdown) } }
+                if (read != null) {
+                    IconButton(onClick = read, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.TextFields, stringResource(if (onRead == null) R.string.ui_select_response_text
+                            else R.string.ui_read_response), Modifier.size(20.dp), tint = DroideColors.Muted)
                     }
                 }
+                extra()
                 if (copied) Text(stringResource(R.string.ui_copied), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
             (copyError ?: linkError)?.let {
@@ -114,9 +135,7 @@ internal fun copyAgentText(context: Context, text: String, label: String): Strin
             null
         }
     }
-} catch (_: RuntimeException) {
-    "Could not copy this text. Try selecting a smaller section."
-}
+} catch (_: RuntimeException) { COPY_FAILED }
 
 /** Explicit taps only; preserve percent-encoded auth URLs and recover if no browser is available. */
 internal fun openAgentChatLink(context: Context, url: String): String? {

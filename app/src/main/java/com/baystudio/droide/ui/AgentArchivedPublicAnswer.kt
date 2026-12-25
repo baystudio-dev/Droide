@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -98,22 +100,38 @@ internal fun AgentArchivedPublicAnswer(message: AgentMessage, workDir: File, ses
                 else -> "Partial response."
             }, style = MaterialTheme.typography.labelSmall)
             if (ready.previewIsPartial) Text(stringResource(R.string.ui_preview_shown_read_or_export_the_full_saved), style = MaterialTheme.typography.labelSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { viewing = true }, enabled = ready.textPreviewAvailable) { Text(stringResource(R.string.ui_read_response)) }
-                TextButton(onClick = {
+            // A reply shown in full needs no other way to reach its text.
+            val whole = ready.textPreviewAvailable && !ready.previewIsPartial
+            val download: @Composable RowScope.() -> Unit = {
+                IconButton(onClick = {
                     if (sessionId != null) {
                         pendingExport = PublicAnswerExportRequest(workDir, sessionId, ref)
                         export.launch(if (ref.complete) "droide-response.txt" else "droide-response-incomplete.txt")
                     }
-                }, enabled = !exporting && sessionId != null) {
-                    Text(if (exporting) stringResource(R.string.ui_exporting) else stringResource(R.string.ui_export_response))
+                }, enabled = !exporting && sessionId != null, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Download, stringResource(if (exporting) R.string.ui_exporting else R.string.ui_export_response),
+                        Modifier.size(20.dp), tint = DroideColors.Muted)
                 }
-                if (exported) Text(stringResource(R.string.ui_exported), style = MaterialTheme.typography.labelSmall)
+                if (exported) Text(stringResource(R.string.ui_exported), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+            }
+            when {
+                whole -> AgentMessageActions(ready.preview)
+                ready.textPreviewAvailable && sessionId != null -> AgentMessageActions(ready.preview,
+                    fullText = { savedReplyText(workDir, sessionId, ref) }, onRead = { viewing = true }, extra = download)
+                else -> Row(verticalAlignment = Alignment.CenterVertically) { download() }
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
     if (viewing && sessionId != null) PublicAnswerPages(workDir, sessionId, ref) { viewing = false }
+}
+
+/** Reads at most one page past the clipboard limit, so a huge reply is refused instead of held in memory. */
+private suspend fun savedReplyText(workDir: File, sessionId: String, ref: AgentPublicContentRef): String = withContext(Dispatchers.IO) {
+    val task = currentCoroutineContext()
+    AgentPublicContentStores.forWorkspace(workDir, sessionId) { task.ensureActive(); false }.openPages(ref).use { pages ->
+        buildString { while (length <= MAX_AGENT_CLIPBOARD_TEXT_CHARS) append(pages.readPage() ?: break) }
+    }
 }
 
 private data class PublicAnswerExportRequest(val workDir: File, val sessionId: String, val reference: AgentPublicContentRef)

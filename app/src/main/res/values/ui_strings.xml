@@ -29,7 +29,7 @@
     <string name="ui_always_allow_for_this_session">Always allow for this session</string>
     <string name="ui_loading_response">Loading response…</string>
     <string name="ui_text_preview_is_unavailable_export_preserves">Text preview is unavailable. Export preserves the received bytes.</string>
-    <string name="ui_preview_shown_read_or_export_the_full_saved">Preview shown. Read or export the full saved response.</string>
+    <string name="ui_preview_shown_read_or_export_the_full_saved">Preview shown. Copy, open or download the full saved response.</string>
     <string name="ui_read_response">Read response</string>
     <string name="ui_exporting">Exporting…</string>
     <string name="ui_export_response">Export response</string>
