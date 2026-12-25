@@ -44,6 +44,11 @@ object DroideSyntaxSemanticEngine {
         "match", "type", "typeof", "sizeof", "true", "false", "null", "nil", "none", "self", "operator", "override", "abstract", "sealed",
         "data", "record", "readonly", "mutable", "unsafe", "extern", "inline", "virtual", "suspend", "synchronized", "volatile", "transient",
     )
+    // Lua leaves words such as `new`, `data` and `type` free for names, so it does not share the common set.
+    private val luaWords = setOf("and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in",
+        "local", "nil", "not", "or", "repeat", "return", "self", "then", "true", "until", "while")
+    private val luauStatement = Regex("""(?:export|type|const)(?=\s+(?!(?:and|or|then|do|end|else|elseif|until|in)\b)[A-Za-z_])|continue(?!\s*[=.,:(\[])""")
+    private val luauPrimitives = setOf("any", "boolean", "buffer", "never", "number", "string", "thread", "unknown")
     private val perLanguageKeywords = mapOf(
         "python" to setOf("and", "or", "not", "elif", "lambda", "nonlocal", "global", "pass", "raise", "assert", "del", "None", "True", "False"),
         "kotlin" to setOf("companion", "reified", "crossinline", "noinline", "lateinit", "tailrec", "infix", "actual", "expect"),
@@ -52,7 +57,8 @@ object DroideSyntaxSemanticEngine {
         "go" to setOf("chan", "defer", "fallthrough", "go", "map", "range", "select", "go", "interface"),
         "swift" to setOf("guard", "defer", "protocol", "extension", "associatedtype", "some", "any"),
         "ruby" to setOf("begin", "rescue", "ensure", "unless", "until", "elsif", "end", "require", "include"),
-        "lua" to setOf("then", "elseif", "repeat", "until", "local", "end"),
+        "lua" to luaWords + "goto",
+        "luau" to luaWords,
         "php" to setOf("echo", "foreach", "elseif", "endif", "endforeach", "require", "include", "namespace", "use"),
         "sql" to setOf("select", "from", "where", "join", "left", "right", "inner", "outer", "on", "group", "order", "by", "having", "insert", "into", "update", "delete", "create", "alter", "drop", "table", "index", "values", "set", "distinct", "limit", "offset", "union", "all", "and", "or", "not", "null", "as", "case", "when", "then", "end"),
         "dart" to setOf("mixin", "extension", "required", "late", "factory"),
@@ -138,7 +144,8 @@ object DroideSyntaxSemanticEngine {
         line: String, lineIndex: Int, languageId: String, family: Family, state: State,
         out: MutableList<DroideHighlightSpan>, offset: Int = 0,
     ) {
-        val keywords = commonKeywords + perLanguageKeywords[languageId].orEmpty()
+        val own = perLanguageKeywords[languageId].orEmpty()
+        val keywords = if (family == Family.LUA) own else commonKeywords + own
         var i = 0
         fun add(start: Int, end: Int, kind: DroideHighlightKind) {
             if (end > start && out.size < MAX_HIGHLIGHT_SPANS) out += DroideHighlightSpan(lineIndex, start + offset, end + offset, kind)
@@ -173,17 +180,17 @@ object DroideSyntaxSemanticEngine {
                 if (end < 0) { add(i, line.length, DroideHighlightKind.COMMENT); state.blockComment = close; break }
                 add(i, end + close.length, DroideHighlightKind.COMMENT); i = end + close.length; continue
             }
-            val triple = tripleQuoteAt(line, i, languageId)
+            val triple = if (family == Family.LUA) luaLongClose(line, i) else tripleQuoteAt(line, i, languageId)
             if (triple != null) {
                 val end = line.indexOf(triple, i + triple.length)
                 if (end < 0) { add(i, line.length, DroideHighlightKind.STRING); state.tripleQuote = triple; break }
                 add(i, end + triple.length, DroideHighlightKind.STRING); i = end + triple.length; continue
             }
             val ch = line[i]
-            if (ch == '\'' || ch == '"' || (ch == '`' && languageId in setOf("javascript", "typescript", "react", "svelte", "vue", "go"))) {
+            if (ch == '\'' || ch == '"' || (ch == '`' && languageId in setOf("javascript", "typescript", "react", "svelte", "vue", "go", "luau"))) {
                 val close = quoteEnd(line, i + 1, ch)
                 val end = close?.plus(1) ?: line.length
-                val canContinue = ch == '`' || languageId in setOf("ruby", "shell") || (languageId == "rust" && ch == '"')
+                val canContinue = (ch == '`' && family != Family.LUA) || languageId in setOf("ruby", "shell") || (languageId == "rust" && ch == '"')
                 if (close == null && canContinue) state.multilineQuote = ch
                 add(i, end, DroideHighlightKind.STRING); i = end; continue
             }
@@ -198,13 +205,15 @@ object DroideSyntaxSemanticEngine {
             if (isIdentifierStart(ch) || (ch == '$' && languageId in setOf("php", "javascript", "typescript", "react"))) {
                 var j = i + 1; while (j < line.length && isIdentifierPart(line[j])) j++
                 val word = line.substring(i, j)
-                val keywordHit = word in keywords || (languageId == "sql" && word.lowercase() in perLanguageKeywords["sql"].orEmpty())
+                val keywordHit = word in keywords || (languageId == "sql" && word.lowercase() in perLanguageKeywords["sql"].orEmpty()) ||
+                    (languageId == "luau" && isLuauStatementWord(line, i, j))
                 if (keywordHit) add(i, j, DroideHighlightKind.KEYWORD)
                 else {
                     var k = j; while (k < line.length && line[k].isWhitespace()) k++
                     when {
                         k < line.length && line[k] == '(' -> add(i, j, DroideHighlightKind.FUNCTION)
                         word.firstOrNull()?.isUpperCase() == true && family == Family.C -> add(i, j, DroideHighlightKind.TYPE)
+                        languageId == "luau" && isLuauType(line, i, word, line.getOrNull(k)) -> add(i, j, DroideHighlightKind.TYPE)
                     }
                 }
                 i = j; continue
@@ -338,14 +347,47 @@ object DroideSyntaxSemanticEngine {
         Family.C -> line.startsWith("//", i)
         Family.PYTHON, Family.HASH -> line[i] == '#'
         Family.SQL -> line.startsWith("--", i)
-        Family.LUA -> line.startsWith("--", i)
+        Family.LUA -> line.startsWith("--", i) && luaLongClose(line, i + 2) == null
         Family.LISP -> line[i] == ';'
         else -> false
     }
 
     private fun blockCommentAt(line: String, i: Int, family: Family): Pair<String, String>? = when {
         (family == Family.C || family == Family.SQL) && line.startsWith("/*", i) -> "/*" to "*/"
+        family == Family.LUA && line.startsWith("--", i) -> luaLongClose(line, i + 2)?.let { "--$it" to it }
         else -> null
+    }
+
+    /** The end of a long bracket opened at [i], such as `]]` for `[[` or `]=]` for `[=[`. Both sides have the same length. */
+    private fun luaLongClose(line: String, i: Int): String? {
+        if (line.getOrNull(i) != '[') return null
+        var j = i + 1
+        while (j < line.length && line[j] == '=') j++
+        return if (line.getOrNull(j) == '[') "]" + "=".repeat(j - i - 1) + "]" else null
+    }
+
+    private fun previousVisible(line: String, before: Int): Int {
+        var i = before - 1
+        while (i >= 0 && line[i].isWhitespace()) i--
+        return i
+    }
+
+    /** `type`, `export`, `const` and `continue` are ordinary names in Luau unless they start a statement. */
+    private fun isLuauStatementWord(line: String, start: Int, end: Int): Boolean {
+        if (luauStatement.matchAt(line, start)?.range?.last != end - 1) return false
+        val previous = previousVisible(line, start)
+        return previous < 0 || line[previous] !in ".:"
+    }
+
+    /** Names after `:`, `::`, `->` or `type`, and primitive names inside a larger type. */
+    private fun isLuauType(line: String, start: Int, word: String, next: Char?): Boolean {
+        val previous = previousVisible(line, start)
+        if (previous < 0) return false
+        if (line[previous] == ':') return next == null || next !in "\"'`{"
+        if (line[previous] == '>' && previous > 0 && line[previous - 1] == '-') return true
+        if (previous >= 3 && line.startsWith("type", previous - 3) && isLuauStatementWord(line, previous - 3, previous + 1) &&
+            (previous == 3 || !isIdentifierPart(line[previous - 4]))) return true
+        return word in luauPrimitives && line[previous] in "<|&,{(?=" && (next == null || next in ">|&}),?")
     }
 
     private fun tripleQuoteAt(line: String, i: Int, languageId: String): String? = when {
@@ -382,7 +424,7 @@ object DroideSyntaxSemanticEngine {
         "python" -> Family.PYTHON
         "ruby", "shell", "r", "perl", "powershell", "makefile", "dockerfile", "properties", "ini", "toml" -> Family.HASH
         "sql" -> Family.SQL
-        "lua" -> Family.LUA
+        "lua", "luau" -> Family.LUA
         "html", "xml", "vue", "svelte" -> Family.HTML
         "css", "scss", "less" -> Family.CSS
         "json", "jsonc" -> Family.JSON

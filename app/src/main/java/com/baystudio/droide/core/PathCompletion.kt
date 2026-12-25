@@ -100,6 +100,7 @@ object PathCompletion {
     private val latexInclude = Regex("""\\(input|include|includeonly|subfile|includegraphics|includepdf|includesvg|lstinputlisting|verbatiminput|bibliography|addbibresource)\*?(?:\[[^\]\r\n]*])?\{([^{}\r\n]*)$""")
     private val shellSource = Regex("""(?:^|[;&|(]|\bthen|\bdo|\belse)\s*(?:source|\.)\s+(['"]?)([^\s'";&|<>()]*)$""")
     private val dockerCopy = Regex("""^\s*(?:COPY|ADD)\s+""", RegexOption.IGNORE_CASE)
+    private val luauRequire = Regex("""\brequire\s*\(?\s*(['"])(\.{1,2}/[^'"\r\n]*)$""")
     private val zigEmbed = Regex("""@embedFile\(\s*"([^"\r\n]*)$""")
     private val makeInclude = Regex("""^\s*-?s?include\s+(?:.*\s)?(\S*)$""")
     private val unquotedRelative = Regex("""(?:^|[\s=:,\[(])(\.\.?/[^\s'"`,;|&<>()\[\]{}#]*)$""")
@@ -189,6 +190,10 @@ object PathCompletion {
             "dart" -> dartDirective.find(lineBefore)?.takeIf { '/' in it.groupValues[2] }
                 ?.let { quoted(it.groupValues[2], it.groupValues[1].first(), setOf(".dart")) }
             "ruby" -> rubyRelative.find(lineBefore)?.let { quoted(it.groupValues[2], it.groupValues[1].first(), setOf(".rb"), setOf(".rb")) }
+            // Luau resolves the extension itself and rejects a path that spells it out.
+            "luau" -> luauRequire.find(lineBefore)?.let {
+                quoted(it.groupValues[2], it.groupValues[1].first(), setOf(".luau", ".lua"), setOf(".luau", ".lua"))
+            }
             "rust" -> rustInclude.find(lineBefore)?.let { quoted(it.groupValues[2], '"', if (it.groupValues[1].isEmpty()) setOf(".rs") else emptySet()) }
                 ?: rustPath.find(lineBefore)?.let { quoted(it.groupValues[1], '"', setOf(".rs")) }
             "php" -> phpInclude.find(lineBefore)?.let {

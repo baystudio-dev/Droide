@@ -160,6 +160,10 @@ internal object LanguageAccessoryKeys {
             text("local"), snippet("function", "function §{1:name}(§{2:args})\n  §0\nend"),
             text("if"), text("for"), text("while"), text("require", "require("), text("return"), text("end", "end"),
         ),
+        "luau" to listOf(
+            text("local"), snippet("function", "function §{1:name}(§{2:args})\n  §0\nend"),
+            text("if"), text("for"), text("type"), text("continue"), text("require", "require("), text("return"), text("end", "end"),
+        ),
         "perl" to listOf(text("my"), text("sub"), text("if"), text("foreach"), text("use"), text("return"), text("=>", " => "), text("\$", "\$")),
         "haskell" to listOf(text("let"), text("where"), text("case"), text("of"), text("do"), text("import"), text("::", " :: "), text("->", " -> ")),
         "scala" to listOf(text("val"), text("var"), text("def"), text("if"), text("match"), text("class"), text("object"), text("import")),

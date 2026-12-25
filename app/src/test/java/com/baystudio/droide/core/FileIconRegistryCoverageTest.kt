@@ -7,7 +7,7 @@ import org.junit.Test
 class FileIconRegistryCoverageTest {
     @Test fun everyBuiltInLanguageExtensionAndFilenameHasItsArtwork() {
         val aliases = mapOf("cpp" to "cplusplus", "scss" to "sass", "jsonc" to "json",
-            "dockerfile" to "docker", "batch" to "bat", "latex" to "tex", "proto" to "protobuf")
+            "dockerfile" to "docker", "batch" to "bat", "latex" to "tex", "proto" to "protobuf", "luau" to "lua")
         val fileOverrides = mapOf("sample.h" to "cplusplus", "sample.svg" to "image",
             "tsconfig.json" to "tsconfig", "bun.lock" to "lock")
         for (language in LanguageRegistry.all.filter { LanguageRegistry.isBuiltIn(it.id) }) {

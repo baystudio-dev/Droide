@@ -68,7 +68,7 @@ internal fun fileTypeResourceForIcon(iconName: String): Int? = when (iconName) {
     "css" -> R.drawable.filetype_css
     "json" -> R.drawable.filetype_json
     "yaml" -> R.drawable.filetype_yaml
-    "lua" -> R.drawable.filetype_lua
+    "lua", "luau" -> R.drawable.filetype_lua
     "powershell" -> R.drawable.filetype_powershell
     "docker" -> R.drawable.filetype_docker
     "makefile" -> R.drawable.filetype_makefile

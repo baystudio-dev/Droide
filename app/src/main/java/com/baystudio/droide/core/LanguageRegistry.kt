@@ -78,6 +78,7 @@ object LanguageRegistry {
         LanguageDef("sql", "SQL", listOf("sql"), null, "SELECT 'Hello';\n"),
         LanguageDef("r", "R", listOf("r"), one("Rscript {FILE}", "Rscript", "{FILE}"), "print('Hello')\n"),
         LanguageDef("lua", "Lua", listOf("lua"), one("lua {FILE}", "lua", "{FILE}"), "print('Hello')\n"),
+        LanguageDef("luau", "Luau", listOf("luau"), one("lute run {FILE}", "lute", "run", "{FILE}"), "print(\"Hello\")\n"),
         LanguageDef("perl", "Perl", listOf("pl", "pm"), one("perl {FILE}", "perl", "{FILE}"), "print \"Hello\\n\";\n"),
         LanguageDef("haskell", "Haskell", listOf("hs", "lhs"), one("runhaskell {FILE}", "runhaskell", "{FILE}"), "main = putStrLn \"Hello\"\n"),
         LanguageDef("scala", "Scala", listOf("scala", "sc", "sbt"), one("scala {FILE}", "scala", "{FILE}"), "object Main extends App { println(\"Hello\") }\n"),

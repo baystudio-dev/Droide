@@ -9,7 +9,7 @@ internal object AgentMediaTextReader {
     private val textExtensions = setOf("txt", "md", "csv", "tsv", "log", "json", "jsonl", "xml", "yaml", "yml", "toml",
         "ini", "cfg", "conf", "html", "htm", "css", "scss", "less", "js", "mjs", "cjs", "jsx", "ts", "tsx",
         "kt", "kts", "java", "py", "rs", "go", "c", "h", "cpp", "hpp", "cc", "cxx", "sh", "bash", "zsh",
-        "sql", "rb", "php", "swift", "dart", "lua", "r", "pl", "ex", "exs", "erl", "hs", "scala", "clj")
+        "sql", "rb", "php", "swift", "dart", "lua", "luau", "r", "pl", "ex", "exs", "erl", "hs", "scala", "clj")
 
     suspend fun read(workDir: File, path: String, start: Int?, end: Int?, offset: Int?, sessionId: String?): String =
         withContext(Dispatchers.IO) {

@@ -40,6 +40,7 @@ Typing a path in one of these places lists the files and folders of the project 
 | C, C++ and Objective-C `#include "…"` and `#import "…"` | `#include "utils/` |
 | Dart `import`, `export` and `part`, once the path has a `/` | `import 'src/` |
 | Ruby `require_relative` (inserted without `.rb`) | `require_relative "lib/` |
+| Luau `require` with `./` or `../` (inserted without `.luau` or `.lua`) | `require("./` |
 | Rust `include!`, `include_str!`, `include_bytes!` and `#[path = "…"]` | `include_str!("../assets/` |
 | PHP `include` and `require`, including `__DIR__ . '/…'` | `require_once __DIR__ . '/inc/` |
 | LaTeX `\input`, `\include` and `\subfile` (inserted without `.tex`), `\includegraphics`, `\bibliography` and `\addbibresource` | `\includegraphics{figures/` |

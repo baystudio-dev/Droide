@@ -15,7 +15,12 @@ object ProfessionalSmartTyping {
     private val plainLike = setOf("plaintext", "markdown", "dockerfile", "makefile", "batch", "vim")
     private val doubleOnly = setOf("json")
     private val noSingleQuote = setOf("json", "haskell")
-    private val backtickLanguages = setOf("javascript", "typescript", "react", "vue", "svelte", "kotlin", "shell")
+    private val backtickLanguages = setOf("javascript", "typescript", "react", "vue", "svelte", "kotlin", "shell", "luau")
+
+    // Generated scripts can be one very long line; the end of it decides the indent.
+    private const val LUA_LINE_TAIL = 256
+    private val luaLanguages = setOf("lua", "luau")
+    private val luaBlockStart = Regex(""".*\b(?:then|do|else|repeat|function|function\b(?!.*\bend\b).*\)(?:\s*:.*)?)""")
 
     fun profile(languageId: String): SmartTypingProfile {
         val id = languageId.lowercase()
@@ -98,7 +103,7 @@ object ProfessionalSmartTyping {
         if (id == "python" && trimmed.endsWith(':') && !trimmed.trimStart().startsWith('#')) return advance
         if (id == "yaml" && (trimmed.endsWith(':') || Regex("^\\s*-\\s+.*:\\s*$").matches(trimmed))) return advance
         if (id == "ruby" && Regex(".*\\b(def|class|module|if|unless|case|while|until|for|begin|do)\\b(?:.*)?$").matches(trimmed)) return advance
-        if (id == "lua" && Regex(".*\\b(then|do|function|repeat)\\s*$").matches(trimmed)) return advance
+        if (id in luaLanguages && !trimmed.trimStart().startsWith("--") && luaBlockStart.matches(trimmed.takeLast(LUA_LINE_TAIL))) return advance
         if (id == "elixir" && Regex(".*\\b(do|fn)\\s*$").matches(trimmed)) return advance
         return 0
     }

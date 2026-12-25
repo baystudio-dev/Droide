@@ -42,7 +42,7 @@ class RunCatalogResolutionTest {
         val commands = mapOf("python" to "python3", "javascript" to "node", "typescript" to "tsc", "go" to "go",
             "rust" to "rustc", "java" to "java", "kotlin" to "kotlinc", "c" to "gcc", "cpp" to "g++",
             "csharp" to "dotnet", "php" to "php", "ruby" to "ruby", "swift" to "swift", "dart" to "dart",
-            "r" to "Rscript", "lua" to "lua", "perl" to "perl", "haskell" to "runhaskell", "scala" to "scala",
+            "r" to "Rscript", "lua" to "lua", "luau" to "lute", "perl" to "perl", "haskell" to "runhaskell", "scala" to "scala",
             "elixir" to "elixir", "erlang" to "escript", "clojure" to "clojure", "zig" to "zig", "nim" to "nim",
             "assembly" to "gcc", "powershell" to "pwsh", "goose" to "goose-lang")
         val noDirectRun = setOf("h", "hpp", "hh", "hxx", "h++", "hrl", "sbt", "zon", "psm1", "psd1",
