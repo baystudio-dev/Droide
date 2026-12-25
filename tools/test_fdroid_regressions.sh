@@ -77,6 +77,10 @@ suites=(
     core.ToolCallArgumentsTest
     core.AgentToolCallToleranceTest
     core.AgentMalformedToolArgumentsWorkflowTest
+    core.AgentServiceOwnedChatTest
+    core.R29MalformedToolHistoryBaselineTest
+    core.R55AnthropicOutcomeTest
+    core.R56FailureSnapshotTransportTest
     core.BuildDiagnosticsTest
     core.SourceRunPreparationTest
     core.WorkspaceGlobGroupsTest

@@ -192,14 +192,16 @@ class R55AnthropicOutcomeTest {
         }
     }
 
-    @Test fun malformedNativeJsonAndIncompleteSuccessfulToolInputStillFailClosed() {
+    @Test fun malformedNativeJsonFailsClosedAndIncompleteToolInputBecomesARefusedCall() {
         assertThrows(IllegalStateException::class.java) { streamStart().accept("{") }
         assertThrows(IllegalStateException::class.java) { AnthropicMessagesAdapter.normalizeBuffered("[]", Json) }
         val stream = streamStart()
         stream.accept("""{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_1","name":"read_file","input":{}}}""")
         stream.accept("""{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}""")
         finish(stream, "tool_use")
-        assertThrows(IllegalStateException::class.java) { stream.completedResponse() }
+        val incomplete = message(stream.completedResponse())
+        val planned = AgentToolTurnPlanner.prepare(incomplete.getValue("tool_calls").jsonArray, Json, 1, 128_000, "", 0).single()
+        assertTrue(planned.argumentError.orEmpty(), planned.argumentError.orEmpty().contains("INVALID_TOOL_ARGUMENTS"))
         val malformedPrivate = Json.parseToJsonElement("""[
             {"type":"thinking","thinking":"private plan fixture","signature":"signature-fixture"},
             {"type":"tool_use","id":"call_1","name":"read_file","input":null}

@@ -81,16 +81,21 @@ class AgentServiceOwnedChatTest {
             } finally { agent.shutdown() }
         } } finally { PathSecurity.deleteTreeNoFollow(root) }
     }
-    @Test(timeout=60000) fun unsupportedMixedLargeBatchExecutesNothing()=runBlocking {
+    @Test(timeout=60000) fun unknownToolBesideALargeWriteIsRefusedAloneAndTheWriteHappensOnce()=runBlocking {
         val root=Files.createTempDirectory("service-owned-mixed-").toFile()
         try { withProviderStreamFixture(ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS) { fixture ->
-            fixture.response={ _,_,_->response(fixture,"x".repeat(150000),true).replace("\"name\":\"read_file\"", "\"name\":\"not_advertised\"") }
-            val agent=AgentService(FileRepository(root),AgentWorkflowTerminal(),GitManager(root),
+            fixture.response={ index,_,_->if(index==1)response(fixture,"x".repeat(150000),true).replace("\"name\":\"read_file\"", "\"name\":\"not_advertised\"")
+                else fixture.event("""{"choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}""")+"data: [DONE]\n\n" }
+            var writes=0
+            val agent=AgentService(FileRepository(root,onMutation={if(it is FileRepository.Mutation.Write)writes++}),AgentWorkflowTerminal(),GitManager(root),
                 perms=PermissionEngine(listOf(PermRule("*","*",PermEffect.ALLOW))),documentAuthority=docs,maxSubagentDepth=0)
             try {
                 runBlocking { withTimeout(30000) { agent.chat("Write file",fixture.config,maxTurns=2) } }
-                assertFalse(root.resolve("large.txt").exists())
-                assertTrue(agent.messages.value.toString(),agent.messages.value.any { it.content.contains("not advertised") })
+                assertEquals("x".repeat(150000),root.resolve("large.txt").readText());assertEquals(1,writes)
+                val results=fixture.requests.last().getValue("messages").jsonArray.map { it.jsonObject }.filter { it["role"]==JsonPrimitive("tool") }
+                    .associate { it.getValue("tool_call_id").jsonPrimitive.content to it.getValue("content").jsonPrimitive.content }
+                assertEquals(2,fixture.requests.size);assertEquals(setOf("large-call","other"),results.keys)
+                assertTrue(results.getValue("other"),results.getValue("other").contains("not advertised"))
             } finally { agent.shutdown() }
         } } finally { PathSecurity.deleteTreeNoFollow(root) }
     }

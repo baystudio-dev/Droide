@@ -22,7 +22,7 @@ class R29MalformedToolHistoryBaselineTest {
     fun duplicateBufferedToolIdsCannotPoisonConversationPersistence() = checkMalformed(buffered = true, missingId = false)
 
     @Test(timeout = 15_000)
-    fun missingBufferedToolIdCannotPoisonConversationPersistence() = checkMalformed(buffered = true, missingId = true)
+    fun missingBufferedToolIdGetsOneAndCannotPoisonConversationPersistence() = checkMalformed(buffered = true, missingId = true)
 
     @Test(timeout = 15_000)
     fun duplicateStreamedToolIdsCannotPoisonConversationPersistence() = checkMalformed(buffered = false, missingId = false)
@@ -58,7 +58,8 @@ class R29MalformedToolHistoryBaselineTest {
                         withTimeout(8_000) {
                             agent.chat("Inspect this project without changes", fixture.config, maxTurns = 2)
                             val id = requireNotNull(agent.currentSessionId)
-                            assertEquals(1, fixture.requests.size)
+                            // One unnamed call is unambiguous; two calls with the same identity are not.
+                            assertEquals(if (missingId) 2 else 1, fixture.requests.size)
                             assertEquals("Malformed tool identities must never start execution", 0, terminal.executionCalls)
                             assertFalse(agent.busy.value)
                             assertNull("A rejected provider batch must leave the conversation saveable", agent.persistenceError.value)
@@ -66,9 +67,12 @@ class R29MalformedToolHistoryBaselineTest {
                             assertTrue(saved.messages.any { it.role == "user" && it.content == "Inspect this project without changes" })
                             assertTrue(SessionForkHistory.isExact(saved.forkHistory))
                             AgentHistory.requireCompleteGroups(saved.apiHistory)
+                            if (missingId) assertTrue(saved.apiHistory.single { it["role"] == JsonPrimitive("tool") }
+                                .getValue("tool_call_id").jsonPrimitive.content.startsWith("call_"))
 
                             agent.chat("Continue with a plain response", fixture.config, maxTurns = 2)
-                            assertEquals("The same live conversation must be able to call the provider again", 2, fixture.requests.size)
+                            assertEquals("The same live conversation must be able to call the provider again", 1,
+                                fixture.requests.count { "Continue with a plain response" in it.toString() })
                             assertTrue(agent.messages.value.any { it.content == "Continued safely" })
                             assertNull(agent.persistenceError.value)
                             assertEquals(0, terminal.executionCalls)
