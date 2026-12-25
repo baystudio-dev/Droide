@@ -27,6 +27,8 @@ Reviewed Google/Anthropic cursor pagination stays on the configured model-list e
 
 Streaming adapters distinguish heartbeat events from semantic completion. Supported keepalive events do not terminate a turn. Length/incomplete outcomes preserve available partial text but do not authorize partial tool arguments or automatic replay. See [stream-event handling](provider-streaming.md).
 
+One unreadable tool call does not end the turn. Droide repairs only what has a single meaning: missing arguments become `{}`, an empty `{}` before the real object is dropped, and raw line breaks inside strings are escaped. Any other damaged arguments are never run. The call is recorded as `{"INVALID_JSON": "..."}` with the position of the problem, the model gets `INVALID_TOOL_ARGUMENTS` as its result, and the other calls in the same response continue. OpenAI-compatible Chat endpoints may also omit a call's `index` or `id`, or finish a complete tool turn with `stop`. A response cut off by the output limit still runs no tools.
+
 ## Validation boundary
 
 Regression coverage includes protocol serializers, budget allocation, model identity, pagination, SSE/buffered responses and failure preservation using local fixtures. Discovery success is not a successful inference call for every returned model. Live provider limits, entitlements, deployment changes and undocumented gateway behavior require separate evidence; do not claim every provider/model was exercised from a source audit.

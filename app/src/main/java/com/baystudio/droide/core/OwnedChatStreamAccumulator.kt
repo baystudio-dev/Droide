@@ -26,6 +26,7 @@ internal class OwnedChatStreamAccumulator(
         var name = ""
         var writer: OwnedResponseContentStore.Session.Writer? = null
         var received = 0L
+        val arguments = ToolCallArguments { requireNotNull(writer).append(it) }
     }
     private val calls = sortedMapOf<Int, Call>()
     private val fields = linkedMapOf<String, OwnedResponseContentStore.Session.Writer>()
@@ -70,7 +71,10 @@ internal class OwnedChatStreamAccumulator(
         val rawDelta = choice["delta"]
         require(rawDelta == null || rawDelta == JsonNull || rawDelta is JsonObject) { "Malformed chat delta" }
         val delta = rawDelta as? JsonObject
-        if (finishReason != null) require(delta == null || delta.isEmpty()) { "Chat content continued after terminal reason" }
+        // A usage chunk may repeat the role and empty fields after the terminal reason.
+        if (finishReason != null) require(delta == null || delta.all { (key, value) -> key == "role" || value in EMPTY_FIELDS }) {
+            "Chat content continued after terminal reason"
+        }
         val events = mutableListOf<Progress>()
         if (delta != null) {
             boundedString(delta["role"], 32)?.let { require(it == "assistant") { "Unexpected streamed message role" } }
@@ -100,31 +104,36 @@ internal class OwnedChatStreamAccumulator(
             require(rawTools == null || rawTools == JsonNull || rawTools is JsonArray) { "Malformed chat tool deltas" }
             (rawTools as? JsonArray)?.forEach { value ->
                 val item = value as? JsonObject ?: error("Malformed tool delta")
-                val rawIndex = item["index"] as? JsonPrimitive
-                require(rawIndex != null && !rawIndex.isString) { "Typed tool delta requires numeric index" }
-                val index = rawIndex.intOrNull ?: error("Typed tool delta requires integer index")
+                val itemId = boundedString(item["id"], 512)?.takeIf { it.isNotBlank() }
+                val rawFunction = item["function"]
+                require(rawFunction == null || rawFunction == JsonNull || rawFunction is JsonObject) { "Malformed tool function" }
+                val function = rawFunction as? JsonObject
+                val nameFragment = boundedString(function?.get("name"), 120)?.takeIf(String::isNotEmpty)
+                val index = when (val rawIndex = item["index"]) {
+                    // Some compatible endpoints omit the position and send each call whole.
+                    null, JsonNull -> calls.values.firstOrNull { itemId != null && it.id == itemId }?.index
+                        ?: calls.keys.lastOrNull()?.let { if (itemId == null && nameFragment == null) it else it + 1 } ?: 0
+                    else -> (rawIndex as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+                        ?: error("Typed tool delta requires integer index")
+                }
                 require(index >= 0) { "Negative tool index" }
                 val call = calls.getOrPut(index) {
                     require(calls.size < maximumCalls) { "Too many concurrent tool metadata entries" }; Call(index)
                 }
-                boundedString(item["type"], 32)?.let { require(it == "function") { "Unsupported tool delta type" } }
-                boundedString(item["id"], 512)?.takeIf { it.isNotBlank() }?.let { id ->
+                boundedString(item["type"], 32)?.takeIf { it.isNotBlank() }?.let { require(it == "function") { "Unsupported tool delta type" } }
+                itemId?.let { id ->
                     require(call.id == null || call.id == id) { "Tool call identity changed" }
                     require(calls.values.none { it !== call && it.id == id }) { "Duplicate tool call identity" }
                     call.id = id
                 }
-                val rawFunction = item["function"]
-                require(rawFunction == null || rawFunction == JsonNull || rawFunction is JsonObject) { "Malformed tool function" }
-                val function = rawFunction as? JsonObject
-                boundedString(function?.get("name"), 120)?.takeIf(String::isNotEmpty)?.let { fragment ->
+                nameFragment?.let { fragment ->
                     val name = if (fragment == call.name) call.name else call.name + fragment
                     require(name.length <= 120) { "Tool name exceeds supported metadata capacity" }; call.name = name
                 }
                 val fragment = string(function?.get("arguments"))
                 if (fragment != null) {
-                    val id = requireNotNull(call.id) { "Typed route requires call identity before arguments" }
-                    val writer = call.writer ?: callSession(id).begin(OwnedResponseContentStore.Kind.TOOL_ARGUMENTS).also { call.writer = it }
-                    writer.append(fragment); call.received = Math.addExact(call.received, fragment.length.toLong())
+                    openArguments(call)
+                    call.arguments.append(fragment); call.received = Math.addExact(call.received, fragment.length.toLong())
                 }
                 call.id?.let { events += Progress.Tool(index, it, call.name, call.received) }
             }
@@ -138,16 +147,24 @@ internal class OwnedChatStreamAccumulator(
     fun finishAtTransportEnd(end: TransportEnd): OwnedChatResult = guarded {
         if (end == TransportEnd.DONE_MARKER) require(done) { "Transport DONE was not observed" }
         if (end == TransportEnd.CLEAN_EOF) require(!done) { "Inconsistent transport completion" }
-        val reason = requireNotNull(finishReason) { "Chat stream ended before terminal finish_reason" }
-        require(reason == "stop" || reason == "tool_calls") { "Chat generation is incomplete or not admissible" }
-        if (calls.isNotEmpty()) require(reason == "tool_calls" && !refusalSeen) { "Tool calls lack admissible completion" }
+        val terminal = requireNotNull(finishReason) { "Chat stream ended before terminal finish_reason" }
+        if (terminal != "stop" && terminal != "tool_calls") throw AgentResponseOutcome.unfinished(terminal)
+        if (calls.isNotEmpty()) require(!refusalSeen) { "Tool calls lack admissible completion" }
+        // Several compatible endpoints end a complete tool turn with "stop"; the arguments decide.
+        val reason = if (calls.isEmpty()) terminal else "tool_calls"
         if (reason == "tool_calls") require(calls.isNotEmpty()) { "Empty tool-call terminal response" }
         val completeCalls = calls.values.map { call ->
-            val id = requireNotNull(call.id) { "Missing tool identity" }
             require(call.name.isNotBlank()) { "Missing tool name" }
-            val writer = requireNotNull(call.writer) { "Missing tool argument document" }
-            val content = writer.sealCompleted { StreamedJsonValidator.requireObject(it) }.content
-            OwnedChatResult.Call(call.index, id, call.name, source(content))
+            val writer = openArguments(call)
+            call.arguments.finish()
+            var problem: String? = null
+            var content = writer.sealCompleted { problem = ToolCallArguments.problem(it) }.content
+            problem?.let {
+                writer.close(); call.writer = null
+                content = openArguments(call).apply { append(ToolCallArguments.invalid(it)) }
+                    .sealCompleted { valid -> StreamedJsonValidator.requireObject(valid) }.content
+            }
+            OwnedChatResult.Call(call.index, requireNotNull(call.id), call.name, source(content))
         }
         if (detailsCount > 0) fields.getValue("reasoning_details").append("]")
         field("content") // empty answer still has an explicit complete owned source
@@ -193,6 +210,7 @@ internal class OwnedChatStreamAccumulator(
     }
 
     fun transportFailed() { failed = true }
+    private companion object { val EMPTY_FIELDS = setOf(JsonNull, JsonPrimitive(""), JsonArray(emptyList())) }
 
     /** Response fields use the responseSession; tool fields use callSession(callId). */
     data class ReceivedStage(val callId: String?, val handle: OwnedResponseContentStore.Handle)
@@ -230,6 +248,10 @@ internal class OwnedChatStreamAccumulator(
             try { it.close() } catch (error: Exception) { if (failure == null) failure = error else failure!!.addSuppressed(error) }
         }
         failure?.let { throw it }
+    }
+    private fun openArguments(call: Call): OwnedResponseContentStore.Session.Writer = call.writer ?: run {
+        val id = call.id ?: "call_${java.util.UUID.randomUUID()}".also { call.id = it }
+        callSession(id).begin(OwnedResponseContentStore.Kind.TOOL_ARGUMENTS).also { call.writer = it }
     }
     private fun field(name: String): OwnedResponseContentStore.Session.Writer = fields.getOrPut(name) {
         responseSession.begin(if (name == "content") OwnedResponseContentStore.Kind.ANSWER else OwnedResponseContentStore.Kind.PRIVATE_CONTINUATION)

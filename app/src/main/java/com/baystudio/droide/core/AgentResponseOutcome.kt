@@ -11,6 +11,11 @@ internal object AgentResponseOutcome {
     }
     internal class Failure(message: String) : IllegalStateException(message)
 
+    /** The same explanation for a stream that stopped before a usable answer or tool turn. */
+    fun unfinished(finishReason: String) = Failure(evaluate(buildJsonObject {
+        put("message", buildJsonObject { put("role", "assistant"); put("content", "") }); put("finish_reason", finishReason)
+    }).diagnostic)
+
     fun evaluate(choice: JsonObject): Decision {
         val message = choice["message"] as? JsonObject
             ?: return Decision(Kind.INVALID, "", "Provider response has no valid assistant message. No automatic retry was sent.")

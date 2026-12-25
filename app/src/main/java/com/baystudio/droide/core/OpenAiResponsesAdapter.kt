@@ -288,7 +288,14 @@ internal object OpenAiResponsesAdapter {
             "incomplete" -> if (incomplete !in setOf("max_output_tokens", "content_filter")) throw IllegalStateException("OpenAI Responses incomplete: ${incomplete.orEmpty()}")
             else -> throw IllegalStateException("OpenAI Responses did not complete: $status")
         }
-        val output = response["output"] as? JsonArray ?: throw IllegalStateException("OpenAI Responses is missing output")
+        val received = response["output"] as? JsonArray ?: throw IllegalStateException("OpenAI Responses is missing output")
+        // The replayed item and the executed call must carry the same readable arguments.
+        val output = if (status != "completed") received else JsonArray(received.map { raw ->
+            val arguments = (raw as? JsonObject)?.takeIf { it["type"] == JsonPrimitive("function_call") }
+                ?.get("arguments") as? JsonPrimitive
+            if (arguments?.isString != true) raw
+            else JsonObject(raw.jsonObject + ("arguments" to JsonPrimitive(ToolCallArguments.complete(arguments.content))))
+        })
         val projected = project(output, json, completeCalls = status == "completed")
         return buildJsonObject {
             response["id"]?.let { put("id", it) }; response["model"]?.let { put("model", it) }

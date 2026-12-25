@@ -13,11 +13,13 @@ internal object MixedOwnedToolPlanner {
         var signature=priorSignature;var repeat=priorRepeat
         val batch=result.calls.mapIndexed { index, call ->
             checkCurrent()
-            require(call.name.length in 1..120 && call.name in advertisedNames) { "Mixed tool batch contains a tool not advertised for this request" }
+            require(call.name.length in 1..120) { "Malformed tool name" }
             val session=callSession(call.id)
             require(call.arguments.kind==OwnedResponseContentStore.Kind.TOOL_ARGUMENTS)
             call.arguments.verify(session)
             val prepared=if(call.arguments.utf16Units>maximumLegacyChars) {
+                // Small calls are refused one by one at dispatch; a source-backed call has no such gate.
+                require(call.name in advertisedNames) { "Mixed tool batch contains a tool not advertised for this request" }
                 val input = when (call.name) {
                     "write_file", "edit_file", "write", "edit" -> PreparedToolInput.SourceFile(
                         StreamedFileArgumentExtractor.extractWire(session,call.arguments.handle,call.name,call.id,checkCurrent),
@@ -65,9 +67,7 @@ internal object MixedOwnedToolPlanner {
                     })
                 }) }
                 AgentToolTurnPlanner.prepare(wire,json,turn,maximumLegacyChars,signature,repeat).single()
-                    .copy(index=index,partId="tool:$turn:$index").also {
-                        require(it.argumentError==null) { "Mixed tool batch has malformed arguments; no tool was executed" }
-                    }
+                    .copy(index=index,partId="tool:$turn:$index")
             }
             signature=prepared.signature;repeat=prepared.repeatOrdinal;prepared
         }

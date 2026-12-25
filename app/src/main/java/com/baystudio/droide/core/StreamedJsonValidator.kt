@@ -19,6 +19,10 @@ internal object StreamedJsonValidator {
         Parser(reader, maxDepth, checkCancelled).document()
     }
 
+    /** [offset] counts characters read; [near] is the text around it. */
+    class Malformed(val offset: Long, val ended: Boolean, val near: String) :
+        IllegalArgumentException("Invalid streamed JSON object")
+
     internal class StringFields(val keys: Map<String, StringFields> = emptyMap(), val element: StringFields? = null, val label: String? = null)
 
     fun visitStrings(input: InputStream, fields: StringFields, checkCancelled: () -> Unit, begin: (String) -> (Char) -> Unit) {
@@ -31,22 +35,26 @@ internal object StreamedJsonValidator {
         private val buffer = CharArray(4096)
         private var position = 0
         private var limit = 0
+        private var consumed = 0L
         private var next = Int.MIN_VALUE
         private var eof = false
         private fun read(): Int {
             if (eof) return -1
             if (position == limit) {
                 checkCancelled()
-                limit = reader.read(buffer)
-                position = 0
-                if (limit < 0) { eof = true; return -1 }
-                check(limit > 0) { "JSON input made no progress" }
+                val count = reader.read(buffer)
+                if (count < 0) { eof = true; return -1 }
+                check(count > 0) { "JSON input made no progress" }
+                consumed += limit; limit = count; position = 0
             }
             return buffer[position++].code
         }
         private fun peek(): Int { if (next == Int.MIN_VALUE) next = read(); return next }
         private fun take(): Int = peek().also { next = Int.MIN_VALUE }
-        private fun fail(): Nothing = throw IllegalArgumentException("Invalid streamed JSON object")
+        private fun fail(): Nothing {
+            val near = String(buffer, 0, limit).substring(maxOf(0, position - 80), minOf(limit, position + 20))
+            throw Malformed(consumed + position, eof, near.filterNot(Char::isSurrogate))
+        }
         private fun expect(c: Char) { if (take() != c.code) fail() }
         private fun whitespace() { while (peek() == 32 || peek() == 9 || peek() == 10 || peek() == 13) take() }
         fun document() {

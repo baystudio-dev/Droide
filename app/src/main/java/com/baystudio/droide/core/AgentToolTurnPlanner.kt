@@ -90,8 +90,10 @@ internal object AgentToolTurnPlanner {
             // to invoke argument-free mutation tools with an empty object.
             val parsed = if (argumentValue?.isString == true) runCatching { json.parseToJsonElement(ProviderPayloadLimits.checkedJson(rawArgs)) }.getOrNull() else null
             val args = parsed as? JsonObject
-            val argumentError = if (args == null)
-                "ERROR: INVALID_TOOL_ARGUMENTS: $name requires a valid JSON object encoded as a string. No tool or lifecycle hook was executed; retry with corrected arguments."
+            val invalid = args?.let(ToolCallArguments::invalidReason)
+            val argumentError = if (args == null || invalid != null)
+                "ERROR: INVALID_TOOL_ARGUMENTS: $name requires a valid JSON object encoded as a string. No tool or lifecycle hook was executed; retry with corrected arguments." +
+                    invalid?.let { " $it" }.orEmpty()
                 else null
             val signature = "$name:$rawArgs"
             val ordinal = if (signature == lastSignature) repeat + 1 else 1

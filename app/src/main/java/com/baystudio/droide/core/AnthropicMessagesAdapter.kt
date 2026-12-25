@@ -227,7 +227,7 @@ internal object AnthropicMessagesAdapter {
         fun completedResponse(): String {
             val calls = buildJsonArray {
                 tools.forEach { (index, part) ->
-                    add(openAiToolCall(index, part.id.ifBlank { "anthropic_tool_$index" }, part.name, part.arguments.toString().ifBlank { "{}" }))
+                    add(openAiToolCall(index, part.id.ifBlank { "anthropic_tool_$index" }, part.name, ToolCallArguments.complete(part.arguments.toString())))
                 }
             }
             return normalizedResponse(
@@ -251,7 +251,7 @@ internal object AnthropicMessagesAdapter {
                     })
                     "tool_use" -> {
                         check(block.toolInputStartedAsObject) { "Anthropic streamed tool input must start with a JSON object" }
-                        val inputText = block.arguments.toString().ifBlank { "{}" }
+                        val inputText = ToolCallArguments.complete(block.arguments.toString())
                         val input = runCatching { json.parseToJsonElement(ProviderPayloadLimits.checkedJson(inputText)) as? JsonObject }.getOrNull()
                             ?: throw IllegalStateException("Anthropic streamed tool input is not a JSON object")
                         add(buildJsonObject {

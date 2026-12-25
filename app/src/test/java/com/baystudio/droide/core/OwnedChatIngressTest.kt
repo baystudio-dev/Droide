@@ -112,12 +112,11 @@ class OwnedChatIngressTest {
         }
     }
 
-    @Test fun missingTerminalIncompleteArgumentsOrUnknownFinishNeverYieldCalls() = fixture { c ->
+    @Test fun missingTerminalOrUnknownFinishNeverYieldCalls() = fixture { c ->
         for (events in listOf(
             arrayOf(event("{}", true), "[DONE]"),
-            arrayOf(event("{", true), terminal, "[DONE]"),
             arrayOf(event("{}", true), """{"choices":[{"delta":{},"finish_reason":"length"}]}""", "[DONE]"),
-            arrayOf(event("{}", true), """{"choices":[{"delta":{},"finish_reason":"stop"}]}""", "[DONE]"),
+            arrayOf(event("{}", true), """{"choices":[{"delta":{},"finish_reason":"content_filter"}]}""", "[DONE]"),
         )) accumulator(c).use { acc ->
             assertThrows(Exception::class.java) { OwnedChatSseIngress.read(sse(*events), acc) }
             assertThrows(IllegalStateException::class.java) { acc.finishAtTransportEnd(OwnedChatStreamAccumulator.TransportEnd.DONE_MARKER) }
@@ -133,7 +132,35 @@ class OwnedChatIngressTest {
         )) accumulator(c).use { acc -> assertThrows(Exception::class.java) { acc.accept(bad) } }
         accumulator(c).use { acc -> acc.accept(event("{}", true)); assertThrows(IllegalArgumentException::class.java) { acc.accept(event("", true, id = "changed")) } }
         accumulator(c).use { acc -> acc.accept(event("{}", true)); acc.accept(terminal); assertThrows(IllegalArgumentException::class.java) { acc.accept(event(" ")) } }
-        accumulator(c).use { acc -> assertThrows(IllegalArgumentException::class.java) { acc.accept(event("{}")) } }
+    }
+
+    private fun arguments(c: Context, vararg events: String): List<Pair<OwnedChatResult.Call, String>> = accumulator(c).use { acc ->
+        val result = OwnedChatSseIngress.read(sse(*events, "[DONE]"), acc)
+        assertEquals("tool_calls", result.finishReason)
+        val native = json.parseToJsonElement(read(c, result.nativeAssistantMessage, c.response)).jsonObject
+        val replayed = native.getValue("tool_calls").jsonArray.map { it.jsonObject.getValue("function").jsonObject.getValue("arguments").jsonPrimitive.content }
+        result.calls.map { it to read(c, it.arguments, c.call(it.id)) }.also { assertEquals(replayed, it.map { call -> call.second }) }
+    }
+
+    @Test fun unreadableArgumentsBecomeAReportedCallAndNeverHideItsSiblings() = fixture { c ->
+        for (bad in listOf("{", "{\"path\":\"a\",}", "[]", "{\"content\":\"it\\'s\"}", "{\"content\":\"cut")) {
+            val calls = arguments(c, event(bad, true), event("{\"path\":\"a\"}", true, 1, "read", "read_file"), terminal)
+            assertNotNull(bad, ToolCallArguments.invalidReason(json.parseToJsonElement(calls[0].second).jsonObject))
+            assertEquals("{\"path\":\"a\"}", calls[1].second)
+        }
+    }
+
+    @Test fun compatibleEndpointsMayOmitArgumentsPositionIdentityOrTheToolReason() = fixture { c ->
+        val stop = """{"choices":[{"delta":{},"finish_reason":"stop"}]}"""
+        assertEquals("{}", arguments(c, event("", true), terminal).single().second)
+        assertEquals("{}", arguments(c, event("{}", true), terminal, """{"choices":[{"delta":{"role":"assistant","content":"","tool_calls":[],"refusal":null},"finish_reason":null}],"usage":{"prompt_tokens":1}}""").single().second)
+        assertEquals("{}", arguments(c, """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"git_status"}}]}}]}""", stop).single().second)
+        val whole = arguments(c, """{"choices":[{"delta":{"tool_calls":[{"id":"","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\"}"}},{"function":{"name":"read_file","arguments":"{\"path\":\"b\"}"}}]}}]}""", stop)
+        assertEquals(listOf("{\"path\":\"a\"}", "{\"path\":\"b\"}"), whole.map { it.second })
+        assertEquals(2, whole.map { it.first.id }.filter { it.isNotBlank() }.toSet().size)
+        val fragments = arguments(c, """{"choices":[{"delta":{"tool_calls":[{"id":"x","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"th\":\"a\"}"}}]}}]}""", stop)
+        assertEquals("{\"path\":\"a\"}", fragments.single().second)
     }
 
     @Test fun cancelledProgressCannotBeResumedIntoCompletedToolResult() = fixture { c ->
@@ -147,13 +174,10 @@ class OwnedChatIngressTest {
         }
     }
 
-    @Test fun cleanEofAfterExplicitTerminalIsAcceptedButNoImplicitEmptyArguments() = fixture { c ->
+    @Test fun cleanEofAfterExplicitTerminalIsAccepted() = fixture { c ->
         accumulator(c).use { acc ->
             val result = OwnedChatSseIngress.read(sse(event("{}", true, name = "read_file"), terminal), acc)
             assertEquals("tool_calls", result.finishReason)
-        }
-        accumulator(c).use { acc ->
-            assertThrows(Exception::class.java) { OwnedChatSseIngress.read(sse(event("", true), terminal, "[DONE]"), acc) }
         }
     }
 

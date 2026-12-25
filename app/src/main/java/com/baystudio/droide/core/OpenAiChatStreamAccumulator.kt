@@ -154,7 +154,7 @@ internal class OpenAiChatStreamAccumulator(private val json: Json) {
                                     put("type", part.type)
                                     put("function", buildJsonObject {
                                         put("name", part.name)
-                                        put("arguments", part.arguments.toString())
+                                        put("arguments", ToolCallArguments.complete(part.arguments.toString()))
                                     })
                                 })
                             }

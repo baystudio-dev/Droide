@@ -79,6 +79,8 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
             // Keep cancellation and HTTP rejection identity for the existing retry and
             // context-overflow gates. Parser/unknown-event errors can include raw input.
             if (failure is CancellationException || failure is LlmHttpException || progress.isCallbackFailure(failure)) throw failure
+            if (failure is AgentResponseOutcome.Failure) throw LlmProviderStreamException(ProviderStreamFailureKind.UNKNOWN,
+                null, httpStatus, "", failure.message.orEmpty(), progress.snapshot(secrets))
             // kotlinx JSON diagnostics may already have clipped the input and a
             // credential into an unmatchable prefix. Never relay their raw context.
             if (failure is SerializationException) throw ProviderStreamFailure.fromUnsafeMessage(
