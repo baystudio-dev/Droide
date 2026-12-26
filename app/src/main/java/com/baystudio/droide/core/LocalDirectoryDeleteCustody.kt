@@ -242,7 +242,7 @@ internal class LocalDirectoryDeleteCustody(
         var input: AnchoredWorkspaceFiles.OpenedFile? = null
         try {
             val base = if (leaving) LEAVING else HOME
-            val prepared = decode(read(files, "$base/${token.operation}/prepared.json")).copy(leaving = leaving)
+            val prepared = decode(files, read(files, "$base/${token.operation}/prepared.json"), leaving)
             requirePrepared(files, prepared, token); validateCustody(files, prepared)
             registration = LocalRecoveryMetadataLocks.claim(prepared.selection.rootKey, prepared.lockKey)
             input = files.openRead("${prepared.directory}/lock")
@@ -256,11 +256,25 @@ internal class LocalDirectoryDeleteCustody(
         }
     }
 
+    /** Keep recovery away from a folder whose records prove nothing. Without a usable lock no recovery can hold it. */
+    fun lockUnverified(files: AnchoredWorkspaceFiles, directory: String, guard: WorkspaceMutationGuard): Closeable {
+        guard.requireRoot(root)
+        val key = try { fileKeyAt("$directory/lock") } catch (_: Exception) { return Closeable {} }
+        val registration = LocalRecoveryMetadataLocks.claim(files.directoryKey(), key)
+        var input: AnchoredWorkspaceFiles.OpenedFile? = null
+        try {
+            val lock = files.openRead("$directory/lock").also { input = it }
+            check(lock.observe().attributes.fileKey().toString() == key)
+            val lease = lock.acquireExclusiveMetadataLease()
+            return Closeable { try { lease.close() } finally { try { lock.close() } finally { registration.close() } } }
+        } catch (failure: Throwable) { try { input?.close() } finally { registration.close() }; throw failure }
+    }
+
     fun reconcile(token: Token, guard: WorkspaceMutationGuard): Inspection {
         guard.requireRoot(root); requireId(token.operation); requireDigest(token.preparedSha256)
         val files = AnchoredWorkspaceFiles(root)
         try {
-            val prepared = decode(read(files, "$HOME/${token.operation}/prepared.json"))
+            val prepared = decode(files, read(files, "$HOME/${token.operation}/prepared.json"))
             check(prepared.id == token.operation)
             requirePrepared(files, prepared, token)
             val operation = openOperation(files, prepared, guard)
@@ -319,7 +333,7 @@ internal class LocalDirectoryDeleteCustody(
         requireId(id)
         val base = if (leaving) LEAVING else HOME
         val bytes = read(files, "$base/$id/prepared.json")
-        val prepared = decode(bytes).copy(leaving = leaving)
+        val prepared = decode(files, bytes, leaving)
         check(prepared.id == id)
         val token = Token(id, digest(bytes))
         check(expected == null || token == expected) { "Directory delete receipt does not match this operation" }
@@ -387,7 +401,7 @@ internal class LocalDirectoryDeleteCustody(
     }
     private fun requirePrepared(files: AnchoredWorkspaceFiles, p: Prepared, token: Token) {
         val bytes = read(files, "${p.directory}/prepared.json")
-        check(token.operation == p.id && digest(bytes) == token.preparedSha256 && decode(bytes).copy(leaving = p.leaving) == p) { "Prepared directory deletion evidence changed" }
+        check(token.operation == p.id && digest(bytes) == token.preparedSha256 && decode(files, bytes, p.leaving) == p) { "Prepared directory deletion evidence changed" }
     }
     private fun validateCustody(files: AnchoredWorkspaceFiles, p: Prepared) {
         check(files.directoryKey() == p.selection.rootKey && files.directoryKey(".droide") == p.metadataKey &&
@@ -457,6 +471,17 @@ internal class LocalDirectoryDeleteCustody(
         put("operationKey", p.operationKey); put("lockKey", p.lockKey)
         putJsonArray("parents") { p.selection.parents.forEach { (path, key) -> addJsonObject { put("path", path); put("key", key) } } }
     }.toString().toByteArray(Charsets.UTF_8)
+    /** The record in the device numbers of this boot. Every identity check below stays exact. */
+    private fun decode(files: AnchoredWorkspaceFiles, bytes: ByteArray, leaving: Boolean = false): Prepared {
+        val saved = decode(bytes)
+        val numbers = StorageRenumbering(saved.selection.rootKey, files.directoryKey())
+        val selection = saved.selection.run {
+            copy(sourceKey = numbers.convert(sourceKey), rootKey = numbers.convert(rootKey),
+                parents = parents.map { (path, key) -> path to numbers.convert(key) })
+        }
+        return Prepared(saved.id, selection, numbers.convert(saved.metadataKey), numbers.convert(saved.homeKey),
+            numbers.convert(saved.operationKey), numbers.convert(saved.lockKey), leaving)
+    }
     private fun decode(bytes: ByteArray): Prepared {
         val j = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
         check(j.keys == setOf("schema", "operation", "source", "sourceKey", "rootKey", "metadataKey", "homeKey", "operationKey", "lockKey", "parents"))

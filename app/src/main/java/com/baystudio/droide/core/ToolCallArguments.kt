@@ -11,6 +11,11 @@ internal class ToolCallArguments(private val sink: (CharSequence) -> Unit) {
     private var started = false
     private var inString = false
     private var escaped = false
+    private var depth = 0
+
+    /** True once the outermost object or array has closed. An empty "{}" may still be a placeholder. */
+    var complete = false
+        private set
 
     fun append(fragment: String) {
         if (started) return emit(fragment)
@@ -33,7 +38,11 @@ internal class ToolCallArguments(private val sink: (CharSequence) -> Unit) {
         for (i in text.indices) {
             val c = text[i]
             when {
-                !inString -> inString = c == '"'
+                !inString -> when (c) {
+                    '"' -> inString = true
+                    '{', '[' -> depth++
+                    '}', ']' -> if (--depth <= 0) complete = true
+                }
                 escaped -> escaped = false
                 c == '\\' -> escaped = true
                 c == '"' -> inString = false

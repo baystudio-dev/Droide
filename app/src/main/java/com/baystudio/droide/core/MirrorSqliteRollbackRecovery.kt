@@ -84,7 +84,7 @@ internal object MirrorSqliteRollbackRecovery {
                     requireCapture()
                     // Write/force privately, then publish without replacement. Receipt presence alone is never
                     // success: rename may complete before directory force fails.
-                    val receipt = "DROIDE-SQLITE-EVIDENCE-1\n$binding\n${authority.directoryKey()}\n$dbHash\n$journalHash\n" +
+                    val receipt = "DROIDE-SQLITE-EVIDENCE-1\n$binding\n${authority.authorityKey()}\n$dbHash\n$journalHash\n" +
                         "OBSERVED_STABLE_ONLY; WRITER_EXCLUSION_UNPROVEN; REPLAY_AND_ACTIVATION_DENIED\n"
                     checkpoint("sqlite-review-before-receipt")
                     val receiptBytes = receipt.toByteArray(Charsets.UTF_8)
@@ -135,7 +135,7 @@ internal object MirrorSqliteRollbackRecovery {
                 check(sourceDb.linkCount() == 1L && sourceJournal.linkCount() == 1L) { "Rollback originals have unsupported aliases" }
                 val database = snapshot(sourceDb, requireCurrent)
                 val journal = snapshot(sourceJournal, requireCurrent)
-                val expected = receipt(binding, authority.directoryKey(), database.sha, journal.sha)
+                val expected = receipt(binding, authority.authorityKey(), database.sha, journal.sha)
                 val reviews = ArrayList<Review>()
                 for (name in attemptNames(authority, "sqlite-review-", 8)) {
                     requireCurrent()

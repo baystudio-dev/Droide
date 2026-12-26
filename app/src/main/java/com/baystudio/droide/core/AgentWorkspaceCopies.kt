@@ -42,7 +42,8 @@ internal class AgentWorkspaceCopies(private val original: File) {
                 result
             }
             val id = UUID.fromString(bytes.toString(Charsets.UTF_8).substringBefore('\n'))
-            check(bytes.contentEquals(record(files, index, id))) { "Earlier CLI copy identity changed." }
+            val numbers = StorageRenumbering(files.directoryKey(), bytes.toString(Charsets.UTF_8).lineSequence().elementAtOrNull(2).orEmpty())
+            check(bytes.contentEquals(record(files, index, id, numbers))) { "Earlier CLI copy identity changed." }
             File(File(parent, container(id)), "workspace")
         }
     }
@@ -77,9 +78,9 @@ internal class AgentWorkspaceCopies(private val original: File) {
         index
     }
 
-    private fun record(files: AnchoredWorkspaceFiles, index: Int, id: UUID): ByteArray {
+    private fun record(files: AnchoredWorkspaceFiles, index: Int, id: UUID, numbers: StorageRenumbering? = null): ByteArray {
         val path = container(id)
-        return "$id\n${route(index)}\n${files.directoryKey()}\n${files.directoryKey(path)}\n${files.directoryKey("$path/workspace")}\n"
-            .toByteArray(Charsets.UTF_8)
+        val keys = listOf("", path, "$path/workspace").map { files.directoryKey(it) }.map { numbers?.convert(it) ?: it }
+        return "$id\n${route(index)}\n${keys.joinToString("\n")}\n".toByteArray(Charsets.UTF_8)
     }
 }

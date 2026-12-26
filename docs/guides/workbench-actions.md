@@ -35,7 +35,7 @@ Explorer Move and Rename observe the repository's actual local outcome, includin
 
 Rename preserves selection and focus. Move retains its existing destination selection and validated undo/redo tokens. Neither operation overwrites unrelated files to make recovery appear successful.
 
-Deleting a folder in a project that is not linked to a device folder keeps a copy, so the storage is not freed yet. **Free up space** in the message after the deletion, or **Deleted folders** in the Explorer menu, lists these copies with their size and deletes one or all of them after a second confirmation. The menu entry appears only while a copy exists. Sizes are counted only while the list is open. Nothing is deleted automatically, and the project's current files are never part of the list.
+Deleting a folder in a project that is not linked to a device folder keeps a copy, so the storage is not freed yet. **Free up space** in the message after the deletion, or **Deleted folders** in the Explorer menu, lists these copies with their size and deletes one or all of them after a second confirmation. The menu entry appears only while a copy exists. Sizes are counted only while the list is open. Nothing is deleted automatically, and the project's current files are never part of the list. An unverified folder, whose records are damaged or belong to a copied project, has its own warning and is not part of **Delete all**.
 
 ## Quick Fix ownership
 

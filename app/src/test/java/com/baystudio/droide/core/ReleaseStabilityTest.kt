@@ -146,14 +146,13 @@ class ReleaseStabilityTest {
         })
     }
 
-    private fun parseCalls(root: File, initial: String, remainder: String? = null): Map<String, String> {
+    private fun parseCalls(root: File, vararg events: String): Map<String, String> {
         val store = OwnedResponseContentStore(root.toPath(), OwnedResponseContentStore.HeadroomAdmission({1L shl 40}, 8192), 1024)
         fun session(id: String) = store.authorize(OwnedResponseContentStore.Owner("s", "r", id))
         val target = ProviderReplayTarget("p", "m", ProviderReplayTarget.Protocol.OPENAI_CHAT, "https://provider.invalid")
         return OwnedChatStreamAccumulator(session("response"), ::session, target).use { acc ->
             fun emit(calls: String) = acc.accept("""{"choices":[{"index":0,"delta":{"tool_calls":[$calls]}}]}""")
-            emit(initial)
-            remainder?.let { emit(it) }
+            events.forEach { emit(it) }
             acc.accept("""{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""")
             acc.accept("[DONE]")
             val result = acc.finishAtTransportEnd(OwnedChatStreamAccumulator.TransportEnd.DONE_MARKER)
@@ -179,6 +178,22 @@ class ReleaseStabilityTest {
             """{"id":"a","function":{"arguments":"{\"path\":\"first\"}"}}""")
         assertEquals("""{"path":"first"}""", result["a"])
         assertEquals("{}", result["b"])
+    }
+    @Test fun callsStreamedOneAfterAnotherKeepTheirUnlabelledFragments() = inProject { root ->
+        for (blank in listOf("", "\"index\":null,\"id\":null,", "\"id\":\"\",")) {
+            fun part(text: String) = "{" + blank + "\"function\":{\"arguments\":" + JsonPrimitive(text) + "}}"
+            val result = parseCalls(root.resolve("case-" + blank.length).apply { mkdirs() },
+                """{"id":"a","function":{"name":"list_files","arguments":""}}""",
+                """{"id":"b","function":{"name":"read_file","arguments":""}}""", part("{\"path\":"), part("\"first\"}"),
+                """{"id":"c","function":{"name":"read_file"}}""", part("{\"path\":\"second\"}"), part(""))
+            assertEquals(mapOf("a" to "{}", "b" to """{"path":"first"}""", "c" to """{"path":"second"}"""), result)
+        }
+    }
+    @Test fun anUnlabelledFragmentBelongsToTheOnlyCallThatStillWaits() = inProject { root ->
+        val result = parseCalls(root, """{"id":"a","function":{"name":"read_file","arguments":"{\"path\":\"}\"}"}},{"id":"b","function":{"name":"read_file","arguments":"{\"path\":"}}""",
+            """{"function":{"arguments":"\"second\"}"}}""", """{"function":{"arguments":""}}""")
+        assertEquals("""{"path":"}"}""", result["a"])
+        assertEquals("""{"path":"second"}""", result["b"])
     }
     @Test fun ambiguousParallelDeltaMustNotBecomeALastCallArgument() = inProject { root ->
         val result = runCatching {

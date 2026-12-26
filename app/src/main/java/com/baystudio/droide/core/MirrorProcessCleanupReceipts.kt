@@ -175,7 +175,7 @@ internal class MirrorProcessCleanupReceipts(
             }
             bytes
         }
-        return authority.directoryKey() + ":" + MessageDigest.getInstance("SHA-256").digest(bytes)
+        return authority.authorityKey() + ":" + MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 

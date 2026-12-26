@@ -101,6 +101,61 @@ class DeletedFolderCleanupTest {
         for (bad in listOf("notes", "../x", "")) assertTrue(runCatching { files.deletedFolders.delete(listOf(item.copy(id = bad))) }.isFailure)
     }
 
+    /** Rewrites the records of [id] as a boot with another device number would have written them. */
+    private fun writtenBeforeRestart(id: String, change: (String) -> String = { it }) {
+        val slot = home.resolve(id)
+        fun sha(file: File) = java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        val prepared = slot.resolve("prepared.json")
+        val before = sha(prepared)
+        prepared.writeText(change(prepared.readText().replace(Regex("dev=[0-9a-f]+,"), "dev=dead,")))
+        for (name in listOf("retained.json", "observer-attempt.json", "observer-outcome.json")) slot.resolve(name).takeIf { it.isFile }
+            ?.let { it.writeText(it.readText().replace(before, sha(prepared))) }
+    }
+
+    @Test fun aRestartThatRenumbersTheStorageKeepsFoldersNamedAndDeletable() = runBlocking {
+        for (name in listOf("node_modules", "src/old", "copied")) { folder(name, 5_000); files.delete(name) }
+        val ids = files.deletedFolders.list().associate { it.source to it.id }
+        writtenBeforeRestart(ids.getValue("node_modules")); writtenBeforeRestart(ids.getValue("src/old"))
+        // A copied project has other inodes, so its records still prove nothing.
+        writtenBeforeRestart(ids.getValue("copied")) { it.replace("ino=", "ino=9") }
+
+        val listed = files.deletedFolders.list()
+        assertEquals(setOf("node_modules", "src/old", null), listed.map { it.source }.toSet())
+        assertEquals(LocalDirectoryDeleteCustody.State.RETAINED, LocalDirectoryDeleteCustody(root).inspect(ids.getValue("src/old")).state)
+        val verified = listed.filter { it.token != null }
+        assertEquals(DeletedFolderCleanup.Result(2, 10_000L, 0), files.deletedFolders.delete(verified))
+        assertEquals(listOf(ids.getValue("copied")), files.deletedFolders.list().map { it.id })
+    }
+
+    @Test fun anUnverifiedFolderIsFreedOnlyOnItsOwnAndOnlyAsListed() = runBlocking {
+        folder("one", 4_000); files.delete("one")
+        val cleanup = files.deletedFolders
+        val verified = cleanup.list().single()
+        assertTrue(runCatching { cleanup.deleteUnverified(verified) }.isFailure)
+        val slot = home.resolve(verified.id)
+        slot.resolve("prepared.json").writeText("{")
+        val note = slot.resolve("note.txt").apply { writeText("unrelated") }
+        val item = cleanup.list().single()
+        assertNull(item.token)
+
+        val listedFolder = root.resolve("moved")
+        Files.move(slot.resolve("original").toPath(), listedFolder.toPath())
+        folder(".droide/local-delete-custody/${item.id}/original", 10)
+        assertEquals(DeletedFolderCleanup.Result(0, 0, 1), cleanup.deleteUnverified(item))
+        assertTrue(slot.resolve("original/data.bin").isFile)
+
+        PathSecurity.deleteTreeNoFollow(slot.resolve("original"))
+        Files.move(listedFolder.toPath(), slot.resolve("original").toPath())
+        AnchoredWorkspaceFiles(root).use { anchor ->
+            val busy = WorkspaceFileMutationLocks.withRoot(root) { LocalDirectoryDeleteCustody(root).lockUnverified(anchor, item.path, it) }
+            busy.use { assertEquals(1, cleanup.deleteUnverified(item).kept) }
+        }
+        assertEquals(DeletedFolderCleanup.Result(1, 4_000L, 0), cleanup.deleteUnverified(item))
+        assertTrue(cleanup.list().isEmpty())
+        assertEquals("unrelated", note.readText())
+        assertEquals(listOf("note.txt"), slot.list()!!.toList())
+    }
+
     @Test fun aLinkedInternalFolderIsNeverFollowed() = runBlocking {
         val outside = Files.createTempDirectory("ddo").toFile()
         try {

@@ -31,6 +31,8 @@ internal class OwnedChatStreamAccumulator(
     }
     private val calls = sortedMapOf<Int, Call>()
     private fun nextIndex() = Math.addExact(calls.keys.lastOrNull() ?: -1, 1)
+    /** The calls in the latest event that carried any. A fragment without an index, ID or name continues one of them. */
+    private var latest = emptyList<Call>()
     private val fields = linkedMapOf<String, OwnedResponseContentStore.Session.Writer>()
     private var detailsCount = 0L
     private var finishReason: String? = null
@@ -104,6 +106,7 @@ internal class OwnedChatStreamAccumulator(
             }
             val rawTools = delta["tool_calls"]
             require(rawTools == null || rawTools == JsonNull || rawTools is JsonArray) { "Malformed chat tool deltas" }
+            val touched = LinkedHashSet<Call>()
             (rawTools as? JsonArray)?.forEach { value ->
                 val item = value as? JsonObject ?: error("Malformed tool delta")
                 val itemId = boundedString(item["id"], 512)?.takeIf { it.isNotBlank() }
@@ -111,14 +114,19 @@ internal class OwnedChatStreamAccumulator(
                 require(rawFunction == null || rawFunction == JsonNull || rawFunction is JsonObject) { "Malformed tool function" }
                 val function = rawFunction as? JsonObject
                 val nameFragment = boundedString(function?.get("name"), 120)?.takeIf(String::isNotEmpty)
-                val index = when (val rawIndex = item["index"]) {
+                val raw = function?.get("arguments")
+                val rawIndex = item["index"]
+                if ((rawIndex == null || rawIndex == JsonNull) && itemId == null && nameFragment == null &&
+                    raw in EMPTY_ARGUMENTS) return@forEach
+                val index = when (rawIndex) {
                     // Some compatible endpoints omit the position and send each call whole.
                     null, JsonNull -> when {
                         itemId != null -> calls.values.firstOrNull { it.id == itemId }?.index ?: nextIndex()
                         nameFragment != null -> nextIndex()
-                        // Never guess which parallel call owns an anonymous fragment.
-                        calls.size > 1 -> error("Ambiguous tool delta without an index or call ID")
-                        else -> calls.keys.singleOrNull() ?: 0
+                        calls.isEmpty() -> 0
+                        // Never guess between calls that were opened together and still wait for arguments.
+                        else -> (touched.lastOrNull() ?: latest.singleOrNull() ?: latest.singleOrNull { !it.arguments.complete }
+                            ?: error("Ambiguous tool delta without an index or call ID")).index
                     }
                     else -> (rawIndex as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
                         ?: error("Typed tool delta requires integer index")
@@ -137,7 +145,6 @@ internal class OwnedChatStreamAccumulator(
                     val name = if (fragment == call.name) call.name else call.name + fragment
                     require(name.length <= 120) { "Tool name exceeds supported metadata capacity" }; call.name = name
                 }
-                val raw = function?.get("arguments")
                 val fragment = when {
                     raw == null || raw == JsonNull -> null
                     raw is JsonPrimitive && raw.isString -> raw.content
@@ -148,7 +155,9 @@ internal class OwnedChatStreamAccumulator(
                     call.arguments.append(fragment); call.received = Math.addExact(call.received, fragment.length.toLong())
                 }
                 call.id?.let { events += Progress.Tool(index, it, call.name, call.received) }
+                touched.remove(call); touched += call
             }
+            if (touched.isNotEmpty()) latest = touched.toList()
         }
         if (reason != null) finishReason = reason
         events
@@ -226,7 +235,10 @@ internal class OwnedChatStreamAccumulator(
     }
 
     fun transportFailed() { failed = true }
-    private companion object { val EMPTY_FIELDS = setOf(JsonNull, JsonPrimitive(""), JsonArray(emptyList())) }
+    private companion object {
+        val EMPTY_FIELDS = setOf(JsonNull, JsonPrimitive(""), JsonArray(emptyList()))
+        val EMPTY_ARGUMENTS = setOf(null, JsonNull, JsonPrimitive(""))
+    }
 
     /** Response fields use the responseSession; tool fields use callSession(callId). */
     data class ReceivedStage(val callId: String?, val handle: OwnedResponseContentStore.Handle)

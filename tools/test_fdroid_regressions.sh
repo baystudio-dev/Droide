@@ -108,6 +108,7 @@ suites=(
     core.F151LocalDirectoryDeleteCustodyTest
     ui.DeletedFoldersDialogTest
     core.DeletedFolderCleanupTest
+    core.StorageRenumberingTest
     core.UbuntuRuntimeFilesystemTest
 )
 # These fixtures exercise actual compilers and use Assume when invoked independently.

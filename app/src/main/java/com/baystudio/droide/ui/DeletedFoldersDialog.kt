@@ -30,9 +30,9 @@ internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: Coroutin
     LaunchedEffect(cleanup, revision) {
         try {
             val listed = cleanup.list()
-            sizes.clear()
+            sizes.keys.retainAll(listed.mapTo(HashSet()) { it.path })
             folders = listed
-            for (folder in listed) sizes[folder.path] = cleanup.size(folder)
+            for (folder in listed) if (folder.path !in sizes) sizes[folder.path] = cleanup.size(folder)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
             error = failure.message ?: "Could not list deleted folders"
@@ -44,8 +44,9 @@ internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: Coroutin
         confirming = null
         busy = true; error = null; result = null
         scope.launchUiCatching(onError = { error = it.message ?: "Could not delete the folders" }) {
-            try { result = cleanup.delete(selected) }
-            finally { busy = false; revision++ }
+            val unverified = selected.singleOrNull()?.takeIf { it.token == null }
+            try { result = if (unverified != null) cleanup.deleteUnverified(unverified) else cleanup.delete(selected) }
+            finally { selected.forEach { sizes.remove(it.path) }; busy = false; revision++ }
         }
     }
 
@@ -55,7 +56,11 @@ internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: Coroutin
             title = { Text(stringResource(R.string.deleted_folders_confirm)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(selected.singleOrNull()?.let { folderName(it) } ?: stringResource(R.string.deleted_folders_confirm_all, selected.size))
+                    Text(selected.singleOrNull()?.let { folderName(it) } ?: stringResource(
+                        if (selected.size == folders?.size) R.string.deleted_folders_confirm_all else R.string.deleted_folders_confirm_verified, selected.size))
+                    selected.singleOrNull()?.takeIf { it.token == null }?.let {
+                        Text(stringResource(R.string.deleted_folders_unverified_warning, it.path + "/original"), color = DroideColors.Warning)
+                    }
                     Text(stringResource(R.string.deleted_folders_effect))
                 }
             },
@@ -90,7 +95,7 @@ internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: Coroutin
                                     Text(folderName(folder), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     sizes[folder.path]?.let { Text(agentMediaSize(it), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted) }
                                 }
-                                TextButton(onClick = { confirming = listOf(folder) }, enabled = !busy && folder.token != null,
+                                TextButton(onClick = { confirming = listOf(folder) }, enabled = !busy,
                                     colors = ButtonDefaults.textButtonColors(contentColor = DroideColors.Error)) { Text(stringResource(R.string.ui_delete)) }
                             }
                         }
@@ -99,7 +104,8 @@ internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: Coroutin
             }
         },
         confirmButton = {
-            if (listed != null && listed.size > 1 && listed.all { it.token != null }) TextButton(onClick = { confirming = listed }, enabled = !busy,
+            val verified = listed.orEmpty().filter { it.token != null }
+            if (verified.size > 1) TextButton(onClick = { confirming = verified }, enabled = !busy,
                 colors = ButtonDefaults.textButtonColors(contentColor = DroideColors.Error)) { Text(stringResource(R.string.deleted_folders_delete_all)) }
         },
         dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.ui_close)) } })

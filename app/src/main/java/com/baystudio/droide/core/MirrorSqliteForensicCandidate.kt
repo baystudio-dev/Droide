@@ -39,7 +39,7 @@ internal object MirrorSqliteForensicCandidate {
             authority.openDirectory(review.evidenceDirectory.name).use { evidence ->
                 check(evidence.directoryKey() == review.evidenceIdentity) { "Forensic evidence directory was replaced" }
                 requireReviewObservations(evidence, review)
-                val expectedReceipt = "DROIDE-SQLITE-EVIDENCE-1\n$binding\n${authority.directoryKey()}\n" +
+                val expectedReceipt = "DROIDE-SQLITE-EVIDENCE-1\n$binding\n${authority.authorityKey()}\n" +
                     "${review.databaseSha256}\n${review.journalSha256}\n" +
                     "OBSERVED_STABLE_ONLY; WRITER_EXCLUSION_UNPROVEN; REPLAY_AND_ACTIVATION_DENIED\n"
                 val receiptVersion = requireBytes(evidence, "receipt", expectedReceipt.toByteArray(Charsets.UTF_8), requireCurrent)
@@ -150,7 +150,7 @@ internal object MirrorSqliteForensicCandidate {
             authority.openDirectory(review.evidenceDirectory.name).use { evidence ->
                 check(evidence.directoryKey() == review.evidenceIdentity) { "Forensic evidence directory was replaced" }
                 requireReviewObservations(evidence, review)
-                val expectedReceipt = MirrorSqliteRollbackRecovery.receipt(binding, authority.directoryKey(),
+                val expectedReceipt = MirrorSqliteRollbackRecovery.receipt(binding, authority.authorityKey(),
                     review.databaseSha256, review.journalSha256)
                 val receipt = MirrorSqliteRollbackRecovery.privateBytes(evidence, "receipt", expectedReceipt, requireCurrent)
                 val database = inspect(evidence, DB, requireCurrent)

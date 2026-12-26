@@ -53,6 +53,8 @@ internal class MirrorMetadataAuthority(
     private val parentIdentity = WorkspaceDirectoryIdentity(parent)
     private var authorityIdentity: WorkspaceDirectoryIdentity? =
         if (Files.exists(directory.toPath(), NOFOLLOW_LINKS)) WorkspaceDirectoryIdentity(directory) else null
+    private val numbers: StorageRenumbering? =
+        if (authorityIdentity == null) null else AnchoredWorkspaceFiles(directory).use { it.authorityNumbers() }
     private val binding = digest(listOf(source.canonicalPath, key(source), key(working)))
     private val hashPattern = Regex("[0-9a-f]{64}")
     // Cleanup receipts can arrive outside the workspace mutation coroutine. Keep every
@@ -653,7 +655,7 @@ internal class MirrorMetadataAuthority(
     // Inspect existing evidence before SQLite can replay sidecars or convert the journal format.
     private fun requireRollbackFormat(database: File, authorityKey: String) {
         AnchoredWorkspaceFiles(directory).use { owner ->
-            check(owner.directoryKey() == authorityKey) { "Synchronization authority changed before database open" }
+            check(owner.authorityKey() == authorityKey) { "Synchronization authority changed before database open" }
             for (suffix in listOf("-wal", "-shm", "-journal")) {
                 check(owner.kind(database.name + suffix) == AnchoredWorkspaceFiles.Kind.ABSENT) {
                     "Pending or unsupported synchronization sidecars; existing evidence requires review"
@@ -903,7 +905,10 @@ internal class MirrorMetadataAuthority(
         record.acknowledgedOriginal?.let { listOf("reviewed-original-v1", it) }.orEmpty())
 
     private fun requireCurrentParents() { sourceIdentity.requireCurrent(); workingIdentity.requireCurrent(); parentIdentity.requireCurrent() }
-    private fun key(file: File): String = checkNotNull(Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()).toString()
+    private fun key(file: File): String {
+        val current = checkNotNull(Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()).toString()
+        return numbers?.convert(current) ?: current
+    }
     private fun baselineDigest(values: Map<String, WorkspaceSyncManifest.Entry>) = digest(values.toSortedMap().map { (path, entry) -> "${entry.sha256}\t${entry.mode}\t$path" })
     private fun bootstrapDigest(phase: BootstrapPhase) = digest(listOf(binding, "bootstrap", phase.name))
     private fun digest(parts: List<String>): String {

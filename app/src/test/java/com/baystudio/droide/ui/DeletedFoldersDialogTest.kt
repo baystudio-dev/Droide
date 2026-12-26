@@ -58,4 +58,29 @@ class DeletedFoldersDialogTest {
         await("Folders: 1, using 3 MiB.")
         assertTrue(kept() in 3_000_000..3_300_000)
     }
+
+    @Test fun anUnverifiedFolderNeedsItsOwnWarningAndDoesNotBlockTheOthers() {
+        val files = FileRepository(root)
+        for (name in listOf("a", "b", "c")) {
+            root.resolve(name).apply { mkdirs(); resolve("big.bin").writeBytes(ByteArray(1_048_576)) }
+            runBlocking { files.delete(name) }
+        }
+        val damaged = runBlocking { files.deletedFolders.list() }.first { it.source == "b" }
+        root.resolve(damaged.path + "/prepared.json").writeText("{")
+        compose.setContent { DroideTheme { DeletedFoldersDialog(files.deletedFolders, scope) {} } }
+        await("Folders: 3, using 3 MiB.")
+
+        compose.onNodeWithText("Delete all").performClick()
+        compose.onNodeWithText("2 verified folders").assertExists()
+        compose.onNodeWithText("Delete permanently").performClick()
+        await("Permanently deleted folders (2) totaled 2 MiB.")
+        await("Folders: 1, using 1 MiB.")
+
+        compose.onNodeWithText("Unverified folder").assertExists()
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Droide cannot confirm where this folder came from.", substring = true).assertExists()
+        compose.onNodeWithText("Delete permanently").performClick()
+        await("Permanently deleted folders (1) totaled 1 MiB.")
+        assertTrue(kept() < 100_000)
+    }
 }

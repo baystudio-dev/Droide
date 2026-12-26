@@ -134,8 +134,10 @@ internal class AgentWorkspaceStorage @JvmOverloads constructor(
             check(rows.size == 13 && rows[0] == "DROIDE-CLI-STORAGE-MOVE-1" && rows.last().isEmpty()) { "CLI migration intent is corrupt; data was preserved" }
             val body = rows.take(11).joinToString("\n", postfix = "\n")
             check(rows[11] == "SHA256\t${hash(body.toByteArray(Charsets.UTF_8))}") { "CLI migration checksum changed; data was preserved" }
-            val expected = listOf(project.canonicalPath, projectKey, legacyDirectory.absolutePath, directory.absolutePath)
-            check(rows.subList(1, 5) == expected.map(::encoded) && rows[6] == encoded(target.directoryKey())) {
+            val parentKey = target.directoryKey()
+            val numbers = StorageRenumbering(parentKey, Base64.getUrlDecoder().decode(rows[6]).toString(Charsets.UTF_8))
+            val expected = listOf(project.canonicalPath, numbers.convert(projectKey), legacyDirectory.absolutePath, directory.absolutePath)
+            check(rows.subList(1, 5) == expected.map(::encoded) && rows[6] == encoded(numbers.convert(parentKey))) {
                 "CLI migration belongs to another project or storage identity; data was preserved"
             }
             val root = rows[7].split('\t')
@@ -150,7 +152,7 @@ internal class AgentWorkspaceStorage @JvmOverloads constructor(
                     "CLI migration entry is invalid; data was preserved"
                 }
             }
-            check(target.kind(directory.name) == AnchoredWorkspaceFiles.Kind.DIRECTORY && encoded(target.directoryKey(directory.name)) == root[1]) {
+            check(target.kind(directory.name) == AnchoredWorkspaceFiles.Kind.DIRECTORY && encoded(numbers.convert(target.directoryKey(directory.name))) == root[1]) {
                 "Established CLI working copy disappeared or changed; nothing was recreated"
             }
             val oldParent = checkNotNull(legacyDirectory.parentFile)

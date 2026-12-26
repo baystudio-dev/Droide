@@ -263,8 +263,15 @@ internal class LocalMirrorAuthorityBootstrap(
     }
 
     private fun binding(): String {
-        fun key(file: File) = java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java,
-            java.nio.file.LinkOption.NOFOLLOW_LINKS).fileKey().toString()
+        val numbers = AnchoredWorkspaceFiles(parent).use { host ->
+            if (host.kind(directory.name) != AnchoredWorkspaceFiles.Kind.DIRECTORY) null
+            else host.openDirectory(directory.name).use { it.authorityNumbers() }
+        }
+        fun key(file: File): String {
+            val current = java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS).fileKey().toString()
+            return numbers?.convert(current) ?: current
+        }
         return hash("${source.canonicalPath}\n${key(source)}\n${key(working)}".toByteArray(Charsets.UTF_8))
     }
 

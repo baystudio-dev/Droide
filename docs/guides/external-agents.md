@@ -20,7 +20,7 @@ When a CLI accepts embedded text resources, Droide sends each verified file exce
 
 The CLI discovers Droide's IDE tools through MCP `tools/list` and decides how to present their schemas to its model. It can request editor buffers, project instructions, diagnostics and handbook sections as needed. For a CLI in chat, Droide's read, search and list tools use its working copy, including files it just created, together with unsaved editor text. Diagnostics and language queries use the project in the editor. [ACP context measurements](../verification/konteks-acp-cli.md)
 
-Droide reuses the project’s CLI working copy after a clean shutdown. If Android interrupted a session and its process may still write files, Droide opens a separate working copy from the saved project. This applies to external agents in the chat panel. The CLI handles conversation resume through its own ACP transport.
+Droide reuses the project’s CLI working copy after a clean shutdown, also when Android has given the app storage another device number after a restart or a system update. If Android interrupted a session and its process may still write files, Droide opens a separate working copy from the saved project. This applies to external agents in the chat panel. The CLI handles conversation resume through its own ACP transport.
 
 Stopping a CLI, closing Droide or losing the process while project files are being copied does not lock the working copy. The next connection keeps the files that were copied, undoes a half-finished replacement and copies the rest. A project file that changes while it is being copied is left for the next synchronization; the other files continue. Only a path that Droide and the CLI both changed needs review under **Files**.
 

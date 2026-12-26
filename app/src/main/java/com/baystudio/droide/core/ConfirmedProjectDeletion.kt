@@ -62,7 +62,7 @@ internal object ConfirmedProjectDeletion {
         emptyChecked(files, name, expectedKey, context)
     }
 
-    /** Only a validated recovery lease may select the payload of a confirmed cleanup. */
+    /** Only for a payload that a validated lease, or the user's own confirmation, has selected. */
     fun emptyRetained(operation: AnchoredWorkspaceFiles, expectedKey: String, context: CoroutineContext): Long =
         emptyChecked(operation, "original", expectedKey, context)
 

@@ -53,7 +53,7 @@ internal object MirrorMetadataProcessLock {
                         guarded()
                         // Re-establish durability if a creator died before its fsync.
                         pinned.forceContents(); owner.forceDirectory()
-                        val expected = marker(binding, owner.directoryKey(), key)
+                        val expected = owner.authorityNumbers().let { marker(binding, it.convert(owner.directoryKey()), it.convert(key)) }
                         if (owner.kind(IDENTITY) == AnchoredWorkspaceFiles.Kind.ABSENT) {
                             check(directory.list()?.count { it.startsWith(STAGE) }?.let { it < 8 } == true) {
                                 "Metadata lock enrollment evidence capacity reached; existing evidence was preserved"

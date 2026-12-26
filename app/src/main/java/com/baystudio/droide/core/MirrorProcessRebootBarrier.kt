@@ -113,7 +113,7 @@ internal class MirrorProcessRebootBarrier(private val directory: File, private v
             owner.boot?.device.orEmpty(), owner.boot?.boot.orEmpty()).map(::JsonPrimitive)) }))
     }.toString().toByteArray(Charsets.UTF_8).also { check(it.size <= MAX_BYTES) }
 
-    private fun fingerprint(files: AnchoredWorkspaceFiles): String = files.directoryKey().toString() + ":" +
+    private fun fingerprint(files: AnchoredWorkspaceFiles): String = files.authorityKey() + ":" +
         MessageDigest.getInstance("SHA-256").digest(readStable(files, "identity", 4096)).joinToString("") { "%02x".format(it.toInt() and 255) }
 
     private fun readStable(files: AnchoredWorkspaceFiles, name: String, limit: Int): ByteArray = files.openRead(name).use { input ->
