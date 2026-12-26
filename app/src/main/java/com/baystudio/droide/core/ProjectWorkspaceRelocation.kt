@@ -511,8 +511,11 @@ internal class ProjectWorkspaceRelocation(
         val projectId = s("projectId").also { PathSecurity.safeLeafName(it); check(it != "default") }
         check(file.name == recordFile(projectId).name || file.name == recordFile(projectId).name + ".stage")
         val source = s("source").also { PathSecurity.safeLeafName(it); check(!it.startsWith(".delete-")) }
-        Intent(s("id").also { UUID.fromString(it) }, projectId, source, s("sourceKey"), s("appKey"),
-            s("containerKey"), s("metadataKey"), s("lockKey"), version("before"), version("after"), State.valueOf(s("state")),
+        // The record in the device numbers of this boot. Every identity check stays exact.
+        val numbers = StorageRenumbering(s("appKey"), AnchoredWorkspaceFiles(app).use { it.directoryKey() })
+        fun key(name: String) = numbers.convert(s(name))
+        Intent(s("id").also { UUID.fromString(it) }, projectId, source, key("sourceKey"), key("appKey"),
+            key("containerKey"), key("metadataKey"), key("lockKey"), version("before"), version("after"), State.valueOf(s("state")),
             if ("projectName" in value) s("projectName").also { check(it.length <= 120) } else null).also {
             observedRecords[it] = checkNotNull(identity)
         }

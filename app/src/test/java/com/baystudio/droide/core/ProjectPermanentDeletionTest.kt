@@ -144,6 +144,35 @@ class ProjectPermanentDeletionTest {
         assertTrue(ProjectManager(app).apply { init() }.pendingProjectDeletions.value.isEmpty())
     }
 
+    @Test fun anInterruptedDeletionDoesNotLockTheProjectListAfterTheStorageIsRenumbered() = fixture { app, manager ->
+        val project = manager.add("Interrupted")
+        val kept = manager.add("Kept")
+        File(project.rootPath, "work").writeText("confirmed")
+        val store = FileProjectStore(app)
+        val review = manager.reviewProjectDeletion(project.id)
+        val relocation = ProjectWorkspaceRelocation(app)
+        relocation.withLock {
+            val before = store.load()
+            relocation.move(relocation.prepare(project, before, before - project, store, review))
+            store.save(before - project)
+        }
+        val record = app.walkTopDown().single { it.isFile && "\"sourceKey\"" in runCatching { it.readText() }.getOrDefault("") }
+        val written = record.readText().replace(Regex("dev=[0-9a-f]+,"), "dev=dead,")
+
+        // Another container is still refused, whatever its device number is.
+        record.writeText(written.replace(Regex("(\"appKey\":\"\\(dev=dead,ino=)"), "$19"))
+        assertTrue(runCatching { ProjectManager(app).init() }.isFailure)
+
+        record.writeText(written)
+        val restarted = ProjectManager(app).apply { init() }
+        assertTrue(restarted.projects.value.any { it.id == kept.id })
+        assertEquals(setOf(project.id), restarted.pendingProjectDeletions.value.keys)
+        restarted.retryProjectDeletion(project.id)
+        assertFalse(record.exists())
+        assertFalse(File(app, "projects/.delete-${project.id}").exists())
+        assertTrue(File(kept.rootPath).isDirectory)
+    }
+
     @Test fun aLateFileIsNotRecursivelyErasedAfterTheEmptyDirectoryReceipt() = fixture { app, manager ->
         val project = manager.add("Late write")
         val store = FileProjectStore(app)
