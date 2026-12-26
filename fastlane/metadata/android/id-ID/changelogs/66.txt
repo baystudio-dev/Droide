@@ -1,0 +1,1 @@
+Agen bawaan tetap berjalan setelah panggilan alat yang rusak dan bisa mengedit file dengan baris Windows. Warna editor mengikuti tiap bahasa sampai akhir file panjang. Luau didukung. Ruang folder terhapus bisa dikosongkan. npm dari Ubuntu bisa memasang Vite dan esbuild, dan ps berjalan. Error Kotlin tampil di Masalah, dan Stage semua tidak lagi macet karena pipe.

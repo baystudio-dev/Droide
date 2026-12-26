@@ -1,0 +1,1 @@
+The built-in agent keeps working after a damaged tool call and edits files with Windows line breaks. Editor colors follow each language and reach the end of long files. Luau is supported. Deleted folders can give their storage back. npm from Ubuntu can install Vite and esbuild, and ps works. Kotlin errors appear in Problems, and Stage all no longer hangs on named pipes.

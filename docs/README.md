@@ -84,6 +84,7 @@ Generated build output, backup archives and signing credentials are not reposito
 
 ## Release assets and evidence
 
+- [Droide 1.03.19 steadier agent, editor colors, Luau and more free storage](releases/1.03.19.md)
 - [Droide 1.03.18 Ubuntu setup on Android 11, safer hard links and a better built-in agent](releases/1.03.18.md)
 - [Droide 1.03.17 OpenRouter Free and browser screenshots for ACP](releases/1.03.17.md)
 - [Droide 1.03.16 Ubuntu DNS recovery and more space in portrait](releases/1.03.16.md)
