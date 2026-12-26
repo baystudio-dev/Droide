@@ -199,7 +199,7 @@ class AcpTerminalUnicodeIndependentF152Test {
     }
 
     @Test(timeout = 35_000) fun everyUtf8WidthSurvivesOneByteAndIrregularReadsWithoutNormalization() = fixture {
-        val payload = "\uFEFFascii¢€😀𐀀\uDBFF\uDFFF\u0000\r\ne\u0301👩‍💻"
+        val payload = "\uFEFFascii¢€😀𐀀\uDBFF\uDFFF\u0000\r\ne\u0301👩\u200D💻"
         for (chunk in listOf(1, 2, 3, 5, 7, 4095, 4096, 8192)) {
             val result = capture(payload.toByteArray(), chunk = chunk)
             assertEquals("chunk=$chunk", payload, result.text())

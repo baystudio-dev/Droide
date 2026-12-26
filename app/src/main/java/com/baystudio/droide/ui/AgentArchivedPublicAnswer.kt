@@ -114,7 +114,7 @@ internal fun AgentArchivedPublicAnswer(message: AgentMessage, workDir: File, ses
                 if (exported) Text(stringResource(R.string.ui_exported), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             }
             when {
-                whole -> AgentMessageActions(ready.preview)
+                whole -> AgentMessageActions(ready.preview, extra = download)
                 ready.textPreviewAvailable && sessionId != null -> AgentMessageActions(ready.preview,
                     fullText = { savedReplyText(workDir, sessionId, ref) }, onRead = { viewing = true }, extra = download)
                 else -> AgentReplyActionRow(download)

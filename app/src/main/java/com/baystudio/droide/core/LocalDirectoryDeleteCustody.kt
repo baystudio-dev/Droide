@@ -33,8 +33,9 @@ internal class LocalDirectoryDeleteCustody(
             null, detail, RetainedWorkPurpose.DIRECTORY_DELETE, this)
     }
     internal data class Prepared(val id: String, val selection: Selection, val metadataKey: String,
-                                val homeKey: String, val operationKey: String, val lockKey: String) {
-        val directory get() = "$HOME/$id"
+                                val homeKey: String, val operationKey: String, val lockKey: String,
+                                val leaving: Boolean = false) {
+        val directory get() = if (leaving) "$LEAVING/$id" else "$HOME/$id"
         val original get() = "$directory/original"
     }
 
@@ -206,12 +207,21 @@ internal class LocalDirectoryDeleteCustody(
         private val registration: Closeable,
     ) : Closeable {
         val retainedPath get() = prepared.original
+        val payloadKey get() = prepared.selection.sourceKey
+        val operationKey get() = prepared.operationKey
+
+        /** Recheck the same operation and held lock after the no-replace move. */
+        fun validateStaged() {
+            check(!closed); lease.requireHeld()
+            check(input.observe().attributes.fileKey().toString() == prepared.lockKey)
+            check(inspectOne(files, prepared.id, token, leaving = true).state == State.RETAINED)
+        }
         private var closed = false
         fun validate(): Inspection {
             check(!closed); lease.requireHeld()
             validateCustody(files, prepared); requirePrepared(files, prepared, token)
             check(input.observe().attributes.fileKey().toString() == prepared.lockKey)
-            return inspectOne(files, prepared.id, token).also {
+            return inspectOne(files, prepared.id, token, prepared.leaving).also {
                 check(it.state == State.RETAINED) { "Folder custody is not confirmed; preserve all locations and inspect again" }
             }
         }
@@ -222,13 +232,17 @@ internal class LocalDirectoryDeleteCustody(
         }
     }
 
-    fun acquireRecovery(token: Token, guard: WorkspaceMutationGuard): RecoveryLease {
+    fun acquireRecovery(token: Token, guard: WorkspaceMutationGuard): RecoveryLease =
+        acquireForCleanup(token, guard, leaving = false)
+
+    fun acquireForCleanup(token: Token, guard: WorkspaceMutationGuard, leaving: Boolean): RecoveryLease {
         guard.requireRoot(root); requireId(token.operation); requireDigest(token.preparedSha256)
         val files = AnchoredWorkspaceFiles(root)
         var registration: Closeable? = null
         var input: AnchoredWorkspaceFiles.OpenedFile? = null
         try {
-            val prepared = decode(read(files, "$HOME/${token.operation}/prepared.json"))
+            val base = if (leaving) LEAVING else HOME
+            val prepared = decode(read(files, "$base/${token.operation}/prepared.json")).copy(leaving = leaving)
             requirePrepared(files, prepared, token); validateCustody(files, prepared)
             registration = LocalRecoveryMetadataLocks.claim(prepared.selection.rootKey, prepared.lockKey)
             input = files.openRead("${prepared.directory}/lock")
@@ -296,10 +310,16 @@ internal class LocalDirectoryDeleteCustody(
         return RetainedWorkInventory(directory, candidates, problem == null, problem)
     }
 
-    private fun inspectOne(files: AnchoredWorkspaceFiles, id: String, expected: Token?): Inspection {
+    fun inspectForCleanup(files: AnchoredWorkspaceFiles, id: String, leaving: Boolean): Inspection =
+        try { inspectOne(files, id, null, leaving) }
+        catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { problem(id, failure) }
+
+    private fun inspectOne(files: AnchoredWorkspaceFiles, id: String, expected: Token?, leaving: Boolean = false): Inspection {
         requireId(id)
-        val bytes = read(files, "$HOME/$id/prepared.json")
-        val prepared = decode(bytes)
+        val base = if (leaving) LEAVING else HOME
+        val bytes = read(files, "$base/$id/prepared.json")
+        val prepared = decode(bytes).copy(leaving = leaving)
         check(prepared.id == id)
         val token = Token(id, digest(bytes))
         check(expected == null || token == expected) { "Directory delete receipt does not match this operation" }
@@ -367,7 +387,7 @@ internal class LocalDirectoryDeleteCustody(
     }
     private fun requirePrepared(files: AnchoredWorkspaceFiles, p: Prepared, token: Token) {
         val bytes = read(files, "${p.directory}/prepared.json")
-        check(token.operation == p.id && digest(bytes) == token.preparedSha256 && decode(bytes) == p) { "Prepared directory deletion evidence changed" }
+        check(token.operation == p.id && digest(bytes) == token.preparedSha256 && decode(bytes).copy(leaving = p.leaving) == p) { "Prepared directory deletion evidence changed" }
     }
     private fun validateCustody(files: AnchoredWorkspaceFiles, p: Prepared) {
         check(files.directoryKey() == p.selection.rootKey && files.directoryKey(".droide") == p.metadataKey &&
@@ -466,6 +486,7 @@ internal class LocalDirectoryDeleteCustody(
     }
 
     companion object {
+        const val LEAVING = ".droide/local-delete-leaving"
         const val HOME = ".droide/local-delete-custody"
         const val MAX_RECORD_BYTES = 32_768
         const val MAX_PATH = 4096

@@ -25,18 +25,20 @@ class LocalDeletedFolderAgentServiceF160Test {
 
     @Test(timeout = 45_000) fun serviceAdvertisesAndExecutesTheOwnedDiscoverInspectArchiveRoute() = fixture(true) { agent, http, root, token ->
         http.response = { number, _, _ -> when (number) {
-            1 -> call(http, "local_deleted_folders", buildJsonObject { put("action", "list") })
-            2 -> call(http, "local_deleted_folders", tokenArgs(token) { put("action", "inspect") })
-            3 -> call(http, "archive_deleted_folder", tokenArgs(token) { put("destination", "rescued.tar") })
+            1 -> discover(http)
+            2 -> call(http, "local_deleted_folders", buildJsonObject { put("action", "list") })
+            3 -> call(http, "local_deleted_folders", tokenArgs(token) { put("action", "inspect") })
+            4 -> call(http, "archive_deleted_folder", tokenArgs(token) { put("destination", "rescued.tar") })
             else -> reply(http)
         } }
-        runBlocking { withTimeout(30_000) { agent.chat("Recover the deleted src folder to rescued.tar", http.config, maxTurns = 5) } }
-        assertEquals(agent.messages.value.joinToString("\n") { it.content }, 4, http.requests.size)
-        val names = AgentRuntimePrompt.toolNames(http.requests.first().getValue("tools").jsonArray)
+        runBlocking { withTimeout(30_000) { agent.chat("Recover the deleted src folder to rescued.tar", http.config, maxTurns = 6) } }
+        assertEquals(agent.messages.value.joinToString("\n") { it.content }, 5, http.conversationRequests.size)
+        assertTrue("tool_search" in AgentRuntimePrompt.toolNames(http.conversationRequests.first().getValue("tools").jsonArray))
+        val names = AgentRuntimePrompt.toolNames(http.conversationRequests[1].getValue("tools").jsonArray)
         assertTrue("local_deleted_folders" in names); assertTrue("archive_deleted_folder" in names)
-        val listed = result(http.requests[1]); assertTrue(listed.getValue("items").jsonArray.any { it.jsonObject["operation"] == JsonPrimitive(token.operation) })
-        val inspected = result(http.requests[2]); assertEquals(JsonPrimitive(token.preparedSha256), inspected.getValue("item").jsonObject["prepared_sha256"])
-        val archived = result(http.requests[3]); assertEquals(JsonPrimitive(true), archived["committed"])
+        val listed = result(http.conversationRequests[2]); assertTrue(listed.getValue("items").jsonArray.any { it.jsonObject["operation"] == JsonPrimitive(token.operation) })
+        val inspected = result(http.conversationRequests[3]); assertEquals(JsonPrimitive(token.preparedSha256), inspected.getValue("item").jsonObject["prepared_sha256"])
+        val archived = result(http.conversationRequests[4]); assertEquals(JsonPrimitive(true), archived["committed"])
         assertEquals(JsonPrimitive(false), archived["historical"])
         assertEquals(JsonPrimitive(true), archived["receipt_durability_reconfirmed"])
         assertTrue(root.resolve("rescued.tar").length() > 512)
@@ -44,36 +46,38 @@ class LocalDeletedFolderAgentServiceF160Test {
         assertFalse(root.resolve("src").exists())
         assertNull(agent.persistenceError.value)
         val saved = runBlocking { requireNotNull(agent.sessions.get(requireNotNull(agent.currentSessionId))) }
-        assertEquals(3, saved.apiHistory.count { it["role"] == JsonPrimitive("tool") })
+        assertEquals(4, saved.apiHistory.count { it["role"] == JsonPrimitive("tool") })
     }
 
     @Test(timeout = 45_000) fun serviceWithoutArchiveStorageStillAdvertisesAndRunsReadDiscovery() = fixture(false) { agent, http, _, token ->
-        http.response = { number, _, _ -> if (number == 1)
+        http.response = { number, _, _ -> if (number == 1) discover(http) else if (number == 2)
             call(http, "local_deleted_folders", buildJsonObject { put("action", "list") }) else reply(http) }
-        runBlocking { withTimeout(30_000) { agent.chat("List locally deleted folders", http.config, maxTurns = 3) } }
-        assertEquals(agent.messages.value.joinToString("\n") { it.content }, 2, http.requests.size)
-        val names = AgentRuntimePrompt.toolNames(http.requests.first().getValue("tools").jsonArray)
+        runBlocking { withTimeout(30_000) { agent.chat("List locally deleted folders", http.config, maxTurns = 4) } }
+        assertEquals(agent.messages.value.joinToString("\n") { it.content }, 3, http.conversationRequests.size)
+        assertTrue("tool_search" in AgentRuntimePrompt.toolNames(http.conversationRequests.first().getValue("tools").jsonArray))
+        val names = AgentRuntimePrompt.toolNames(http.conversationRequests[1].getValue("tools").jsonArray)
         assertTrue("local_deleted_folders" in names); assertFalse("archive_deleted_folder" in names)
-        assertTrue(result(http.requests[1]).getValue("items").jsonArray.any { it.jsonObject["operation"] == JsonPrimitive(token.operation) })
+        assertTrue(result(http.conversationRequests[2]).getValue("items").jsonArray.any { it.jsonObject["operation"] == JsonPrimitive(token.operation) })
     }
 
     @Test(timeout = 45_000) fun cacheContainedInWorkspaceHidesArchiveButKeepsReadDiscovery() = fixture(true,
         cacheInsideWorkspace = true) { agent, http, _, token ->
-        http.response = { number, _, _ -> if (number == 1)
+        http.response = { number, _, _ -> if (number == 1) discover(http) else if (number == 2)
             call(http, "local_deleted_folders", buildJsonObject { put("action", "list") }) else reply(http) }
-        runBlocking { withTimeout(30_000) { agent.chat("List locally deleted folders", http.config, maxTurns = 3) } }
-        assertEquals(agent.messages.value.joinToString("\n") { it.content }, 2, http.requests.size)
-        val names = AgentRuntimePrompt.toolNames(http.requests.first().getValue("tools").jsonArray)
+        runBlocking { withTimeout(30_000) { agent.chat("List locally deleted folders", http.config, maxTurns = 4) } }
+        assertEquals(agent.messages.value.joinToString("\n") { it.content }, 3, http.conversationRequests.size)
+        assertTrue("tool_search" in AgentRuntimePrompt.toolNames(http.conversationRequests.first().getValue("tools").jsonArray))
+        val names = AgentRuntimePrompt.toolNames(http.conversationRequests[1].getValue("tools").jsonArray)
         assertTrue("local_deleted_folders" in names); assertFalse("archive_deleted_folder" in names)
-        assertTrue(result(http.requests[1]).getValue("items").jsonArray.any { it.jsonObject["operation"] == JsonPrimitive(token.operation) })
+        assertTrue(result(http.conversationRequests[2]).getValue("items").jsonArray.any { it.jsonObject["operation"] == JsonPrimitive(token.operation) })
     }
 
     @Test(timeout = 45_000) fun changingServiceModeWhileArchiveApprovalWaitsCannotPublish() = fixture(true,
         listOf(PermRule("*", "*", PermEffect.ALLOW), PermRule("edit", "rescued.tar", PermEffect.ASK))) { agent, http, root, token ->
-        http.response = { number, _, _ -> if (number == 1)
+        http.response = { number, _, _ -> if (number == 1) discover(http) else if (number == 2)
             call(http, "archive_deleted_folder", tokenArgs(token) { put("destination", "rescued.tar") }) else reply(http) }
         runBlocking { withTimeout(30_000) {
-            val work = async(Dispatchers.Default) { agent.chat("Recover deleted src to rescued.tar", http.config, maxTurns = 3) }
+            val work = async(Dispatchers.Default) { agent.chat("Recover deleted src to rescued.tar", http.config, maxTurns = 4) }
             try {
                 val approval = requireNotNull(agent.approvals.pending.first { it?.action == "edit" })
                 assertEquals("rescued.tar", approval.resource)
@@ -109,6 +113,11 @@ class LocalDeletedFolderAgentServiceF160Test {
             try { block(agent, http, root, token) } finally { agent.shutdown() }
         }
     }
+    private fun discover(http: ProviderStreamFixture) = call(http, "tool_search", buildJsonObject {
+        put("query", "deleted_folder")
+        put("limit", 2)
+    })
+
     private fun retained(root: File, token: LocalDirectoryDeleteCustody.Token) = root.resolve("${LocalDirectoryDeleteCustody.HOME}/${token.operation}/original")
     private fun tokenArgs(token: LocalDirectoryDeleteCustody.Token, extra: JsonObjectBuilder.() -> Unit) = buildJsonObject {
         put("operation", token.operation); put("prepared_sha256", token.preparedSha256); extra()

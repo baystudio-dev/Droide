@@ -101,7 +101,7 @@ class AgentReplyStreamingTest {
     }
 
     @Test fun smallDeltasCoalesceAndUnicodeClustersStayWholeEvenOnASlowFrame() {
-        val clusters = listOf("e\u0301", "👩🏽‍💻", "🇮🇩", "中").let { it + it + it + it + it + it }
+        val clusters = listOf("e\u0301", "👩🏽\u200D💻", "🇮🇩", "中").let { it + it + it + it + it + it }
         val prefixes = clusters.runningFold(lead) { text, cluster -> text + cluster }
         val reveal = AgentReplyReveal(lead, newReply = false)
         for (next in prefixes.drop(1)) reveal.accept(next, extendsTarget = true)

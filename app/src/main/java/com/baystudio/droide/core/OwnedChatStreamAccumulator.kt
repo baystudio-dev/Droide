@@ -26,9 +26,11 @@ internal class OwnedChatStreamAccumulator(
         var name = ""
         var writer: OwnedResponseContentStore.Session.Writer? = null
         var received = 0L
+        var invalidArgumentType = false
         val arguments = ToolCallArguments { requireNotNull(writer).append(it) }
     }
     private val calls = sortedMapOf<Int, Call>()
+    private fun nextIndex() = Math.addExact(calls.keys.lastOrNull() ?: -1, 1)
     private val fields = linkedMapOf<String, OwnedResponseContentStore.Session.Writer>()
     private var detailsCount = 0L
     private var finishReason: String? = null
@@ -111,8 +113,13 @@ internal class OwnedChatStreamAccumulator(
                 val nameFragment = boundedString(function?.get("name"), 120)?.takeIf(String::isNotEmpty)
                 val index = when (val rawIndex = item["index"]) {
                     // Some compatible endpoints omit the position and send each call whole.
-                    null, JsonNull -> calls.values.firstOrNull { itemId != null && it.id == itemId }?.index
-                        ?: calls.keys.lastOrNull()?.let { if (itemId == null && nameFragment == null) it else it + 1 } ?: 0
+                    null, JsonNull -> when {
+                        itemId != null -> calls.values.firstOrNull { it.id == itemId }?.index ?: nextIndex()
+                        nameFragment != null -> nextIndex()
+                        // Never guess which parallel call owns an anonymous fragment.
+                        calls.size > 1 -> error("Ambiguous tool delta without an index or call ID")
+                        else -> calls.keys.singleOrNull() ?: 0
+                    }
                     else -> (rawIndex as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
                         ?: error("Typed tool delta requires integer index")
                 }
@@ -130,7 +137,12 @@ internal class OwnedChatStreamAccumulator(
                     val name = if (fragment == call.name) call.name else call.name + fragment
                     require(name.length <= 120) { "Tool name exceeds supported metadata capacity" }; call.name = name
                 }
-                val fragment = string(function?.get("arguments"))
+                val raw = function?.get("arguments")
+                val fragment = when {
+                    raw == null || raw == JsonNull -> null
+                    raw is JsonPrimitive && raw.isString -> raw.content
+                    else -> { call.invalidArgumentType = true; null }
+                }
                 if (fragment != null) {
                     openArguments(call)
                     call.arguments.append(fragment); call.received = Math.addExact(call.received, fragment.length.toLong())
@@ -158,7 +170,11 @@ internal class OwnedChatStreamAccumulator(
             val writer = openArguments(call)
             call.arguments.finish()
             var problem: String? = null
-            var content = writer.sealCompleted { problem = ToolCallArguments.problem(it) }.content
+            var content = writer.sealCompleted {
+                // Drain and validate the stream even when an earlier fragment had the wrong type.
+                val malformed = ToolCallArguments.problem(it)
+                problem = if (call.invalidArgumentType) "Expected a string for function arguments" else malformed
+            }.content
             problem?.let {
                 writer.close(); call.writer = null
                 content = openArguments(call).apply { append(ToolCallArguments.invalid(it)) }

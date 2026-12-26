@@ -23,7 +23,7 @@ class AcpSessionTitleTest {
     @Test fun titlesBecomeOneCleanLine() {
         assertEquals("Fix the login redirect", AcpSessionTitle.clean("  Fix the\nlogin\t\tredirect \r\n"))
         assertEquals("Safe title", AcpSessionTitle.clean("Safe\u0000 \u202Etitle\u200B"))
-        assertEquals("Keluarga 👨‍👩‍👧", AcpSessionTitle.clean("Keluarga 👨‍👩‍👧"))
+        assertEquals("Keluarga 👨\u200D👩\u200D👧", AcpSessionTitle.clean("Keluarga 👨\u200D👩\u200D👧"))
         assertEquals("Ok", AcpSessionTitle.clean("O\uD800k"))
         assertNull(AcpSessionTitle.clean("\u202E\u200B \n"))
     }

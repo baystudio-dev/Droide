@@ -29,13 +29,13 @@ class DeletedFolderCleanupTest {
         assertTrue(cleanup.any())
         val items = cleanup.list().associateBy { it.source }
         assertEquals(setOf("node_modules", "src/old"), items.keys)
-        assertEquals(50_000L, cleanup.size(items.getValue("node_modules").id))
+        assertEquals(50_000L, cleanup.size(items.getValue("node_modules")))
 
-        assertEquals(DeletedFolderCleanup.Result(1, home.resolve(items.getValue("node_modules").id).walkTopDown().filter { it.isFile }.sumOf { it.length() }, 0),
-            cleanup.delete(listOf(items.getValue("node_modules").id)))
+        assertEquals(DeletedFolderCleanup.Result(1, 50_000L, 0),
+            cleanup.delete(listOf(items.getValue("node_modules"))))
         assertEquals(listOf("src/old"), cleanup.list().map { it.source })
         assertTrue(root.resolve("node_modules/b/data.bin").isFile)
-        assertEquals(setOf("local-delete-custody"), root.resolve(".droide").list()!!.toSet())
+        assertTrue(root.resolve(LocalDirectoryDeleteCustody.LEAVING).list()!!.isEmpty())
     }
 
     @Test fun linksAndReadOnlyFoldersAreRemovedWithoutTouchingWhatLinksPointTo() = runBlocking {
@@ -48,13 +48,13 @@ class DeletedFolderCleanupTest {
             assertTrue(source.setWritable(false))
             files.delete("cache")
             val item = files.deletedFolders.list().single()
-            assertEquals(1, files.deletedFolders.delete(listOf(item.id)).folders)
+            assertEquals(1, files.deletedFolders.delete(listOf(item)).folders)
             assertEquals("keep", target.readText())
             assertTrue(home.list()!!.isEmpty())
         } finally { PathSecurity.deleteTreeNoFollow(outside) }
     }
 
-    @Test fun anInterruptedDeletionIsFinishedTheNextTime() = runBlocking {
+    @Test fun anInterruptedDeletionNeedsFreshConfirmationAndNeverSweepsSiblings() = runBlocking {
         folder("build", 5_000)
         files.delete("build")
         val item = files.deletedFolders.list().single()
@@ -62,8 +62,16 @@ class DeletedFolderCleanupTest {
         Files.move(home.resolve(item.id).toPath(), leaving.resolve(item.id).toPath())
 
         assertTrue(files.deletedFolders.any())
-        assertTrue(files.deletedFolders.list().isEmpty())
-        assertFalse(leaving.exists()); assertFalse(files.deletedFolders.any())
+        val other = leaving.resolve("keep.txt").apply { writeText("unrelated") }
+        val pending = files.deletedFolders.list().single()
+        assertTrue(pending.leaving)
+        assertEquals("build", pending.source)
+        assertEquals(1, files.deletedFolders.delete(listOf(item)).kept)
+        assertTrue(leaving.resolve(item.id + "/original/data.bin").isFile)
+        assertEquals(1, files.deletedFolders.delete(listOf(pending)).folders)
+        assertFalse(leaving.resolve(item.id).exists())
+        assertFalse(files.deletedFolders.any())
+        assertEquals("unrelated", other.readText())
     }
 
     @Test fun aFolderThatAnAgentIsReadingIsKept() = runBlocking {
@@ -74,21 +82,23 @@ class DeletedFolderCleanupTest {
         val custody = LocalDirectoryDeleteCustody(root)
         val token = checkNotNull(custody.inspect(item.id).token)
         val lease = WorkspaceFileMutationLocks.withRoot(root) { custody.acquireRecovery(token, it) }
-        lease.use { assertEquals(DeletedFolderCleanup.Result(0, 0, 1), cleanup.delete(listOf(item.id))) }
+        lease.use { assertEquals(DeletedFolderCleanup.Result(0, 0, 1), cleanup.delete(listOf(item))) }
         assertEquals(listOf("work"), cleanup.list().map { it.source })
-        assertEquals(1, cleanup.delete(listOf(item.id)).folders)
+        assertEquals(1, cleanup.delete(listOf(item)).folders)
     }
 
-    @Test fun aDamagedRecordCanStillBeFreedAndForeignEntriesAreIgnored() = runBlocking {
+    @Test fun aDamagedRecordIsPreservedAndForeignEntriesAreIgnored() = runBlocking {
         folder("one"); files.delete("one")
         val item = files.deletedFolders.list().single()
         home.resolve("${item.id}/prepared.json").writeText("{")
         home.resolve("notes").mkdirs(); home.resolve("notes/original").mkdirs()
         val listed = files.deletedFolders.list()
-        assertEquals(listOf(DeletedFolderCleanup.Item(item.id, null)), listed)
-        assertEquals(1, files.deletedFolders.delete(listed.map { it.id }).folders)
+        assertEquals(listOf(item.copy(source = null, token = null)), listed)
+        assertEquals(1, files.deletedFolders.delete(listed).kept)
         assertTrue(home.resolve("notes/original").isDirectory)
-        for (bad in listOf("notes", "../x", "")) assertTrue(runCatching { files.deletedFolders.delete(listOf(bad)) }.isFailure)
+        assertEquals(1, files.deletedFolders.delete(listOf(item)).kept)
+        assertTrue(home.resolve(item.id + "/original/data.bin").isFile)
+        for (bad in listOf("notes", "../x", "")) assertTrue(runCatching { files.deletedFolders.delete(listOf(item.copy(id = bad))) }.isFailure)
     }
 
     @Test fun aLinkedInternalFolderIsNeverFollowed() = runBlocking {

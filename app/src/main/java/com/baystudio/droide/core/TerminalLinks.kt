@@ -33,6 +33,7 @@ object TerminalLinks {
             if (https || http) {
                 // A link that follows "|" is a table cell and ends at the next one.
                 val cell = if (scheme > 0 && text[scheme - 1] == '|') text.indexOf('|', scheme) else -1
+                if (cell in scheme until offset) { scheme = cell + 1; continue }
                 val candidateEnd = trimProseSuffix(text, scheme, if (cell in scheme until end) cell else end)
                 if (offset !in scheme until candidateEnd) return null
                 val candidate = text.substring(scheme, candidateEnd)

@@ -1,7 +1,7 @@
 {
   "candidateAdmissionRequired": true,
   "command": [
-    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "python3",
     "tools/tests/test_pty_dex_binding.py"
   ],
   "compilerVersion": "D8 8.10.9-dev (build a7ad18a70460b799d0482e497c109a75bf7f91de from go/r8bot (luci-r8-custom-ci-archive-0-mt8s))",
@@ -27,12 +27,15 @@
     "tools/verify_termux_pty_derivative.py": "223d0f62da43fae3490819864dbfdc213934baae2fb6dc941805c77f9506b0e7"
   },
   "fixtureEnvironment": {
-    "R46_TEST_ANDROID_JAR": "/workspace/scratch/dc5f25abc237/r46-private-pty-derivative-20261017/toolchain/android-sdk/platforms/android-36/android.jar",
-    "R46_TEST_JAVA_HOME": "/workspace/scratch/dc5f25abc237/r44-recovery-20261017/toolchain/jdk-17.0.20.1+1",
-    "R46_TEST_SDK_D8_JAR": "/workspace/scratch/dc5f25abc237/r46-private-pty-derivative-20261017/toolchain/android-sdk/build-tools/36.0.0/lib/d8.jar"
+    "R46_TEST_ANDROID_JAR": "<toolchain>/android-sdk/platforms/android-36/android.jar",
+    "R46_TEST_JAVA_HOME": "<toolchain>/jdk-17.0.20.1+1",
+    "R46_TEST_SDK_D8_JAR": "<toolchain>/android-sdk/build-tools/36.0.0/lib/d8.jar"
   },
   "kind": "SDK_D8_EXPLORATORY_PARSER_FIXTURES_ONLY",
-  "logSha256": "26cc772a0443bb7f0532de34dc862282df583093532d7e31860bb90dc0c2a040",
+  "logSha256": "da85bef5135c5de7be8b345e8328c5d4f48d7803b79783af5a0a51acb339e5d8",
+  "originalEvidenceSha256": "d4e09dcad4c00a212c4148d0534d5b95eae51998a1df6b3c3f195f0ecfede6f3",
+  "originalLogSha256": "26cc772a0443bb7f0532de34dc862282df583093532d7e31860bb90dc0c2a040",
+  "pathNote": "Local paths in the archived command, environment and log were normalized. Original digests refer to the unchanged historical baseline.",
   "productionCompilerRequiredSha256": "9a7d1e9e4c2d3ee05482b9695df5f4d8f92c22ebb74603d6be4eab0505467f1a",
   "productionR8TestsRun": false,
   "releaseCompatible": false,

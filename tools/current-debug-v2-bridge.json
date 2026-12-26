@@ -10,7 +10,7 @@
     "tools/current_owned_command.py": "0a503edd8f9b39e4bfcb395dcc32b41140b14057a95c9d6273cb209790964815",
     "tools/current_runtime_resources_v2.groovy": "e8cd26e9923cdcc59e7d8dbcf69c5955a9ce499c55fd283a905dc834a4906375",
     "tools/tests/current-runtime-resource-delta-v2.patch": "7d779171933610559e9079a63b39c790ab01c946e729add63798782619e27004",
-    "tools/tests/test_current_debug_inputs_v2.py": "02607919e65fcab027ccecf08cac98c6397d7377322e4302827c99d0505f3cb1",
+    "tools/tests/test_current_debug_inputs_v2.py": "b7b9e100b4d21ea9797e89dcca56a585df7f14d4d421e794b2ebda624fcebc5e",
     "tools/tests/test_current_debug_signing_v2.py": "5e21a4175623213803af7d4778e4e5e00e0a0ece9867c513f1878259c2fecaf8",
     "tools/tests/test_current_engine_classpath_adapter_v2.groovy": "545ffa029f58687894f91b1f2da79971d671d12cf3e1331f1e1b9071ff319db9",
     "tools/tests/test_current_engine_classpath_policy_v2.groovy": "0ea939c57191664beab89969e2ae15fce5562573e74ea80e400915300c69df6b",
@@ -41,7 +41,7 @@
     "tools/tests/test_current_runtime_resource_delta_v2.py",
     "tools/tests/test_current_runtime_resources_v2.groovy"
   ],
-  "compositePython": "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12",
+  "compositePythonPathSha256": "65fe300dfb28a7ca3f663634ae0aac5615189445bde833a7409891e1a273b22b",
   "compositePythonSha256": "fa67443527ed9647f760d807e2a38f26340757123e643c4639cf273ed15d5ea7",
   "kind": "CURRENT_DEBUG_V2_SOURCE_BRIDGE",
   "originProjection": {
@@ -3998,7 +3998,7 @@
     "tools/workstation-regressions/NativeBoundary.kt": "e22dcc0924f56c57152eb30b9cdb409c623acb13156b77fe4e73158a7809edc3",
     "tools/workstation-regressions/RootfsConversionHarness.kt": "ce26f6c44a0236a1264ccfed0907f05bbae40d31d48d8430d06cc0a201415449"
   },
-  "originRoot": "/workspace/scratch/1e7ab1ec595b/current-composite-v2-20261106/source",
+  "originRootSha256": "c9a13e9d9a5d18413e34c692040925ead5ac03d95162520b7f3a330c24f85276",
   "receiptSha256": "3dcbfdf9ea60e37b9ad959aeef53cb874de311dd31fdddc80bd72d1ae8b8d72b",
   "sourceProjection": {
     "app/build.gradle.kts": "3f3fc8663489fe3bfbce7e43f492956d99b8c75631025cb89787638621397e50",
@@ -7871,8 +7871,8 @@
     "tools/tests/current-app-runtime/CurrentAppRuntimeIdentity.java": "142fd711b6449d842961ea11ecdcb35f667d483f7271446f8cc013636c97e667",
     "tools/tests/current-app-runtime/CurrentTerminalResizeBridgeContractTest.kt": "a5a9bca526ede3d73c1beddfe2415450e21e756cef9db0e465af42c1e31b397a",
     "tools/tests/pty-dex-fixtures/README.md": "46c008e815fbf6605f592aac835f2b8582600bf16f11e25438edebc09737cf33",
-    "tools/tests/pty-dex-fixtures/sdk-fixture-evidence.json": "d4e09dcad4c00a212c4148d0534d5b95eae51998a1df6b3c3f195f0ecfede6f3",
-    "tools/tests/pty-dex-fixtures/sdk-parser-test.log": "26cc772a0443bb7f0532de34dc862282df583093532d7e31860bb90dc0c2a040",
+    "tools/tests/pty-dex-fixtures/sdk-fixture-evidence.json": "1261c6b7b604de63ff90ca9fd11010f056ea8cbe6e3d5cfc8f2a86f7390b9595",
+    "tools/tests/pty-dex-fixtures/sdk-parser-test.log": "da85bef5135c5de7be8b345e8328c5d4f48d7803b79783af5a0a51acb339e5d8",
     "tools/tests/run_pty_aar_regressions.py": "d418c70dc83c8f58b5130067bc6f8babf8fc94f15d905bf86884e6452508c58f",
     "tools/tests/terminal-engine-fixtures/TerminalResizeFixtureRunner.java": "a1dd5b12f1e24a8848cc7e9f0ba28cce833b8c422af912c085fbf32dc2808c06",
     "tools/tests/terminal-engine-fixtures/TerminalResizeStateContractTest.java": "546e33937e1194bec5f62228146c3a35e6814948ac68f6635b1067966f3968aa",

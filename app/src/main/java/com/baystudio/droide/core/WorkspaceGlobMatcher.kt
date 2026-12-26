@@ -10,10 +10,14 @@ internal class WorkspaceGlobMatcher(pattern: String, private val ignoreCase: Boo
         require(pattern.length <= 256)
         val plain = pattern.removePrefix("./").ifEmpty { pattern }
         val choices = if ('{' in plain) (listOf(plain) + expand(plain)).distinct() else listOf(plain)
-        alternatives = choices.map { parse(it, classes = false) } + choices.filter { '[' in it }.map { parse(it, classes = true) }
+        val bracketed = choices.filter { '[' in it }
+        // One bounded extra reading for route folders such as app/[slug]/*.[jt]s.
+        val routes = bracketed.filter { it.indexOf('[') < it.lastIndexOf('/') && it.lastIndexOf('[') > it.lastIndexOf('/') }
+        alternatives = choices.map { parse(it, classes = false) } + bracketed.map { parse(it, classes = true) } +
+            routes.map { parse(it, classes = true, startClasses = it.lastIndexOf('/') + 1) }
     }
 
-    private fun parse(pattern: String, classes: Boolean): List<Token> {
+    private fun parse(pattern: String, classes: Boolean, startClasses: Int = 0): List<Token> {
         val parsed = ArrayList<Token>()
         var index = 0
         while (index < pattern.length) {
@@ -22,7 +26,7 @@ internal class WorkspaceGlobMatcher(pattern: String, private val ignoreCase: Boo
                 pattern.startsWith("**", index) -> { parsed += Token(DOT_STAR); index += 2 }
                 pattern[index] == '*' -> { parsed += Token(SEGMENT_STAR); index++ }
                 pattern[index] == '?' -> { parsed += Token(SEGMENT_ONE); index++ }
-                classes && pattern[index] == '[' && classEnd(pattern, index) > 0 -> {
+                classes && index >= startClasses && pattern[index] == '[' && classEnd(pattern, index) > 0 -> {
                     val end = classEnd(pattern, index)
                     parsed += classToken(pattern.substring(index + 1, end)); index = end + 1
                 }

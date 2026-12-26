@@ -54,7 +54,7 @@ class DeletedFoldersDialogTest {
 
         compose.onAllNodesWithText("Delete")[0].performClick()
         compose.onNodeWithText("Delete permanently").performClick()
-        await("Folders deleted permanently: 1. Freed 2 MiB.")
+        await("Permanently deleted folders (1) totaled 2 MiB.")
         await("Folders: 1, using 3 MiB.")
         assertTrue(kept() in 3_000_000..3_300_000)
     }

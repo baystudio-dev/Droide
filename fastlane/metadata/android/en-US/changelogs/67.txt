@@ -1,0 +1,1 @@
+Opening Deleted folders is now read-only. Droide checks each folder again before permanent deletion and asks before resuming interrupted cleanup. The agent rejects ambiguous tool fragments. This release also fixes ACP source attachments, saved reply exports, Windows line endings, file searches, Bash script options and adjacent terminal links.

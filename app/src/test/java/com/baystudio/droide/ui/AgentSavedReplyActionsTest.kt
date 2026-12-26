@@ -53,7 +53,7 @@ class AgentSavedReplyActionsTest {
 
     private fun copy() = compose.onNodeWithContentDescription("Copy response").performScrollTo().performClick()
 
-    @Test fun aReplyShownInFullHasOnlyTheUsualIcons() {
+    @Test fun aReplyShownInFullKeepsCopySelectionAndExport() {
         show("Halo! Ada yang bisa saya bantu?")
         copy()
         assertEquals("Halo! Ada yang bisa saya bantu?", clipboard())
@@ -61,7 +61,7 @@ class AgentSavedReplyActionsTest {
         compose.onNodeWithContentDescription("Close text selection").assertExists()
         compose.onNodeWithText("Read response").assertDoesNotExist()
         compose.onNodeWithText("Export response").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Export response").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Export response").assertIsEnabled()
     }
 
     @Test fun aReplyLongerThanItsPreviewIsCopiedWholeAndCanStillBeReadAndDownloaded() {

@@ -111,6 +111,24 @@ class AcpChatMediaTest {
         assertTrue(excerpt.length < 12_200); assertTrue(file.readText().endsWith("🚀tail"))
     }
 
+    @Test fun overBudgetSourceKeepsItsExcerptAndReservesSpaceForBinaryFiles() {
+        val source = File(root, "main.php").apply {
+            writeText("p".repeat(16_000))
+            java.io.RandomAccessFile(this, "rw").use { it.setLength(VisionSupport.MAX_TOTAL_BYTES) }
+        }
+        val bytes = byteArrayOf(0, 2, 5)
+        val binary = File(root, "binary.bin").apply { writeBytes(bytes) }
+        val php = ref("application/octet-stream").copy(name = source.name, path = source.name, bytes = source.length())
+        val bin = ref("application/octet-stream").copy(id = "m-456", name = binary.name, path = binary.name, bytes = binary.length())
+        val selected = listOf(php to source, bin to binary)
+        for (order in listOf(selected, selected.reversed())) {
+            val blocks = AcpChatMedia.prompt("Read", emptyList(), order, root, AcpPromptCapabilities(embeddedContext = true))
+            val resources = blocks.drop(1).map { it.jsonObject.getValue("resource").jsonObject }
+            assertTrue(resources[order.indexOf(php to source)].getValue("text").jsonPrimitive.content.contains("excerpt truncated"))
+            assertEquals(Base64.getEncoder().encodeToString(bytes), resources[order.indexOf(bin to binary)].getValue("blob").jsonPrimitive.content)
+        }
+    }
+
     @Test fun composedTextExcerptTravelsOnceAsATypedResourceWithTheExactUserCaption() {
         val prefix = "🚀\n\n[Attached context]\n\n--- example.txt ---\n"
         val preview = prefix + "x".repeat(12_000 - prefix.length)

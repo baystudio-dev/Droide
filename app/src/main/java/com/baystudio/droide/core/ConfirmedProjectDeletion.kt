@@ -59,6 +59,15 @@ internal object ConfirmedProjectDeletion {
 
     fun empty(files: AnchoredWorkspaceFiles, name: String, expectedKey: String, context: CoroutineContext) {
         require(name.startsWith(".delete-") && PathSecurity.safeLeafName(name) == name)
+        emptyChecked(files, name, expectedKey, context)
+    }
+
+    /** Only a validated recovery lease may select the payload of a confirmed cleanup. */
+    fun emptyRetained(operation: AnchoredWorkspaceFiles, expectedKey: String, context: CoroutineContext): Long =
+        emptyChecked(operation, "original", expectedKey, context)
+
+    private fun emptyChecked(files: AnchoredWorkspaceFiles, name: String, expectedKey: String, context: CoroutineContext): Long {
+        var bytes = 0L
         files.withPinnedRoot { parent ->
             val container = descriptorPath(parent)
             val root = container.resolve(name)
@@ -78,6 +87,7 @@ internal object ConfirmedProjectDeletion {
                             stack.push(open(frame.fd, entry, checkNotNull(before.fileKey()), device))
                         } else {
                             Files.delete(entry)
+                            bytes += before.size()
                         }
                     } else {
                         check(attributes(frame.entry).fileKey() == frame.key) { "A project directory changed during deletion" }
@@ -91,5 +101,6 @@ internal object ConfirmedProjectDeletion {
                 while (stack.isNotEmpty()) stack.pop().close()
             }
         }
+        return bytes
     }
 }

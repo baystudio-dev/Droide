@@ -1,6 +1,6 @@
 test_access_flags_and_static_constants_bound (__main__.ParserTests.test_access_flags_and_static_constants_bound) ... ok
 test_annotations_bound_and_resolved (__main__.ParserTests.test_annotations_bound_and_resolved) ... ok
-test_archive_ambiguity_and_hidden_dex_paths (__main__.ParserTests.test_archive_ambiguity_and_hidden_dex_paths) ... /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/zipfile/__init__.py:1625: UserWarning: Duplicate name: 'classes.dex'
+test_archive_ambiguity_and_hidden_dex_paths (__main__.ParserTests.test_archive_ambiguity_and_hidden_dex_paths) ... <python>/lib/python3.12/zipfile/__init__.py:1625: UserWarning: Duplicate name: 'classes.dex'
   return self._open_to_write(zinfo, force_zip64=force_zip64)
 ok
 test_bad_checksums_headers_and_all_truncations (__main__.ParserTests.test_bad_checksums_headers_and_all_truncations) ... ok

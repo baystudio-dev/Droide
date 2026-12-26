@@ -28,24 +28,29 @@ class LocalDeletedFolderAgentServiceF161Test {
     @Test(timeout = 45_000) fun serviceSurfacesCaptureBeforePublishingAndKeepsTheToolRunning() = fixture(true) { agent, http, root, token ->
         retained(root, token).resolve("large.bin").outputStream().use { out -> repeat(192) { out.write(ByteArray(65536) { 91 }) } }
         val observed = java.util.concurrent.CopyOnWriteArrayList<Triple<String, AgentStreamPartState, Boolean>>()
-        http.response = { number, _, _ -> if (number == 1)
-            call(http, "archive_deleted_folder", tokenArgs(token) { put("destination", "progress.tar") }) else reply(http) }
+        http.response = { number, _, _ ->
+            when (number) {
+                1 -> call(http, "tool_search", buildJsonObject { put("query", "archive_deleted_folder"); put("limit", 1) })
+                2 -> call(http, "archive_deleted_folder", tokenArgs(token) { put("destination", "progress.tar") })
+                else -> reply(http)
+            }
+        }
         runBlocking { withTimeout(30_000) {
             val watch = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 agent.streamState.collect { stream -> stream.parts.filter { it.toolName == "archive_deleted_folder" }.forEach { p ->
                     observed += Triple(p.detail, p.state, root.resolve("progress.tar").exists())
                 } }
             }
-            try { agent.chat("Recover the deleted src folder to progress.tar", http.config, maxTurns = 3) }
+            try { agent.chat("Recover the deleted src folder to progress.tar", http.config, maxTurns = 4) }
             finally { watch.cancelAndJoin() }
         } }
         println("F161_SERVICE_PROGRESS ${observed.joinToString(" | ")}")
-        assertEquals(agent.messages.value.joinToString("\n") { it.content }, 2, http.requests.size)
-        val names = AgentRuntimePrompt.toolNames(http.requests.first().getValue("tools").jsonArray)
+        assertEquals(agent.messages.value.joinToString("\n") { it.content }, 3, http.conversationRequests.size)
+        val names = AgentRuntimePrompt.toolNames(http.conversationRequests[1].getValue("tools").jsonArray)
         assertTrue("archive_deleted_folder" in names)
         assertTrue("Actual AgentService must surface capture before publication: $observed", observed.any { it.first.contains("Reading retained folder", true) && !it.third && it.second != AgentStreamPartState.COMPLETED })
         assertFalse("Staged verification cannot complete the tool", observed.any { it.first.contains("Archive checked", true) && !it.third && it.second == AgentStreamPartState.COMPLETED })
-        val output = result(http.requests[1]); assertEquals(JsonPrimitive(true), output["committed"])
+        val output = result(http.conversationRequests[2]); assertEquals(JsonPrimitive(true), output["committed"])
         assertTrue(root.resolve("progress.tar").isFile)
         assertFalse("No observed completion may precede actual publication", observed.any { it.second == AgentStreamPartState.COMPLETED && !it.third })
         assertNull(agent.persistenceError.value)

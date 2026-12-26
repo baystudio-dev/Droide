@@ -1,0 +1,1 @@
+Daftar Folder terhapus kini hanya membaca data. Droide memeriksa ulang folder sebelum menghapusnya permanen dan meminta konfirmasi baru untuk melanjutkan pembersihan yang terputus. Agen lebih cermat memisahkan argumen alat paralel. Perbaikan juga mencakup lampiran kode ACP, ekspor jawaban tersimpan, akhir baris Windows, pencarian file, opsi skrip Bash dan tautan terminal.

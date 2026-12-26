@@ -51,7 +51,7 @@ class AgentServiceMixedOwnedTest {
             val a=agent(root,FileRepository(root,onMutation={if(it is FileRepository.Mutation.Write)writes++}))
             try { runBlocking { withTimeout(60000){a.chat("Write and read the file",f.config,maxTurns=2)}
                 assertEquals(a.messages.value.toString(),1,writes);assertEquals(text,root.resolve("a.txt").readText())
-                val messages=f.requests.last().getValue("messages").jsonArray.map { it.jsonObject }
+                val messages=f.conversationRequests.last().getValue("messages").jsonArray.map { it.jsonObject }
                 val calls=messages.first { it["tool_calls"]!=null }.getValue("tool_calls").jsonArray
                 assertEquals(text,Json.parseToJsonElement(calls[0].jsonObject.getValue("function").jsonObject.getValue("arguments").jsonPrimitive.content).jsonObject.getValue("content").jsonPrimitive.content)
                 assertEquals(listOf("a","b"),messages.filter { it["role"]==JsonPrimitive("tool") }.map { it.getValue("tool_call_id").jsonPrimitive.content })
@@ -70,7 +70,7 @@ class AgentServiceMixedOwnedTest {
             val a=agent(root,FileRepository(root,onMutation={if(it is FileRepository.Mutation.Write)writes++}))
             try { runBlocking { withTimeout(60000){a.chat("Write both files then inspect the second",f.config,maxTurns=2)}
                 assertEquals(a.messages.value.toString(),2,writes);assertEquals(first,root.resolve("a.txt").readText());assertEquals(second,root.resolve("b.txt").readText())
-                val messages=f.requests.last().getValue("messages").jsonArray.map { it.jsonObject }
+                val messages=f.conversationRequests.last().getValue("messages").jsonArray.map { it.jsonObject }
                 assertEquals(listOf("a","b","c"),messages.filter { it["role"]==JsonPrimitive("tool") }.map { it.getValue("tool_call_id").jsonPrimitive.content })
                 val saved=checkNotNull(a.sessions.get(checkNotNull(a.currentSessionId)));a.loadSession(saved)
                 withTimeout(30000){a.chat("Confirm without modifying files",f.config,maxTurns=1)};assertEquals(2,writes)
@@ -84,7 +84,7 @@ class AgentServiceMixedOwnedTest {
             f.response={_,_,_->response(f,listOf(write("a","a.txt","x".repeat(150000)),read("b","a.txt","y".repeat(150000))))}
             val a=agent(root)
             try { runBlocking { a.chat("Write and inspect",f.config,maxTurns=2)
-                assertFalse(root.resolve("a.txt").exists());assertEquals(1,f.requests.size)
+                assertFalse(root.resolve("a.txt").exists());assertEquals(1,f.conversationRequests.size)
                 assertTrue(a.messages.value.toString(),a.messages.value.any { it.content.contains("no tool in this batch was executed") })
             } } finally { a.shutdown() }
         } } finally { PathSecurity.deleteTreeNoFollow(root) }
@@ -103,8 +103,8 @@ class AgentServiceMixedOwnedTest {
                 assertTrue(a.messages.value.toString(),a.messages.value.any { it.streamPart?.output?.contains("Local write verified") == true })
                 val saved=checkNotNull(a.sessions.get(checkNotNull(a.currentSessionId)));a.loadSession(saved)
                 withTimeout(30000){a.chat("Continue without repeating completed writes",f.config,maxTurns=1)}
-                assertEquals(1,writes);assertEquals(2,f.requests.size)
-                val results=f.requests.last().getValue("messages").jsonArray.map { it.jsonObject }.filter { it["role"]==JsonPrimitive("tool") }
+                assertEquals(1,writes);assertEquals(2,f.conversationRequests.size)
+                val results=f.conversationRequests.last().getValue("messages").jsonArray.map { it.jsonObject }.filter { it["role"]==JsonPrimitive("tool") }
                 assertEquals(listOf("a","b"),results.map { it.getValue("tool_call_id").jsonPrimitive.content })
                 assertTrue(results[0].getValue("content").jsonPrimitive.content.contains("Do not repeat"))
                 assertTrue(results[1].getValue("content").jsonPrimitive.content.contains("No write was performed"))
@@ -120,7 +120,7 @@ class AgentServiceMixedOwnedTest {
             val a=AgentService(FileRepository(root),AgentWorkflowTerminal(),GitManager(root),perms=perms,documentAuthority=docs,maxSubagentDepth=0)
             try { runBlocking { withTimeout(60000){a.chat("Write both paths then inspect",f.config,maxTurns=2)}
                 assertTrue(a.messages.value.toString(),root.resolve("a.txt").exists());assertFalse(root.resolve("b.txt").exists())
-                val results=f.requests.last().getValue("messages").jsonArray.map { it.jsonObject }.filter { it["role"]==JsonPrimitive("tool") }
+                val results=f.conversationRequests.last().getValue("messages").jsonArray.map { it.jsonObject }.filter { it["role"]==JsonPrimitive("tool") }
                 assertEquals(listOf("a","b","c"),results.map { it.getValue("tool_call_id").jsonPrimitive.content })
                 assertTrue(results[1].getValue("content").jsonPrimitive.content.contains("DENIED"))
             } } finally { a.shutdown() }
@@ -140,8 +140,8 @@ class AgentServiceMixedOwnedTest {
                 withTimeout(30000){run.cancelAndJoin()}
                 val saved=checkNotNull(a.sessions.get(checkNotNull(a.currentSessionId)));a.loadSession(saved)
                 withTimeout(30000){a.chat("Confirm cancellation only",f.config,maxTurns=1)}
-                assertFalse(root.resolve("a.txt").exists());assertFalse(root.resolve("b.txt").exists());assertEquals(2,f.requests.size)
-                val results=f.requests.last().getValue("messages").jsonArray.map { it.jsonObject }.filter { it["role"]==JsonPrimitive("tool") }
+                assertFalse(root.resolve("a.txt").exists());assertFalse(root.resolve("b.txt").exists());assertEquals(2,f.conversationRequests.size)
+                val results=f.conversationRequests.last().getValue("messages").jsonArray.map { it.jsonObject }.filter { it["role"]==JsonPrimitive("tool") }
                 assertEquals(listOf("a","b"),results.map { it.getValue("tool_call_id").jsonPrimitive.content })
                 assertTrue(results.all { it.getValue("content").jsonPrimitive.content.contains("No write was performed") })
             } } finally { a.shutdown() }
@@ -158,7 +158,7 @@ class AgentServiceMixedOwnedTest {
             val a=agent(root)
             try { runBlocking { withTimeout(60000){a.chat("Write then replace exact content",f.config,maxTurns=2)} }
                 assertEquals(a.messages.value.toString(),replacement,root.resolve("a.txt").readText())
-                val messages=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}
+                val messages=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}
                 val calls=messages.first {it["tool_calls"]!=null}.getValue("tool_calls").jsonArray
                 assertEquals("edit_file",calls[1].jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content)
                 assertEquals(listOf("a","b","c"),messages.filter {it["role"]==JsonPrimitive("tool")}.map {it.getValue("tool_call_id").jsonPrimitive.content})
@@ -183,7 +183,8 @@ class AgentServiceMixedOwnedTest {
             try {runBlocking { withTimeout(60000){a.chat("Update open buffer",f.config,maxTurns=2)} }
                 assertEquals(a.messages.value.toString(),"dirty",document.content);assertEquals("dirty",nativeText)
                 assertEquals(0,mutations);assertEquals("saved",root.resolve("a.txt").readText())
-                val result=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}.single {it["role"]==JsonPrimitive("tool")}
+                assertEquals(2, f.conversationRequests.size)
+                val result=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}.single {it["role"]==JsonPrimitive("tool")}
                 assertTrue(result.getValue("content").jsonPrimitive.content.contains("expected_document_id="))
             } finally {a.shutdown()}
         } } finally {PathSecurity.deleteTreeNoFollow(root)}
@@ -205,7 +206,8 @@ class AgentServiceMixedOwnedTest {
             try {runBlocking { withTimeout(60000){a.chat("Update open buffer",f.config,maxTurns=2)} }
                 assertEquals(a.messages.value.toString(),text,document.content);assertEquals(text,nativeText)
                 assertEquals(1,mutations);assertEquals("saved",root.resolve("a.txt").readText())
-                val result=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}.single {it["role"]==JsonPrimitive("tool")}
+                assertEquals(2, f.conversationRequests.size)
+                val result=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}.single {it["role"]==JsonPrimitive("tool")}
                 assertTrue(result.getValue("content").jsonPrimitive.content.contains("not saved to disk"))
             } finally {a.shutdown()}
         } } finally {PathSecurity.deleteTreeNoFollow(root)}

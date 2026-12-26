@@ -85,18 +85,30 @@ internal object AcpChatMedia {
                     put("data", Base64.getEncoder().encodeToString(bytes))
                 })
             }
-            files.forEach { (ref, file) ->
+            val candidates = files.mapNotNull { (ref, file) ->
                 // A local CLI reads or promotes the authorized original through Droide's socket.
                 // Do not inline base64 archives/documents or pretend an excerpt is the source file.
-                if (attachmentAccess != null && (!capabilities.embeddedContext || !textFile(ref))) return@forEach
+                if (attachmentAccess != null && (!capabilities.embeddedContext || !textFile(ref))) return@mapNotNull null
                 require(file.isFile && !Files.isSymbolicLink(file.toPath()) && file.length() == ref.bytes) { "CLI file attachment is unavailable" }
                 // A source file in another encoding travels as the original bytes.
-                val text = if (!textFile(ref)) null else try { textExcerpt(file) } catch (_: CharacterCodingException) { null }
-                if (text == null && attachmentAccess != null) return@forEach
-                if (text != null) embedded[ref] = text
+                val excerpt = if (!textFile(ref)) null else try { textExcerpt(file) } catch (_: CharacterCodingException) { null }
+                if (excerpt == null && attachmentAccess != null) return@mapNotNull null
+                Triple(ref, file, excerpt)
+            }
+            // Reserve the space required by binary attachments first, independent of selection order.
+            // Without a bridge, keep long application sources in full when they fit. Otherwise send
+            // the explicit bounded excerpt, just as for ordinary text files.
+            var spare = VisionSupport.MAX_TOTAL_BYTES - total -
+                candidates.sumOf { (ref, _, excerpt) -> if (excerpt == null) ref.bytes.coerceAtMost(VisionSupport.MAX_TOTAL_BYTES + 1) else 0L }
+            candidates.forEach { (ref, file, excerpt) ->
+                if (excerpt != null) embedded[ref] = excerpt
+                val full = attachmentAccess == null && excerpt?.truncated == true && !inlineText(ref) && ref.bytes <= spare
+                if (full) spare -= ref.bytes
+                val text = if (full) null else excerpt
                 val blob = if (text == null) {
                     require(file.length() in 1..(VisionSupport.MAX_TOTAL_BYTES - total)) { "CLI image and binary file input exceeds eight MiB" }
                     val bytes = boundedBytes(file, VisionSupport.MAX_TOTAL_BYTES - total)
+                    require(bytes.size.toLong() == ref.bytes) { "CLI attachment changed while reading" }
                     total += bytes.size
                     Base64.getEncoder().encodeToString(bytes)
                 } else null
@@ -163,10 +175,12 @@ internal object AcpChatMedia {
         return mapper.uriToLocal(uri)
     }
 
-    fun textFile(ref: ChatMediaRef): Boolean = ref.mediaType.startsWith("text/") ||
-        ref.mediaType in setOf("application/json", "application/xml", "application/javascript", "application/x-yaml") ||
-        ref.name.substringAfterLast('.', "").lowercase() in setOf("txt", "md", "json", "xml", "yaml", "yml", "csv", "kt", "kts", "java", "js", "jsx", "ts", "tsx", "py", "rs", "go", "c", "cpp", "h", "hpp", "sh", "html", "css", "toml", "gradle") ||
+    fun textFile(ref: ChatMediaRef): Boolean = inlineText(ref) ||
         (ref.mediaType.startsWith("application/") && LanguageRegistry.forFile(ref.name) != null)
+
+    private fun inlineText(ref: ChatMediaRef): Boolean = ref.mediaType.startsWith("text/") ||
+        ref.mediaType in setOf("application/json", "application/xml", "application/javascript", "application/x-yaml") ||
+        ref.name.substringAfterLast('.', "").lowercase() in setOf("txt", "md", "json", "xml", "yaml", "yml", "csv", "kt", "kts", "java", "js", "jsx", "ts", "tsx", "py", "rs", "go", "c", "cpp", "h", "hpp", "sh", "html", "css", "toml", "gradle")
 
     private fun boundedBytes(file: File, limit: Long): ByteArray = file.inputStream().use { input ->
         val output = ByteArrayOutputStream()

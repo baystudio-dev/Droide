@@ -51,7 +51,13 @@ class AgentToolRequestSurfaceBaselineTest {
         put("function", buildJsonObject { put("name", name); put("arguments", args.toString()) })
     }
 
-    @Test(timeout = 30_000) fun omittedAndUnknownToolsCannotRunLifecycleHooksButAnAdvertisedAliasStillWorks() {
+    @Test(timeout = 30_000) fun omittedAndUnknownToolsCannotRunLifecycleHooksButAnAdvertisedAliasStillWorks() =
+        checkReadSurface(aliases = true)
+
+    @Test(timeout = 30_000) fun discoveryDoesNotGrantAnUnadvertisedAlias() =
+        checkReadSurface(aliases = false)
+
+    private fun checkReadSurface(aliases: Boolean) {
         val root = Files.createTempDirectory("droide-request-tool-surface-").toFile()
         val terminal = RecordingTerminal()
         try {
@@ -59,29 +65,38 @@ class AgentToolRequestSurfaceBaselineTest {
             root.resolve(".droide").mkdirs()
             root.resolve(".droide/hooks.json").writeText("""{"enabled":true,"events":{"PreToolUse":[{"command":"request-policy-fixture"}],"PostToolUse":[{"command":"request-policy-fixture"}]}}""")
             withProviderStreamFixture(ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS, authRequired = false) { fixture ->
+                // Without discovery the restricted profile advertises both compatible read names.
+                val layers = if (aliases) listOf(setOf("read_file", "exec_command")) else emptyList()
                 val agent = AgentService(FileRepository(root), terminal, GitManager(root),
-                    perms = PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW))), maxSubagentDepth = 0)
+                    perms = PermissionEngine(listOf(PermRule("*", "*", PermEffect.ALLOW)), toolRestrictions = layers),
+                    maxSubagentDepth = 0)
                 fixture.response = { turn, _, _ -> if (turn == 1) {
-                    val calls = JsonArray(listOf(call(0, "not_a_tool", buildJsonObject {}),
-                        call(1, "ide", buildJsonObject { put("operation", "status") }),
-                        call(2, "read", buildJsonObject { put("path", "keep.txt") })))
+                    val calls = buildJsonArray {
+                        add(call(0, "not_a_tool", buildJsonObject {}))
+                        add(call(1, "ide", buildJsonObject { put("operation", "status") }))
+                        add(call(2, "read", buildJsonObject { put("path", "keep.txt") }))
+                        if (!aliases) add(call(3, "read_file", buildJsonObject { put("path", "keep.txt") }))
+                    }
                     fixture.event("""{"choices":[{"index":0,"delta":{"tool_calls":$calls},"finish_reason":"tool_calls"}]}""") + "data: [DONE]\n\n"
                 } else fixture.event("""{"choices":[{"index":0,"delta":{"content":"Read complete"},"finish_reason":"stop"}]}""") + "data: [DONE]\n\n" }
                 try {
                     runBlocking { withTimeout(15_000) { agent.chat("Read keep.txt", fixture.config, maxTurns = 2) } }
-                    val names = advertised(fixture.requests.first())
+                    val names = advertised(fixture.conversationRequests.first())
                     assertFalse("ide" in names)
-                    assertTrue("read" in names)
-                    assertEquals(2, fixture.requests.size)
+                    assertEquals(aliases, "read" in names)
+                    assertTrue("read_file" in names)
+                    assertEquals(!aliases, "tool_search" in names)
+                    assertEquals(2, fixture.conversationRequests.size)
                     assertEquals(0, terminal.forbiddenCalls.get())
                     assertEquals("existing user text", root.resolve("keep.txt").readText())
                     assertEquals("Only the admitted read gets pre/post hooks", 2, terminal.calls.get())
                     val saved = runBlocking { agent.sessions.get(agent.currentSessionId!!)!! }
                     val results = saved.apiHistory.filter { it["role"] == JsonPrimitive("tool") }
-                    assertEquals(3, results.size)
-                    for (id in listOf("call-0", "call-1")) assertTrue(results.single { it["tool_call_id"] == JsonPrimitive(id) }
+                    val allowed = if (aliases) 2 else 3
+                    assertEquals(allowed + 1, results.size)
+                    for (i in 0 until allowed) assertTrue(results.single { it["tool_call_id"] == JsonPrimitive("call-$i") }
                         .getValue("content").jsonPrimitive.content.contains("DENIED (request tool surface)"))
-                    assertTrue(results.single { it["tool_call_id"] == JsonPrimitive("call-2") }
+                    assertTrue(results.single { it["tool_call_id"] == JsonPrimitive("call-$allowed") }
                         .getValue("content").jsonPrimitive.content.contains("existing user text"))
                     assertEquals("existing user text", root.resolve("keep.txt").readText())
                 } finally { agent.shutdown() }
@@ -106,9 +121,9 @@ class AgentToolRequestSurfaceBaselineTest {
                 } else fixture.event("""{"choices":[{"index":0,"delta":{"content":"Complete"},"finish_reason":"stop"}]}""") + "data: [DONE]\n\n" }
                 try {
                     runBlocking { withTimeout(15_000) { agent.chat("Create requested.txt once BUILD is selected", fixture.config, maxTurns = 3) } }
-                    assertFalse("write_file" in advertised(fixture.requests[0]))
-                    assertTrue("write_file" in advertised(fixture.requests[1]))
-                    assertEquals(3, fixture.requests.size)
+                    assertFalse("write_file" in advertised(fixture.conversationRequests[0]))
+                    assertTrue("write_file" in advertised(fixture.conversationRequests[1]))
+                    assertEquals(3, fixture.conversationRequests.size)
                     assertEquals(0, terminal.forbiddenCalls.get())
                     assertEquals(0, terminal.calls.get())
                     assertFalse("An omitted tool cannot borrow a later BUILD selection", root.resolve("unadvertised.txt").exists())

@@ -93,6 +93,20 @@ suites=(
     core.GitFirstCommitTest
     core.PathCompletionTest
     core.AcpChatMediaTest
+    core.ShellRunIntegrationTest
+    ui.PrimaryRunTargetTest
+    ui.PrimaryRunCatalogTest
+    ui.PrimaryRunHeaderTest
+    ui.RunCatalogResolutionTest
+    core.ReleaseStabilityTest
+    core.AgentToolSelectionTest
+    core.AgentToolRequestSurfaceBaselineTest
+    core.AgentServiceSourceAliasTest
+    core.AgentServiceSourcePatchTest
+    core.LocalDeletedFolderAgentServiceF160Test
+    core.LocalDeletedFolderAgentServiceF161Test
+    core.F151LocalDirectoryDeleteCustodyTest
+    ui.DeletedFoldersDialogTest
     core.DeletedFolderCleanupTest
     core.UbuntuRuntimeFilesystemTest
 )

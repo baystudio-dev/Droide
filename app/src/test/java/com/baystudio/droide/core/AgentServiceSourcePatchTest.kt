@@ -56,7 +56,9 @@ class AgentServiceSourcePatchTest {
                 withTimeout(60000){a.chat("Apply reviewed patch",f.config,maxTurns=2)}
                 assertEquals(a.messages.value.toString(),content+"\n",root.resolve("new.txt").readText())
                 assertEquals("after\n",root.resolve("update.txt").readText());assertFalse(root.resolve("delete.txt").exists())
-                val messages=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}
+                // An asynchronous title request can arrive after the tool result.
+                assertEquals(2, f.conversationRequests.size)
+                val messages=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}
                 val call=messages.first {it["tool_calls"]!=null}.getValue("tool_calls").jsonArray.single().jsonObject
                 val args=Json.parseToJsonElement(call.getValue("function").jsonObject.getValue("arguments").jsonPrimitive.content).jsonObject
                 assertEquals("apply_patch",call.getValue("function").jsonObject.getValue("name").jsonPrimitive.content)
@@ -108,7 +110,7 @@ class AgentServiceSourcePatchTest {
             val a=AgentService(FileRepository(root),AgentWorkflowTerminal(),GitManager(root),perms=perms,documentAuthority=docs,maxSubagentDepth=0)
             try {withTimeout(60000){a.chat("Move blocked",f.config,maxTurns=2)}
                 assertEquals("needle",root.resolve("old.txt").readText());assertFalse(root.resolve("denied.txt").exists())
-                val results=f.requests.last().getValue("messages").jsonArray.map {it.jsonObject}.filter {it["role"]==JsonPrimitive("tool")}
+                val results=f.conversationRequests.last().getValue("messages").jsonArray.map {it.jsonObject}.filter {it["role"]==JsonPrimitive("tool")}
                 assertTrue(results.single().getValue("content").jsonPrimitive.content.contains("DENIED"))
             } finally {a.shutdown()}
         }}} finally {PathSecurity.deleteTreeNoFollow(root)}

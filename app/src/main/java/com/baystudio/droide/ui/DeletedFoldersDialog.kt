@@ -19,19 +19,20 @@ import kotlinx.coroutines.CoroutineScope
 /** Lists the folders that Explorer deleted and still keeps. [scope] outlives the dialog, so closing it does not stop a deletion. */
 @Composable
 internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: CoroutineScope, onClose: () -> Unit) {
-    var folders by remember { mutableStateOf<List<DeletedFolderCleanup.Item>?>(null) }
-    val sizes = remember { mutableStateMapOf<String, Long>() }
-    var confirming by remember { mutableStateOf<List<DeletedFolderCleanup.Item>?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<DeletedFolderCleanup.Result?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var revision by remember { mutableIntStateOf(0) }
+    var folders by remember(cleanup) { mutableStateOf<List<DeletedFolderCleanup.Item>?>(null) }
+    val sizes = remember(cleanup) { mutableStateMapOf<String, Long>() }
+    var confirming by remember(cleanup) { mutableStateOf<List<DeletedFolderCleanup.Item>?>(null) }
+    var busy by remember(cleanup) { mutableStateOf(false) }
+    var result by remember(cleanup) { mutableStateOf<DeletedFolderCleanup.Result?>(null) }
+    var error by remember(cleanup) { mutableStateOf<String?>(null) }
+    var revision by remember(cleanup) { mutableIntStateOf(0) }
 
-    LaunchedEffect(revision) {
+    LaunchedEffect(cleanup, revision) {
         try {
             val listed = cleanup.list()
+            sizes.clear()
             folders = listed
-            for (folder in listed) if (folder.id !in sizes) sizes[folder.id] = cleanup.size(folder.id)
+            for (folder in listed) sizes[folder.path] = cleanup.size(folder)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
             error = failure.message ?: "Could not list deleted folders"
@@ -43,7 +44,7 @@ internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: Coroutin
         confirming = null
         busy = true; error = null; result = null
         scope.launchUiCatching(onError = { error = it.message ?: "Could not delete the folders" }) {
-            try { result = cleanup.delete(selected.map { it.id }) }
+            try { result = cleanup.delete(selected) }
             finally { busy = false; revision++ }
         }
     }
@@ -79,17 +80,17 @@ internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: Coroutin
                 }
                 if (listed != null) {
                     if (listed.isEmpty()) { if (result == null) Text(stringResource(R.string.deleted_folders_none)) }
-                    else Text(if (listed.all { it.id in sizes })
-                        stringResource(R.string.deleted_folders_total, listed.size, agentMediaSize(listed.sumOf { sizes[it.id] ?: 0L }))
+                    else Text(if (listed.all { it.path in sizes })
+                        stringResource(R.string.deleted_folders_total, listed.size, agentMediaSize(listed.sumOf { sizes[it.path] ?: 0L }))
                         else stringResource(R.string.deleted_folders_counting))
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("deleted-folders")) {
-                        items(listed, key = { it.id }) { folder ->
+                        items(listed, key = { it.path }) { folder ->
                             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(folderName(folder), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    sizes[folder.id]?.let { Text(agentMediaSize(it), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted) }
+                                    sizes[folder.path]?.let { Text(agentMediaSize(it), style = MaterialTheme.typography.bodySmall, color = DroideColors.Muted) }
                                 }
-                                TextButton(onClick = { confirming = listOf(folder) }, enabled = !busy,
+                                TextButton(onClick = { confirming = listOf(folder) }, enabled = !busy && folder.token != null,
                                     colors = ButtonDefaults.textButtonColors(contentColor = DroideColors.Error)) { Text(stringResource(R.string.ui_delete)) }
                             }
                         }
@@ -98,7 +99,7 @@ internal fun DeletedFoldersDialog(cleanup: DeletedFolderCleanup, scope: Coroutin
             }
         },
         confirmButton = {
-            if (listed.orEmpty().size > 1) TextButton(onClick = { confirming = listed }, enabled = !busy,
+            if (listed != null && listed.size > 1 && listed.all { it.token != null }) TextButton(onClick = { confirming = listed }, enabled = !busy,
                 colors = ButtonDefaults.textButtonColors(contentColor = DroideColors.Error)) { Text(stringResource(R.string.deleted_folders_delete_all)) }
         },
         dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.ui_close)) } })

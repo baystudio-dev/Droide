@@ -23,5 +23,5 @@ class AgentPluginSchemaUnicodeLengthTest {
     @Test fun asciiBoundariesUnchanged() { accepts("ab",min=2,max=2);rejects("a",min=2);rejects("abc",max=2) }
     @Test fun emptyBoundariesUnchanged() { accepts("",max=0);rejects("",min=1) }
     @Test fun combiningSequenceCountsCodePointsNotGraphemes() { accepts("e\u0301",min=2,max=2);rejects("e\u0301",max=1) }
-    @Test fun zwjSequenceCountsAllCodePoints() { accepts("👩‍💻",min=3,max=3);rejects("👩‍💻",max=1) }
+    @Test fun zwjSequenceCountsAllCodePoints() { accepts("👩\u200D💻",min=3,max=3);rejects("👩\u200D💻",max=1) }
 }
