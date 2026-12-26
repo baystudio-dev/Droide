@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.util.Log
 import com.baystudio.droide.core.ProjectWorkspacePolicy
+import com.baystudio.droide.core.StorageRenumbering
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -33,9 +34,11 @@ internal class SharedWorkspaceStore(context: Context) {
             runCatching {
             val item = value.jsonObject
             val root = ProjectWorkspacePolicy.requireDirectChild(ProjectWorkspacePolicy.projectsRoot(context.filesDir), File(item.getValue("root").jsonPrimitive.content))
-            val key = item.getValue("identity").jsonPrimitive.content
+            val saved = item.getValue("identity").jsonPrimitive.content
             val attrs = Files.readAttributes(root.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-            require(attrs.isDirectory && attrs.fileKey().toString() == key)
+            val key = attrs.fileKey().toString()
+            // Projects stay in app storage, whose device number may change. A replaced folder has another inode.
+            require(attrs.isDirectory && StorageRenumbering(saved, key).convert(saved) == key)
             val id = item.getValue("id").jsonPrimitive.content
             UUID.fromString(id)
             Entry(id, item.getValue("label").jsonPrimitive.content.take(120), root, key)

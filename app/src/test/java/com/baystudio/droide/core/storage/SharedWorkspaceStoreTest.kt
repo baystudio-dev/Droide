@@ -47,6 +47,24 @@ class SharedWorkspaceStoreTest {
         assertTrue(store.entries().isEmpty())
     }
 
+    @Test fun sharingSurvivesARestartThatRenumbersTheStorage() {
+        val other = File(root.parentFile, "other").apply { mkdirs() }
+        val replaced = File(root.parentFile, "replaced").apply { mkdirs() }
+        val before = listOf(root, other, replaced).map { checkNotNull(store.setShared(it, it.name, true)) }
+        val prefs = context.getSharedPreferences("shared-workspaces", Context.MODE_PRIVATE)
+        val saved = checkNotNull(prefs.getString("entries", null)).replace(Regex("dev=[0-9a-f]+,"), "dev=dead,")
+        prefs.edit().putString("entries", saved).commit()
+        assertEquals(before, SharedWorkspaceStore(context).entries())
+
+        Files.move(replaced.toPath(), File(root.parentFile, "old-root").toPath())
+        replaced.mkdir()
+        assertEquals(before.take(2), store.entries())
+        // Changing one project keeps the link of the others.
+        store.setShared(other, "other", false)
+        assertEquals(before.take(1), store.entries())
+        assertFalse("dead" in checkNotNull(prefs.getString("entries", null)))
+    }
+
     @Test fun privateAppRootAndProjectsContainerCannotBeShared() {
         for (path in listOf(context.filesDir, root.parentFile!!)) {
             assertThrows(IllegalArgumentException::class.java) { store.setShared(path, "invalid", true) }
