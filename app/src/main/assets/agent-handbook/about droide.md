@@ -238,7 +238,7 @@ Tools installed in the project workstation can be used by IDE execution and supp
 Read `ssh` for interactive login, VPN diagnostics and connection defaults.
 
 **Know which process you are using**
-The runtime is an application-managed Ubuntu/PRoot guest, not a virtual machine with its own kernel and not an unrestricted Android root shell. A workspace terminal starts in its selected project; an external chat agent can use a separate review copy. Confirm cwd before comparing results. Current local Linux launch requires ARM64; the app containing multiple native ABIs does not establish guest support on all CPUs. Installing packages does not require the retired Alpine/QEMU bundles. For stale SDK mounts, license approval and discovery problems, use `troubleshooting_runtime`.
+The runtime is an application-managed Ubuntu/PRoot guest, not a virtual machine with its own kernel and not an unrestricted Android root shell. A workspace terminal starts in its selected project; an external chat agent can use a separate review copy. Confirm cwd before comparing results. Current local Linux launch requires ARM64; the app containing multiple native ABIs does not establish guest support on all CPUs. Installing packages does not require the retired Alpine/QEMU bundles. For stale SDK mounts, license approval and discovery problems, use `troubleshooting_runtime`. Android hides CPU usage from apps, so `top` can show idle processors.
 
 ## 6. Extensions, toolchains, running, building, and debugging
 
