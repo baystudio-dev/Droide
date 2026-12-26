@@ -4,6 +4,8 @@ allprojects {
     tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
         def javaExecutable = System.getProperty('droide.test.java')
         if (javaExecutable) executable = javaExecutable
+        // Assertions would make coroutines rethrow copies, which the app never does.
+        systemProperty 'kotlinx.coroutines.stacktrace.recovery', 'false'
         def robolectricDirectory = System.getProperty('droide.robolectric.dir')
         if (robolectricDirectory) {
             systemProperty 'robolectric.offline', 'true'
