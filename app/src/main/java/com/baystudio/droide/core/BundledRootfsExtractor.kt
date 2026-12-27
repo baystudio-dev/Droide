@@ -17,6 +17,10 @@ object BundledRootfsExtractor {
         "33f099c82ff503ddae6ff669bb274165d70a7602de84cfd34cb0e30ce4b766ce", 106_741_760,
         "d0cebb41bb205a8e4e2afc60987dca30619a4fb2c6ec4a1a23a42839254a2ba6",
         hardLinks = mapOf("usr/bin/perl5.38.2" to "usr/bin/perl", "usr/bin/uncompress" to "usr/bin/gunzip"))
+    /** Without -o, tar in Android 10 tries to give every file to root and fails. Later versions only do that as root. */
+    internal fun extractCommand(destination: File): List<String> =
+        listOf("/system/bin/toybox", "tar", "-o", "-xf", "-", "-C", destination.absolutePath)
+
     suspend fun extract(context: Context, image: Image, destination: File) = withContext(Dispatchers.IO) {
         require(image == ubuntu) { "Only the bundled Ubuntu rootfs is supported" }
         extractVerified(destination, image, image.bytes, image.sha256,
@@ -61,7 +65,7 @@ object BundledRootfsExtractor {
         progress(EnvironmentSetupPhase.EXTRACTING)
         
         val result = LocalProcessSupervisor.capture(
-            listOf("/system/bin/toybox", "tar", "-xf", "-", "-C", destination.absolutePath), destination,
+            extractCommand(destination), destination,
             maxOutputBytes = 65536, timeoutMs = 180_000,
             input = { output ->
                 open().use { raw -> decode(raw).use { input ->

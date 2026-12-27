@@ -2,6 +2,7 @@ package com.baystudio.droide.core
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.CancellationException
 import org.junit.Assert.*
 import org.junit.Test
@@ -32,6 +33,12 @@ class RootfsTarCompatibilityTest {
         assertEquals('0'.code.toByte(), result[2_048 + 156])
         assertEquals(42.toByte(), result[1_536])
         assertEquals(42.toByte(), result[2_560])
+    }
+
+    @Test fun extractionLeavesEveryFileWithTheApp() {
+        // Tar in Android 10 fails for an ordinary app when it is not told to ignore the recorded owner.
+        assertEquals(listOf("/system/bin/toybox", "tar", "-o", "-xf", "-", "-C", "/data/stage"),
+            BundledRootfsExtractor.extractCommand(File("/data/stage")))
     }
 
     @Test fun missingReviewedLinkAndUnreviewedLinkAreRejected() {
