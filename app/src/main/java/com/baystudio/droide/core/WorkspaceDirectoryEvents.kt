@@ -18,6 +18,8 @@ internal object WorkspaceDirectoryEvents {
     private class Registration(path: String) : FileObserver(path, EVENTS) {
         @Volatile var listeners = emptyList<(Int, String?) -> Unit>()
         override fun onEvent(event: Int, path: String?) {
+            // The kernel watch ends with its folder, and a new folder can receive the same inode number.
+            if (event and DELETE_SELF != 0) synchronized(entries) { entries.values.remove(this) }
             for (listener in listeners) try { listener(event, path) } catch (_: Exception) { }
         }
     }
@@ -37,12 +39,11 @@ internal object WorkspaceDirectoryEvents {
             }
             return AutoCloseable {
                 synchronized(entries) {
-                    if (entries[key] === registration) {
-                        registration.listeners = registration.listeners - listener
-                        if (registration.listeners.isEmpty()) {
-                            entries.remove(key)
-                            registration.stopWatching()
-                        }
+                    if (listener !in registration.listeners) return@synchronized
+                    registration.listeners = registration.listeners - listener
+                    if (registration.listeners.isEmpty()) {
+                        if (entries[key] === registration) entries.remove(key)
+                        registration.stopWatching()
                     }
                 }
             }
