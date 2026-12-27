@@ -196,12 +196,12 @@ internal class ProjectCopyJournal(
         val stage = if (planStage) destination.substringBeforeLast('/', "").let {
             (if (it.isEmpty()) "" else "$it/") + ".droide-tmp-$id"
         } else null
-        val intent = Intent(version = if (planStage) 2 else 1, id = id, canonicalRoot = root.path, rootIdentity = rootKey,
+        val intent = Intent(version = if (planStage) 2 else 1, id = id, canonicalRoot = root.path, rootIdentity = membership.recorded(rootKey),
             owner = owner, destination = destination, createdAt = now, plannedStagePath = stage)
         validateIntent(intent)
         val recordDir = File(directory, id)
         Files.createDirectory(recordDir.toPath())
-        val recordDirKey = ProjectCopyEvidence.identity(recordDir).key
+        val recordDirKey = recordedIdentity(recordDir).key
         durability.forceDirectory(directory)
         try {
             val witness = ProjectCopyMembership.Entry(id, recordDirKey, digest(intent))
@@ -233,7 +233,8 @@ internal class ProjectCopyJournal(
         override fun beforePublish(preparation: StreamPublicationPreparation) = synchronized(shared) {
             check(!closed && intent.id in shared.active && this.preparation == null) { "Copy lease is no longer active" }
             requireRoot()
-            validatePreparation(intent, preparation)
+            val recorded = convert(preparation, membership::recorded)
+            validatePreparation(intent, recorded)
             val parents = intent.plannedStagePath?.let { path ->
                 val before = ProjectCopyEvidence.stageParents(root, rootKey, path)
                 AnchoredWorkspaceFiles(root).use { files ->
@@ -268,7 +269,7 @@ internal class ProjectCopyJournal(
                 }
             }
             val attempt = Attempt(version = if (parents == null) 1 else 2, intentHash = digest(intent),
-                preparation = preparation, stageParents = parents)
+                preparation = recorded, stageParents = convert(parents, membership::recorded))
             admittedAttempt = attempt
             this.preparation = preparation // A failed force is conservatively uncertain as well.
             try { write(File(directory, intent.id), recordDirKey, "attempt.json", attempt) }
@@ -281,10 +282,11 @@ internal class ProjectCopyJournal(
             require(receipt.preparation == preparation && receipt.destinationIdentity == receipt.preparation.stageIdentity) {
                 "Canonical publication receipt does not match this copy attempt"
             }
-            validatePreparation(intent, receipt.preparation)
+            val recorded = convert(receipt, membership::recorded)
+            validatePreparation(intent, recorded.preparation)
             val attempt = requireNotNull(admittedAttempt)
-            require(attempt.preparation == receipt.preparation)
-            val record = Receipt(attemptHash = digest(attempt), publication = receipt)
+            require(attempt.preparation == recorded.preparation)
+            val record = Receipt(attemptHash = digest(attempt), publication = recorded)
             val seal = Seal(id = intent.id, intentHash = digest(intent), attemptHash = digest(attempt), receiptHash = digest(record))
             try {
                 val current = readRecord(File(directory, intent.id))
@@ -356,11 +358,11 @@ internal class ProjectCopyJournal(
                         knownReceipt.identity == identity) { "History receipt changed; evidence was preserved" }
                     check(intent.version == 1 && ProjectCopyEvidence.UUID_PATTERN.matches(intent.id) &&
                         ProjectCopyEvidence.SHA256_PATTERN.matches(intent.evidenceHash) &&
-                        intent.canonicalRoot == root.path && intent.rootKey == rootKey &&
+                        intent.canonicalRoot == root.path && intent.rootKey == membership.recorded(rootKey) &&
                         intent.metadataKey == shared.metadataKey && intent.journalKey == shared.directoryKey &&
-                        parent.directoryKey() == intent.metadataKey && parent.directoryKey(directory.name) == intent.journalKey &&
-                        active.directoryKey() == intent.journalKey && parent.directoryKey(archive.name) == intent.archiveKey &&
-                        retained.directoryKey() == intent.archiveKey) { "Interrupted history belongs to different or replaced storage" }
+                        parent.recordedKey() == intent.metadataKey && parent.recordedKey(directory.name) == intent.journalKey &&
+                        active.recordedKey() == intent.journalKey && parent.recordedKey(archive.name) == intent.archiveKey &&
+                        retained.recordedKey() == intent.archiveKey) { "Interrupted history belongs to different or replaced storage" }
                     check(fromReceipt || retained.kind(".retirement-${intent.id}.json") == AnchoredWorkspaceFiles.Kind.ABSENT) {
                         "History receipt already exists; competing evidence was preserved"
                     }
@@ -373,7 +375,7 @@ internal class ProjectCopyJournal(
                     }
                     check(!fromReceipt || location == RetirementLocation.ARCHIVE) { "Completed history left its archive; recovery was stopped" }
                     val recordDir = File(if (location == RetirementLocation.ACTIVE_HISTORY) directory else archive, intent.id)
-                    check(ProjectCopyEvidence.identity(recordDir).key == intent.recordKey)
+                    check(recordedIdentity(recordDir).key == intent.recordKey)
                     val record = readRecord(recordDir)
                     check(record.record.evidenceHash == intent.evidenceHash && record.record.retired &&
                         record.record.status == Status.COMMITTED && record.record.problem == null &&
@@ -382,7 +384,7 @@ internal class ProjectCopyJournal(
                     }
                     requireRoot()
                     check(readRetirementText(file, container) == (identity to text))
-                    check(parent.directoryKey(archive.name) == intent.archiveKey && parent.directoryKey(directory.name) == intent.journalKey)
+                    check(parent.recordedKey(archive.name) == intent.archiveKey && parent.recordedKey(directory.name) == intent.journalKey)
                     return PendingRetirement(intent, text, identity, location, record, fromReceipt)
                 }
             }
@@ -481,7 +483,7 @@ internal class ProjectCopyJournal(
     }
     private fun validateIntent(intent: Intent) {
         require(intent.version in 1..2 && ProjectCopyEvidence.UUID_PATTERN.matches(intent.id) && intent.createdAt >= 0L)
-        require(intent.canonicalRoot == root.path && intent.rootIdentity == rootKey) { "Copy journal belongs to a different project identity" }
+        require(intent.canonicalRoot == root.path && intent.rootIdentity == membership.recorded(rootKey)) { "Copy journal belongs to a different project identity" }
         validateOwner(intent.owner)
         ProjectCopyEvidence.validateDestination(intent.destination)
         if (intent.version == 1) require(intent.plannedStagePath == null) { "Legacy intent cannot declare a stage" }
@@ -489,12 +491,23 @@ internal class ProjectCopyJournal(
     }
     private fun validatePreparation(intent: Intent, value: StreamPublicationPreparation) {
         require(ProjectCopyEvidence.UUID_PATTERN.matches(value.publicationId) && value.canonicalRoot == root.path &&
-            value.rootIdentity == rootKey && value.relativePath == intent.destination &&
+            value.rootIdentity == membership.recorded(rootKey) && value.relativePath == intent.destination &&
             value.bytes in 0..ProjectCopyEvidence.MAX_COPY_BYTES && ProjectCopyEvidence.SHA256_PATTERN.matches(value.sha256) &&
             value.stageIdentity.length in 1..512 && value.stageIdentity.none { it.code < 0x20 }) {
             "Publication evidence does not match the copy's project, destination or staged bytes"
         }
     }
+
+    /** Every key that is stored, hashed or compared with a record uses the numbers of [membership]. */
+    private fun recordedIdentity(file: File) = ProjectCopyEvidence.identity(file).let { it.copy(key = membership.recorded(it.key)) }
+    private fun recordedIdentityOrAbsent(file: File) = ProjectCopyEvidence.identityOrAbsent(file, ::recordedIdentity)
+    private fun AnchoredWorkspaceFiles.recordedKey(path: String = "") = membership.recorded(directoryKey(path))
+    private fun convert(value: StreamPublicationPreparation, key: (String) -> String) =
+        value.copy(rootIdentity = key(value.rootIdentity), stageIdentity = key(value.stageIdentity))
+    private fun convert(value: StreamPublicationReceipt, key: (String) -> String) =
+        value.copy(preparation = convert(value.preparation, key), destinationIdentity = key(value.destinationIdentity))
+    private fun convert(value: List<ProjectCopyEvidence.StageParent>?, key: (String) -> String) =
+        value?.map { it.copy(identity = key(it.identity)) }
 
     private fun requireRoot() {
         check(ProjectCopyEvidence.root(root) == (root to rootKey)) { "Project root was replaced; recovery is blocked" }
@@ -507,7 +520,7 @@ internal class ProjectCopyJournal(
             if (!create) return
             Files.createDirectory(metadata.toPath())
         }
-        val metadataIdentity = ProjectCopyEvidence.identity(metadata)
+        val metadataIdentity = recordedIdentity(metadata)
         check(metadataIdentity.type == "directory" && (shared.metadataKey == null || shared.metadataKey == metadataIdentity.key)) {
             "Unsafe or replaced project metadata directory"
         }
@@ -517,7 +530,7 @@ internal class ProjectCopyJournal(
             if (!create) return
             Files.createDirectory(directory.toPath())
         }
-        val actual = ProjectCopyEvidence.identity(directory)
+        val actual = recordedIdentity(directory)
         check(actual.type == "directory" && (shared.directoryKey == null || shared.directoryKey == actual.key)) { "Copy journal identity changed" }
         shared.directoryKey = actual.key
         if (create) {
@@ -526,8 +539,7 @@ internal class ProjectCopyJournal(
             durability.forceDirectory(root)
             durability.forceDirectory(metadata)
             requireRoot()
-            check(ProjectCopyEvidence.identity(metadata).key == shared.metadataKey &&
-                ProjectCopyEvidence.identity(directory).key == shared.directoryKey)
+            check(recordedIdentity(metadata).key == shared.metadataKey && recordedIdentity(directory).key == shared.directoryKey)
         }
     }
 
@@ -567,10 +579,10 @@ internal class ProjectCopyJournal(
             val entries = records.associate { record ->
                 val intent = record.record.intent
                 val entry = ProjectCopyMembership.Entry(intent.id,
-                    ProjectCopyEvidence.identity(File(directory, intent.id)).key, digest(intent))
+                    recordedIdentity(File(directory, intent.id)).key, digest(intent))
                 if (record.membershipRequired) {
                     val sidecar = File(directory, "${intent.id}/membership.json")
-                    check(decode<ProjectCopyMembership.Entry>(readText(sidecar, ProjectCopyEvidence.identity(sidecar))) == entry) {
+                    check(decode<ProjectCopyMembership.Entry>(readText(sidecar, recordedIdentity(sidecar))) == entry) {
                         "Copy membership sidecar changed (${intent.id}); recovery is required before another copy"
                     }
                 }
@@ -588,7 +600,7 @@ internal class ProjectCopyJournal(
         val legacy = scan.records.filterNot { it.membershipRequired }
         legacy.forEach { record ->
             val recordDir = File(directory, record.record.intent.id)
-            val key = ProjectCopyEvidence.identity(recordDir).key
+            val key = recordedIdentity(recordDir).key
             check(readRecord(recordDir).record.evidenceHash == record.record.evidenceHash) {
                 "Legacy copy recovery changed before enrollment; existing work was preserved"
             }
@@ -604,7 +616,7 @@ internal class ProjectCopyJournal(
 
     private fun verifyRetiredMembership(entry: ProjectCopyMembership.Entry): String {
         val recordDir = File(archive, entry.id)
-        check(ProjectCopyEvidence.identityOrAbsent(recordDir)?.let { it.type == "directory" && it.key == entry.recordKey } == true) {
+        check(recordedIdentityOrAbsent(recordDir)?.let { it.type == "directory" && it.key == entry.recordKey } == true) {
             "Admitted copy record disappeared (${entry.id}); existing work was preserved. Inspect recovery before a new copy."
         }
         val read = readRecord(recordDir)
@@ -617,9 +629,9 @@ internal class ProjectCopyJournal(
             val (identity, text) = readRetirementText(file, retained)
             val receipt = decode<Retirement>(text)
             check(receipt.version == 1 && receipt.id == entry.id && receipt.recordKey == entry.recordKey &&
-                receipt.canonicalRoot == root.path && receipt.rootKey == rootKey &&
+                receipt.canonicalRoot == root.path && receipt.rootKey == membership.recorded(rootKey) &&
                 receipt.metadataKey == shared.metadataKey && receipt.journalKey == shared.directoryKey &&
-                receipt.archiveKey == retained.directoryKey() && receipt.evidenceHash == record.evidenceHash) {
+                receipt.archiveKey == retained.recordedKey() && receipt.evidenceHash == record.evidenceHash) {
                 "Retired copy membership has no matching durable history receipt"
             }
             check(readRetirementText(file, retained) == (identity to text)) { "Retired copy membership changed" }
@@ -646,7 +658,7 @@ internal class ProjectCopyJournal(
         var validIntent: Intent? = null
         try {
             children.forEach { file ->
-                val identity = ProjectCopyEvidence.identity(file)
+                val identity = recordedIdentity(file)
                 require(identity.type == "file" && identity.size in 1..MAX_FILE_BYTES) { "Invalid copy journal file" }
                 identities[file.name] = identity.key
                 contents[file.name] = readText(file, identity)
@@ -677,7 +689,7 @@ internal class ProjectCopyJournal(
             // Re-read only the bounded independent intent if an unrelated child was corrupt.
             if (validIntent == null) validIntent = try {
                 val file = File(recordDir, "intent.json")
-                val identity = ProjectCopyEvidence.identity(file)
+                val identity = recordedIdentity(file)
                 decode<Intent>(readText(file, identity)).also { validateIntent(it); require(it.id == recordDir.name) }
             } catch (_: Exception) { null }
             val intent = validIntent ?: throw Blocked(recordDir.name,
@@ -727,7 +739,8 @@ internal class ProjectCopyJournal(
             check(decode<ProjectCopyMembership.Entry>(text) == ProjectCopyMembership.Entry(
                 chain.intent.id, directoryIdentities.last(), digest(chain.intent))) { "Copy membership sidecar changed" }
         }
-        val stagePresence = ProjectCopyEvidence.stagePresence(root, rootKey, chain.intent.plannedStagePath, chain.attempt?.stageParents)
+        val stageParents = convert(chain.attempt?.stageParents, membership::live)
+        val stagePresence = ProjectCopyEvidence.stagePresence(root, rootKey, chain.intent.plannedStagePath, stageParents)
         val retainedStage = chain.intent.plannedStagePath != null && stagePresence != ProjectCopyEvidence.StagePresence.ABSENT
         val unsealedRetirement = retired && chain.seal == null
         val status = when {
@@ -736,14 +749,15 @@ internal class ProjectCopyJournal(
             chain.attempt != null -> Status.UNKNOWN
             else -> Status.PREPARED
         }
-        return ReadRecord(Record(chain.intent, status, chain.receipt?.publication?.takeIf { status == Status.COMMITTED },
+        return ReadRecord(Record(chain.intent, status,
+            chain.receipt?.publication?.takeIf { status == Status.COMMITTED }?.let { convert(it, membership::live) },
             null, fingerprint(contents, identities, directoryIdentities), chain.intent.id in shared.active,
-            retired && !unsealedRetirement && !retainedStage, stagePresence, chain.attempt?.preparation,
-            chain.attempt?.stageParents), chain, identities)
+            retired && !unsealedRetirement && !retainedStage, stagePresence,
+            chain.attempt?.preparation?.let { convert(it, membership::live) }, stageParents), chain, identities)
     }
 
     private fun captureDirectoryIdentities(recordDir: File): List<String> = listOf(metadata, directory, recordDir).map {
-        ProjectCopyEvidence.identity(it).also { identity -> require(identity.type == "directory") }.key
+        recordedIdentity(it).also { identity -> require(identity.type == "directory") }.key
     }
 
     private fun fingerprint(contents: Map<String, String>, identities: Map<String, String>, directories: List<String>): String =
@@ -756,7 +770,7 @@ internal class ProjectCopyJournal(
         require(before.type == "file" && before.size in 1..MAX_FILE_BYTES)
         val bytes = ByteArray(before.size.toInt())
         FileChannel.open(file.toPath(), READ, NOFOLLOW_LINKS).use { channel ->
-            require(channel.size() == before.size && ProjectCopyEvidence.identity(file) == before)
+            require(channel.size() == before.size && recordedIdentity(file) == before)
             val buffer = ByteBuffer.wrap(bytes)
             var emptyReads = 0
             while (buffer.hasRemaining()) {
@@ -764,7 +778,7 @@ internal class ProjectCopyJournal(
                 require(count >= 0) { "Truncated copy journal" }
                 if (count == 0) require(++emptyReads <= 16) else emptyReads = 0
             }
-            require(channel.read(ByteBuffer.allocate(1)) == -1 && ProjectCopyEvidence.identity(file) == before)
+            require(channel.read(ByteBuffer.allocate(1)) == -1 && recordedIdentity(file) == before)
         }
         return Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
     }
@@ -781,9 +795,9 @@ internal class ProjectCopyJournal(
         require(bytes.size.toLong() in 1..MAX_FILE_BYTES)
         require(recordDir.parentFile == directory)
         AnchoredWorkspaceFiles(directory).use { parent ->
-            check(parent.directoryKey() == shared.directoryKey) { "Copy journal directory changed" }
+            check(parent.recordedKey() == shared.directoryKey) { "Copy journal directory changed" }
             parent.openDirectory(recordDir.name).use { record ->
-                check(record.directoryKey() == recordDirKey) { "Copy journal record identity changed" }
+                check(record.recordedKey() == recordDirKey) { "Copy journal record identity changed" }
                 record.createNew(name).use { output ->
                     val key = output.observe().attributes.fileKey().toString()
                     output.write(bytes)
@@ -792,7 +806,7 @@ internal class ProjectCopyJournal(
                 }
                 record.forceDirectory()
                 if (durability !== Durability.platform) durability.forceDirectory(recordDir)
-                check(parent.directoryKey(recordDir.name) == recordDirKey && record.directoryKey() == recordDirKey) {
+                check(parent.recordedKey(recordDir.name) == recordDirKey && record.recordedKey() == recordDirKey) {
                     "Copy journal record changed while becoming durable"
                 }
             }
@@ -808,7 +822,7 @@ internal class ProjectCopyJournal(
             .sortedByDescending { it.record.intent.createdAt }.drop(historyLimit - 1)
         for (record in remove.distinctBy { it.record.intent.id }) {
             val recordDir = File(directory, record.record.intent.id)
-            val identity = ProjectCopyEvidence.identity(recordDir)
+            val identity = recordedIdentity(recordDir)
             val current = readRecord(recordDir)
             require(current.record.intent == record.record.intent && current.record.problem == null && !current.record.active &&
                 current.record.status == Status.COMMITTED && !current.record.needsStageInspection)
@@ -842,20 +856,20 @@ internal class ProjectCopyJournal(
                 parent.forceDirectory()
                 AnchoredWorkspaceFiles(directory).use { active ->
                     AnchoredWorkspaceFiles(archive).use { retained ->
-                        val archiveKey = retained.directoryKey()
+                        val archiveKey = retained.recordedKey()
                         fun requireParents() {
                             requireCurrent()
                             requireRoot()
-                            check(parent.directoryKey() == shared.metadataKey &&
-                                parent.directoryKey(directory.name) == shared.directoryKey &&
-                                active.directoryKey() == shared.directoryKey &&
-                                parent.directoryKey(archive.name) == archiveKey && retained.directoryKey() == archiveKey) {
+                            check(parent.recordedKey() == shared.metadataKey &&
+                                parent.recordedKey(directory.name) == shared.directoryKey &&
+                                active.recordedKey() == shared.directoryKey &&
+                                parent.recordedKey(archive.name) == archiveKey && retained.recordedKey() == archiveKey) {
                                 "Copy retirement storage changed"
                             }
                         }
                         fun requireRecord(file: File) {
                             requireParents()
-                            check(ProjectCopyEvidence.identity(file).key == recordKey)
+                            check(recordedIdentity(file).key == recordKey)
                             val current = readRecord(file).record
                             check(current.evidenceHash == retired.record.evidenceHash && current.retired &&
                                 current.status == Status.COMMITTED && current.problem == null &&
@@ -866,11 +880,11 @@ internal class ProjectCopyJournal(
                             retirementCheckpoint?.invoke(if (resume == null) phase else "recovery-$phase")
                             requireCurrent()
                         }
-                        val intent = resume?.intent ?: Retirement(id = recordDir.name, canonicalRoot = root.path, rootKey = rootKey,
+                        val intent = resume?.intent ?: Retirement(id = recordDir.name, canonicalRoot = root.path, rootKey = membership.recorded(rootKey),
                             metadataKey = requireNotNull(shared.metadataKey), journalKey = requireNotNull(shared.directoryKey),
                             archiveKey = archiveKey, recordKey = recordKey, evidenceHash = retired.record.evidenceHash)
                         check(intent.archiveKey == archiveKey && intent.journalKey == shared.directoryKey &&
-                            intent.metadataKey == shared.metadataKey && intent.rootKey == rootKey)
+                            intent.metadataKey == shared.metadataKey && intent.rootKey == membership.recorded(rootKey))
                         val text = resume?.text ?: encode(intent)
                         val bytes = text.toByteArray(Charsets.UTF_8)
                         check(bytes.size.toLong() in 1..MAX_FILE_BYTES)

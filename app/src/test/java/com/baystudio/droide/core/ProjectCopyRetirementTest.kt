@@ -235,6 +235,38 @@ class ProjectCopyRetirementTest {
         assertFalse(f.root.resolve("second.bin").exists())
     }
 
+    @Test fun aRestartThatRenumbersTheStorageKeepsHistoryAndNewCopiesWorking() = fixture { f ->
+        val prepared = f.journal.begin(f.owner("open"), "open.bin").use { it.intent.id }
+        f.renumberUnpublished(prepared)
+        f.journal = f.fresh()
+        assertEquals(prepared, f.journal.recovery(f.scope).records.single().intent.id)
+        val first = f.commit("first")
+        f.journal = f.fresh()
+        f.commit("second")
+        assertTrue(f.archived(first).isDirectory)
+
+        // An uncertain copy still leads to its own staged file.
+        check(f.root.resolve("folder").mkdir())
+        val uncertain = f.journal.begin(f.owner("stage"), "folder/stage.bin", planStage = true).use {
+            val stage = f.root.resolve(requireNotNull(it.plannedStagePath)).apply { writeText("payload-stage") }
+            it.beforePublish(f.preparation("folder/stage", ProjectCopyEvidence.identity(stage).key).copy(
+                bytes = stage.length(), sha256 = ProjectCopyEvidence.sha256(stage.readBytes())))
+            it.intent.id
+        }
+        f.journal = f.fresh()
+        assertNull(f.journal.recovery(f.scope).blockingProblem)
+        assertEquals(ProjectCopyEvidence.StageStatus.VERIFIED, f.journal.inspect(f.scope, uncertain).stage?.status)
+        val written = f.root.resolve(".droide").walkTopDown().filter { it.isFile }.map { it.readText() }.toList()
+        assertTrue(written.any { "dev=dead" in it })
+        assertTrue("One journal must not mix device numbers", written.none { Regex("dev=(?!dead)").containsMatchIn(it) })
+
+        val active = f.root.resolve(".droide/copy-recovery")
+        val kept = f.root.resolve("kept-history")
+        Files.move(active.toPath(), kept.toPath())
+        assertTrue(kept.copyRecursively(active))
+        assertNotNull("A replaced journal is still refused", f.fresh().recovery(f.scope).blockingProblem)
+    }
+
     private class Fixture(val root: File) {
         val scope = ProjectCopyJournal.Scope(ProjectCopyJournal.Kind.EXPLORER_IMPORT)
         val archive = root.resolve(".droide/copy-recovery-archive")
@@ -253,11 +285,21 @@ class ProjectCopyRetirementTest {
             processEpoch = UUID.randomUUID().toString())
         fun owner(name: String) = ProjectCopyJournal.Owner(ProjectCopyJournal.Kind.EXPLORER_IMPORT, null,
             "run-$name", ProjectCopyJournal.explorerSourceId("content://test/$name"))
-        fun preparation(name: String): StreamPublicationPreparation {
+        /** Rewrites the evidence of one unpublished copy as a boot with another device number would have written it. */
+        fun renumberUnpublished(id: String) {
+            val intent = record(id).resolve("intent.json")
+            val before = ProjectCopyEvidence.sha256(intent.readBytes())
+            for (file in listOf(intent, record(id).resolve("membership.json"), root.resolve(".droide/copy-recovery-membership.json"),
+                root.resolve(".droide/copy-recovery-membership/$id.json"))) {
+                file.writeText(file.readText().replace(Regex("dev=[0-9a-f]+"), "dev=dead")
+                    .replace(before, ProjectCopyEvidence.sha256(intent.readBytes())))
+            }
+        }
+        fun preparation(name: String, stage: String = "stage-test-identity"): StreamPublicationPreparation {
             val bytes = "payload-$name".toByteArray()
             return StreamPublicationPreparation(UUID.randomUUID().toString(), root.canonicalPath,
                 ProjectCopyEvidence.root(root).second, "$name.bin", bytes.size.toLong(),
-                ProjectCopyEvidence.sha256(bytes), "stage-test-identity")
+                ProjectCopyEvidence.sha256(bytes), stage)
         }
         fun commit(name: String): String {
             val lease = journal.begin(owner(name), "$name.bin")

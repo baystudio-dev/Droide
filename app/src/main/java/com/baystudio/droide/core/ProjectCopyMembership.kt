@@ -32,6 +32,13 @@ internal class ProjectCopyMembership(
     private val archive = File(metadata, "copy-recovery-archive")
     private val completed = File(authority, "copy-recovery-membership-completed")
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = false; isLenient = false }
+    private val recordedRootKey by lazy { recordedBinding()?.rootKey ?: rootKey }
+    private val toRecorded by lazy { StorageRenumbering(rootKey, recordedRootKey) }
+    private val toLive by lazy { StorageRenumbering(recordedRootKey, rootKey) }
+
+    /** All records of a project keep the device numbers of its first copy. This is a current key in those numbers. */
+    fun recorded(key: String): String = toRecorded.convert(key)
+    fun live(key: String): String = toLive.convert(key)
 
     fun verifyStorage() {
         try { binding()?.let(::requireBinding) }
@@ -93,7 +100,7 @@ internal class ProjectCopyMembership(
         val bound = checkNotNull(binding()) { "Copy membership enrollment disappeared" }
         requireBinding(bound)
         val name = "${entry.id}.json"
-        check(ProjectCopyEvidence.identity(archive).key == archiveKey) { "Copy membership archive changed" }
+        check(recorded(ProjectCopyEvidence.identity(archive).key) == archiveKey) { "Copy membership archive changed" }
         AnchoredWorkspaceFiles(authority).use { parent ->
             when (parent.kind(completed.name)) {
                 AnchoredWorkspaceFiles.Kind.ABSENT -> check(parent.createDirectory(completed.name).durable) {
@@ -117,7 +124,7 @@ internal class ProjectCopyMembership(
                     "Copy membership retirement needs recovery; both locations were preserved"
                 }
                 requireBinding(bound)
-                check(ProjectCopyEvidence.identity(archive).key == archiveKey) { "Copy membership archive changed" }
+                check(recorded(ProjectCopyEvidence.identity(archive).key) == archiveKey) { "Copy membership archive changed" }
             }
         }
     }
@@ -131,9 +138,9 @@ internal class ProjectCopyMembership(
                 "Copy membership initialization is incomplete; existing metadata was preserved"
             }
             check(parent.createDirectory(index.name).durable) { "Copy membership directory creation was not confirmed" }
-            val bound = Binding(rootPath = root.path, rootKey = rootKey,
-                metadataKey = ProjectCopyEvidence.identity(metadata).key, journalKey = ProjectCopyEvidence.identity(journal).key,
-                indexKey = parent.directoryKey(index.name), authorityKey = parent.directoryKey())
+            val bound = Binding(rootPath = root.path, rootKey = recorded(rootKey),
+                metadataKey = recorded(ProjectCopyEvidence.identity(metadata).key), journalKey = recorded(ProjectCopyEvidence.identity(journal).key),
+                indexKey = recorded(parent.directoryKey(index.name)), authorityKey = recorded(parent.directoryKey()))
             write(authority, bindingFile.name, json.encodeToString(bound))
             durability.forceDirectory(root)
             requireBinding(bound)
@@ -142,7 +149,13 @@ internal class ProjectCopyMembership(
         }
     }
 
-    private fun binding(): Binding? {
+    private fun binding(): Binding? = recordedBinding()?.also {
+        check(it.version == 1 && it.rootPath == root.path && it.rootKey == recorded(rootKey)) {
+            "Copy membership belongs to a different project"
+        }
+    }
+
+    private fun recordedBinding(): Binding? {
         if (ProjectCopyEvidence.identityOrAbsent(authority) == null) return null
         AnchoredWorkspaceFiles(authority).use { parent ->
             if (parent.kind(bindingFile.name) == AnchoredWorkspaceFiles.Kind.ABSENT) {
@@ -152,22 +165,18 @@ internal class ProjectCopyMembership(
                 return null
             }
         }
-        return decode<Binding>(read(authority, bindingFile.name)).also {
-            check(it.version == 1 && it.rootPath == root.path && it.rootKey == rootKey) {
-                "Copy membership belongs to a different project"
-            }
-        }
+        return decode<Binding>(read(authority, bindingFile.name))
     }
 
     private fun requireBinding(bound: Binding) {
         check(ProjectCopyEvidence.root(root) == (root to rootKey)) { "Copy membership root identity changed" }
         AnchoredWorkspaceFiles(metadata).use { parent ->
-            check(parent.directoryKey() == bound.metadataKey && parent.directoryKey(journal.name) == bound.journalKey) {
+            check(recorded(parent.directoryKey()) == bound.metadataKey && recorded(parent.directoryKey(journal.name)) == bound.journalKey) {
                 "Admitted copy recovery storage disappeared or was replaced; existing work was preserved"
             }
         }
         AnchoredWorkspaceFiles(authority).use { parent ->
-            check(parent.directoryKey() == bound.authorityKey && parent.directoryKey(index.name) == bound.indexKey) {
+            check(recorded(parent.directoryKey()) == bound.authorityKey && recorded(parent.directoryKey(index.name)) == bound.indexKey) {
                 "Copy journal membership authority disappeared or was replaced"
             }
         }
