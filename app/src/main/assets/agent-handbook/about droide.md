@@ -669,6 +669,8 @@ Check which action the user chose and which project/file is active. A standalone
 
 CLI setup: Antigravity `agy acp --login`, Muse `muse login`, Kimi `kimi login`, DeepSeek Harness `dsh web --no-open`. Updates use Extensions. CLI credentials are separate from built-in providers.
 
+Antigravity `auto` needs a Linux sandbox with user namespaces, which Android kernels normally leave out (`EINVAL`). Use `accept-edits`; `always-proceed` under Tool Permission in `/config` also stops command questions, without a sandbox.
+
 **Permissions and file review**
 Use **Settings → Agent Permissions** in Workspace scope to review read/edit/shell/IDE execution/toolchain/browser/MCP and other permission categories. More specific rules and denied actions still apply. Selecting a broad Allow is not a grant to ignore a stricter matching rule.
 
