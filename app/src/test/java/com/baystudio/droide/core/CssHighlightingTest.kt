@@ -36,21 +36,19 @@ class CssHighlightingTest {
             |.app { color: var(--text); }""".trimMargin()
         val standalone = tokens(css, LanguageRegistry.forFile("web/App.module.CSS")!!.id)
         val embedded = tokens("<style>$css</style>", "html")
-        assertEquals(standalone, embedded.drop(1).dropLast(1))
+        assertEquals(standalone, embedded.drop(3).dropLast(3))
         for (name in listOf("--bg-1", "--panel", "box-sizing", "-webkit-tap-highlight-color", "min-height", "background", "display", "color")) {
             assertTrue(name, name to Kind.CSS_PROPERTY in standalone)
         }
-        for (value in listOf("#0b1020", "0.85", "100dvh", "20%", ".7", "160deg")) {
+        for (value in listOf("0.85", "100dvh", "20%", ".7", "160deg")) {
             assertTrue(value, value to Kind.NUMBER in standalone)
         }
         for (name in listOf("rgba", "radial-gradient", "linear-gradient", "var")) {
             assertTrue(name, name to Kind.FUNCTION in standalone)
         }
-        assertTrue(":root" to Kind.KEYWORD in standalone)
-        assertTrue(".app" to Kind.TYPE in standalone)
-        assertTrue("body" to Kind.TAG in standalone)
-        assertTrue("--bg-1" to Kind.ANNOTATION in standalone)
-        assertTrue("flex" to Kind.STRING in standalone)
+        for (selector in listOf(":root", ".app", "body", "*")) assertTrue(selector, selector to Kind.SELECTOR in standalone)
+        assertEquals(2, standalone.count { it == "--bg-1" to Kind.CSS_PROPERTY })
+        for (value in listOf("#0b1020", "flex")) assertTrue(value, value to Kind.CSS_VALUE in standalone)
     }
 
     @Test fun selectorsColorsRulesAndQuotedTextStayDistinct() {
@@ -63,11 +61,12 @@ class CssHighlightingTest {
             |  }
             |}""".trimMargin()
         val css = tokens(text, "css")
-        assertTrue("@media" to Kind.KEYWORD in css)
-        assertTrue(":hover" to Kind.KEYWORD in css)
-        assertTrue("::before" to Kind.KEYWORD in css)
-        assertTrue("#abc" to Kind.TYPE in css)
-        assertTrue("#abc" to Kind.NUMBER in css)
+        assertTrue("@media" to Kind.CONTROL in css)
+        for (selector in listOf(":hover", "::before", "#abc")) assertTrue(selector, selector to Kind.SELECTOR in css)
+        assertTrue("#abc" to Kind.CSS_VALUE in css)
+        assertEquals(listOf(Kind.BRACKET_1, Kind.BRACKET_1, Kind.BRACKET_1), css.filter { it.first in listOf("(", ")", "{") }.take(3).map { it.second })
+        val less = tokens("@import \"a\";\n@base: 4px;\n.b { width: @base }", "less")
+        assertTrue("@import" to Kind.CONTROL in less); assertEquals(2, less.count { it == "@base" to Kind.CSS_PROPERTY })
         assertEquals(2, css.count { it.second == Kind.COMMENT })
         assertEquals(1, css.count { it == "color" to Kind.CSS_PROPERTY })
         assertTrue("!important" to Kind.KEYWORD in css)
@@ -89,7 +88,7 @@ class CssHighlightingTest {
         assertEquals(listOf("color", "padding", "opacity"), result.filter { it.second == Kind.CSS_PROPERTY }.map { it.first })
         assertTrue("id" to Kind.ATTRIBUTE in result)
         assertTrue("\"after\"" to Kind.STRING in result)
-        assertEquals("</p" to Kind.TAG, result.last())
+        assertEquals(listOf("</" to Kind.TAG_MARK, "p" to Kind.TAG, ">" to Kind.TAG_MARK), result.takeLast(3))
         assertFalse(tokens("<style><item name=\"color\">red</item></style>", "xml").any { it.second == Kind.CSS_PROPERTY })
     }
 

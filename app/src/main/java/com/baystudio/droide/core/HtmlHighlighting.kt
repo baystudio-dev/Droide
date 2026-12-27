@@ -50,7 +50,8 @@ internal class HtmlHighlighting(private val allowStyles: Boolean, startsInsideSt
                 val name = i
                 while (i < line.length && (line[i].isLetterOrDigit() || line[i] in "-:_!?")) i++
                 if (name == i) continue
-                add(start, i, Kind.TAG)
+                add(start, name, Kind.TAG_MARK)
+                add(name, i, Kind.TAG)
                 inTag = true
                 scriptType = null
                 scriptLang = null
@@ -85,6 +86,7 @@ internal class HtmlHighlighting(private val allowStyles: Boolean, startsInsideSt
                 }
                 c.isWhitespace() -> i++
                 c == '>' || c == '/' && line.getOrNull(i + 1) == '>' -> {
+                    add(i, i + if (c == '/') 2 else 1, Kind.TAG_MARK)
                     if (c == '/') { rawTag = null; i++ }
                     if (rawTag == "style") css = CssHighlighting()
                     if (rawTag == "script") script = scriptCode(scriptLang ?: scriptType)
@@ -104,7 +106,7 @@ internal class HtmlHighlighting(private val allowStyles: Boolean, startsInsideSt
                     styleAttribute = false
                     scriptAttribute = null
                 }
-                c == '=' -> { add(i, i + 1, Kind.OPERATOR); afterEquals = true; i++ }
+                c == '=' -> { afterEquals = true; i++ }
                 else -> {
                     val start = i
                     while (i < line.length && !line[i].isWhitespace() && line[i] !in "=/><") i++

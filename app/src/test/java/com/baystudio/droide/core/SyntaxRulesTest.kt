@@ -4,6 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SyntaxRulesTest {
+    private val keywords = setOf(DroideHighlightKind.KEYWORD, DroideHighlightKind.CONTROL, DroideHighlightKind.LANGUAGE)
+
     /** The kind at the first [word] of [source]. */
     private fun kind(language: String, source: String, word: String): DroideHighlightKind? {
         val at = source.indexOf(word)
@@ -50,7 +52,7 @@ class SyntaxRulesTest {
         )) {
             val spans = DroideSyntaxSemanticEngine.highlight(source, language).spans
             val last = source.count { it == '\n' }
-            assertTrue("$language: $source", spans.any { it.line == last && it.kind == DroideHighlightKind.KEYWORD })
+            assertTrue("$language: $source", spans.any { it.line == last && it.kind in keywords })
             assertFalse("$language: $source", spans.any { it.line == last && it.kind == DroideHighlightKind.STRING })
         }
     }
@@ -80,7 +82,7 @@ class SyntaxRulesTest {
             Triple("elixir", "def a, do: 1", "do"), Triple("vim", "setlocal expandtab", "setlocal"), Triple("latex", "\\begin{document}", "begin"),
             Triple("kotlin", "data class A(val b: Int)", "data"), Triple("typescript", "type A = string | number", "type"),
             Triple("python", "match value:", "match"), Triple("javascript", "import a from 'b'", "from"),
-        )) assertKind(DroideHighlightKind.KEYWORD, language, source, word)
+        )) assertTrue("$language: $source", kind(language, source, word) in keywords)
         assertKind(DroideHighlightKind.TYPE, "typescript", "let a: string = b", "string")
         assertKind(DroideHighlightKind.STRING, "c", "#include <stdio.h>", "stdio")
     }
@@ -94,7 +96,37 @@ class SyntaxRulesTest {
             Triple("perl", "\$self = \$my", "self"), Triple("php", "\$class = 1", "class"), Triple("go", "class := 1", "class"),
             Triple("shell", "git add if", "if"), Triple("sql", "where t.order = 1", "order"), Triple("typescript", "const string = 1", "string"),
             Triple("rust", "let new = data", "new"), Triple("c", "int data;", "data"),
-        )) assertNotEquals("$language: $source", DroideHighlightKind.KEYWORD, kind(language, source, word))
+        )) assertFalse("$language: $source", kind(language, source, word) in keywords)
+    }
+
+    @Test fun wordsAreColoredByTheirRole() {
+        for ((language, source, expected) in listOf(
+            Triple("kotlin", "private fun a(): Int = if (b) return null else this", listOf("private" to DroideHighlightKind.LANGUAGE, "fun" to DroideHighlightKind.KEYWORD,
+                "if" to DroideHighlightKind.CONTROL, "return" to DroideHighlightKind.CONTROL, "null" to DroideHighlightKind.LANGUAGE, "else" to DroideHighlightKind.CONTROL,
+                "this" to DroideHighlightKind.CONSTANT, "Int" to DroideHighlightKind.TYPE)),
+            Triple("java", "import a.B; static int c = MAX_SIZE;", listOf("import" to DroideHighlightKind.CONTROL, "static" to DroideHighlightKind.LANGUAGE,
+                "int" to DroideHighlightKind.TYPE, "MAX_SIZE" to DroideHighlightKind.CONSTANT)),
+            Triple("python", "class Shop:\n  LIMIT = not True", listOf("class" to DroideHighlightKind.KEYWORD, "Shop" to DroideHighlightKind.TYPE,
+                "LIMIT" to DroideHighlightKind.CONSTANT, "not" to DroideHighlightKind.LANGUAGE, "True" to DroideHighlightKind.LANGUAGE)),
+            Triple("c", "#include <a.h>\nstruct point p; char b;", listOf("include" to DroideHighlightKind.CONTROL, "point" to DroideHighlightKind.TYPE, "char" to DroideHighlightKind.KEYWORD)),
+            Triple("rust", "let v = vec![1]; println!(\"a\"); if a != b {}", listOf("vec" to DroideHighlightKind.FUNCTION, "println" to DroideHighlightKind.FUNCTION, "a !=" to null)),
+            Triple("ruby", "class Shop\n  @name = nil", listOf("Shop" to DroideHighlightKind.TYPE, "@name" to null, "nil" to DroideHighlightKind.LANGUAGE)),
+            Triple("typescript", "let a: URL = b as URL", listOf("URL" to DroideHighlightKind.TYPE)),
+            Triple("sql", "SELECT a FROM b WHERE c IS NULL", listOf("SELECT" to DroideHighlightKind.KEYWORD, "FROM" to DroideHighlightKind.KEYWORD, "NULL" to DroideHighlightKind.LANGUAGE)),
+            Triple("json", "{\"a\": true}", listOf("\"a\"" to DroideHighlightKind.PROPERTY, "true" to DroideHighlightKind.LANGUAGE)),
+        )) for ((word, kind) in expected) assertKind(kind, language, source, word)
+    }
+
+    @Test fun bracketPairsShareAColorThatFollowsTheirDepth() {
+        fun brackets(source: String, language: String = "kotlin") = DroideSyntaxSemanticEngine.highlight(source, language).spans
+            .filter { it.kind in DroideHighlightKind.BRACKET_1..DroideHighlightKind.BRACKET_3 }.joinToString("") { it.kind.name.takeLast(1) }
+        assertEquals("1221", brackets("{(a)}")); assertEquals("123321", brackets("[({b})]")); assertEquals("12311321", brackets("a[b(c{d[e]f})]"))
+        assertEquals("Depth continues on the next line", "1221", brackets("{\n  b()\n}"))
+        assertEquals("Text and comments do not count", "11", brackets("(\"}])\" /* ( */ + ')')"))
+        assertEquals("A stray closing bracket stays plain", "11", brackets(")]}(a)"))
+        assertEquals("An unclosed bracket does not shift the block around it", "12111", brackets("{(a}(b)"))
+        assertEquals("1221", brackets("{\"a\": [1]}", "json"))
+        assertEquals("Hostile depth stays bounded", 128, brackets("(".repeat(5_000)).length)
     }
 
     @Test fun textContinuesOnlyWhileItsLinesEndWithABackslash() {
@@ -105,38 +137,38 @@ class SyntaxRulesTest {
         )) {
             assertKind(DroideHighlightKind.STRING, language, source, "two")
             val spans = DroideSyntaxSemanticEngine.highlight(source, language).spans
-            assertTrue(source, spans.any { it.line == 2 && it.kind == DroideHighlightKind.KEYWORD })
+            assertTrue(source, spans.any { it.line == 2 && it.kind in keywords })
         }
         assertKind(DroideHighlightKind.KEYWORD, "c", "char *a = \"one\\\ntwo\nint b;", "int")
         assertKind(DroideHighlightKind.KEYWORD, "c", "char *a = \"one\nint b;", "int")
-        assertKind(DroideHighlightKind.KEYWORD, "java", "a = \"C:\\\\\";\nint b;", "int")
+        assertKind(DroideHighlightKind.TYPE, "java", "a = \"C:\\\\\";\nint b;", "int")
     }
 
     @Test fun unfinishedOrShiftedHeredocsStayCode() {
-        assertKind(DroideHighlightKind.KEYWORD, "shell", "echo \$((1 << a))\nexport b=1", "export")
-        assertKind(DroideHighlightKind.KEYWORD, "shell", "cat <<EOF\nexport b=1", "export")
+        assertKind(DroideHighlightKind.CONTROL, "shell", "echo \$((1 << a))\nexport b=1", "export")
+        assertKind(DroideHighlightKind.CONTROL, "shell", "cat <<EOF\nexport b=1", "export")
         assertKind(DroideHighlightKind.KEYWORD, "ruby", "list <<ITEM\ndef b", "def")
         assertKind(DroideHighlightKind.NUMBER, "javascript", "a = b / 2 / c", "2")
         assertKind(null, "react", "<br />after", "after")
-        assertKind(DroideHighlightKind.OPERATOR, "javascript", "/> </div>", "> <")
+        assertKind(null, "javascript", "/> </div>", "> <")
     }
 
     @Test fun aLongFileGivesUpPunctuationBeforeWordsAndText() {
         fun spans(lines: Int) = DroideSyntaxSemanticEngine.highlight((1..lines).joinToString("\n") { "val a$it = f(b[0], \"text\").c()" }, "kotlin").spans
         val short = spans(1_000)
-        assertTrue(short.any { it.line == 999 && it.kind == DroideHighlightKind.OPERATOR })
+        assertTrue(short.any { it.line == 999 && it.kind.isMark })
 
         val long = spans(4_000)
         val last = long.filter { it.line == 3_999 }.map { it.kind }
         assertTrue(last.toString(), last.containsAll(listOf(DroideHighlightKind.KEYWORD, DroideHighlightKind.STRING, DroideHighlightKind.FUNCTION)))
-        assertFalse(long.any { it.kind == DroideHighlightKind.OPERATOR })
+        assertFalse(long.any { it.kind.isMark })
         assertEquals(long.sortedWith(compareBy({ it.line }, { it.start })), long)
 
         assertEquals(DroideSyntaxSemanticEngine.MAX_HIGHLIGHT_SPANS, spans(30_000).size)
     }
 
     @Test(timeout = 20_000) fun hostileLinesStayLinear() {
-        val pieces = listOf("/[", "<<A", "%(", "in ", "= any ", "`", "'", "\"", "#", "R\"", "'\\", "qw(", "~r", "=> `", "$", "\\", "@'", "[[", "((")
+        val pieces = listOf("/[", "<<A", "%(", "in ", "= any ", "`", "'", "\"", "#", "R\"", "'\\", "qw(", "~r", "=> `", "$", "\\", "@'", "[[", "((", "= <a ", "= <a{", "<a>", "= <a>(", "= <a<", "{(}")
         for (language in LanguageRegistry.all.map { it.id } - setOf("batch", "goose", "ini")) for (piece in pieces) {
             DroideSyntaxSemanticEngine.highlight(piece.repeat(40_000), language)
             DroideSyntaxSemanticEngine.highlight((0 until 3_000).joinToString("\n") { "$piece$it" }, language)

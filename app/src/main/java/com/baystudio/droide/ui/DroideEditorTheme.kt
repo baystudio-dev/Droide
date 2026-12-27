@@ -1,11 +1,14 @@
 package com.baystudio.droide.ui
 
 import androidx.compose.ui.graphics.toArgb
+import com.baystudio.droide.core.DroideHighlightKind
 import com.baystudio.droide.core.DroideThemeSnapshot
 import com.baystudio.droide.core.ThemeContrastPolicy
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 
- 
+/** Color slots above the editor's own, one for each kind of token. */
+internal val DroideHighlightKind.colorId: Int get() = 256 + ordinal
+
 internal class DroideEditorColorScheme(snapshot: DroideThemeSnapshot, backdrop: Boolean = false) : EditorColorScheme(snapshot.editor.isDark) {
     init {
         val editor = snapshot.editor
@@ -25,17 +28,7 @@ internal class DroideEditorColorScheme(snapshot: DroideThemeSnapshot, backdrop: 
         setColor(SNIPPET_BACKGROUND_INACTIVE, ThemeContrastPolicy.withAlpha(snippetAccent, 0x12))
         setColor(SELECTION_INSERT, ui.primary.toArgb())
         setColor(SELECTION_HANDLE, ui.primary.toArgb())
-        setColor(KEYWORD, editor.keyword)
-        setColor(COMMENT, editor.comment)
-        setColor(LITERAL, editor.literal)
-        setColor(OPERATOR, editor.operator)
-        setColor(FUNCTION_NAME, editor.function)
-        setColor(IDENTIFIER_NAME, editor.type)
-        setColor(IDENTIFIER_VAR, editor.variable)
-        setColor(ANNOTATION, editor.type)
-        setColor(HTML_TAG, editor.keyword)
-        setColor(ATTRIBUTE_NAME, editor.function)
-        setColor(ATTRIBUTE_VALUE, editor.literal)
+        for (kind in DroideHighlightKind.entries) setColor(kind.colorId, editor.color(kind))
         setColor(COMPLETION_WND_BACKGROUND, ui.surface2.toArgb())
         setColor(COMPLETION_WND_CORNER, ui.surface2.toArgb())
         setColor(COMPLETION_WND_TEXT_PRIMARY, ui.text.toArgb())

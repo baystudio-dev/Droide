@@ -61,7 +61,7 @@ class LuauLanguageSupportTest {
             assertTrue(Triple(2, "local", DroideHighlightKind.KEYWORD) in marks)
             assertTrue(Triple(3, "[==[ a ]] b", DroideHighlightKind.STRING) in marks)
             assertTrue(Triple(4, "end ]==]", DroideHighlightKind.STRING) in marks)
-            assertTrue(Triple(4, "return", DroideHighlightKind.KEYWORD) in marks)
+            assertTrue(Triple(4, "return", DroideHighlightKind.CONTROL) in marks)
             assertTrue(Triple(5, "-- [[ short", DroideHighlightKind.COMMENT) in marks)
             assertTrue(Triple(6, "local", DroideHighlightKind.KEYWORD) in marks)
             assertTrue(marks.none { it.first == 6 && it.third == DroideHighlightKind.STRING })
@@ -73,26 +73,27 @@ class LuauLanguageSupportTest {
         val marks = marks("luau", source)
         assertTrue(Triple(0, "`Skor {aku.score} \uD83D\uDD25`", DroideHighlightKind.STRING) in marks)
         assertTrue(Triple(1, "local", DroideHighlightKind.KEYWORD) in marks)
-        assertTrue(Triple(2, "return", DroideHighlightKind.KEYWORD) in marks)
+        assertTrue(Triple(2, "return", DroideHighlightKind.CONTROL) in marks)
     }
 
     @Test fun ordinaryNamesAreNotKeywords() {
         for (language in listOf("lua", "luau")) {
             assertEquals(DroideHighlightKind.FUNCTION, kind(language, "local part = Instance.new(\"Part\")", "new"))
             for (name in listOf("data", "class", "module", "object", "from")) assertNull(name, kind(language, "local $name = 1", name))
-            for (word in listOf("and", "or", "not", "nil", "self", "repeat", "until", "elseif"))
-                assertEquals(word, DroideHighlightKind.KEYWORD, kind(language, "x $word y", word))
+            for (word in listOf("and", "or", "not", "nil")) assertEquals(word, DroideHighlightKind.LANGUAGE, kind(language, "x $word y", word))
+            for (word in listOf("repeat", "until", "elseif")) assertEquals(word, DroideHighlightKind.CONTROL, kind(language, "x $word y", word))
+            assertEquals(DroideHighlightKind.CONSTANT, kind(language, "x self y", "self"))
         }
-        assertEquals(DroideHighlightKind.KEYWORD, kind("lua", "goto done", "goto"))
+        assertEquals(DroideHighlightKind.CONTROL, kind("lua", "goto done", "goto"))
         assertNull(kind("luau", "local goto = 1", "goto"))
     }
 
     @Test fun contextualWordsAreKeywordsOnlyAsStatements() {
         val keyword = DroideHighlightKind.KEYWORD
         assertEquals(keyword, kind("luau", "type Player = { name: string }", "type"))
-        assertEquals(keyword, kind("luau", "export type Player = {}", "export"))
+        assertEquals(DroideHighlightKind.CONTROL, kind("luau", "export type Player = {}", "export"))
         assertEquals(keyword, kind("luau", "export type Player = {}", "type"))
-        assertEquals(keyword, kind("luau", "    if v == 2 then continue end", "continue"))
+        assertEquals(DroideHighlightKind.CONTROL, kind("luau", "    if v == 2 then continue end", "continue"))
         assertEquals(keyword, kind("luau", "const limit = 3", "const"))
         assertEquals(DroideHighlightKind.FUNCTION, kind("luau", "if type(x) == \"table\" then", "type"))
         for (line in listOf("if event.type then", "local type = 1", "if type and x then", "return type"))

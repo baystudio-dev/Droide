@@ -203,22 +203,8 @@ internal class DroideEditorHighlightController(
         val from = span.start.coerceIn(0, lineLength)
         val to = span.end.coerceIn(from, lineLength)
         if (to <= from) return
-        val color = when (span.kind) {
-            DroideHighlightKind.NORMAL -> EditorColorScheme.TEXT_NORMAL
-            DroideHighlightKind.KEYWORD -> EditorColorScheme.KEYWORD
-            DroideHighlightKind.COMMENT -> EditorColorScheme.COMMENT
-            DroideHighlightKind.STRING, DroideHighlightKind.NUMBER, DroideHighlightKind.REGEXP -> EditorColorScheme.LITERAL
-            DroideHighlightKind.OPERATOR -> EditorColorScheme.OPERATOR
-            DroideHighlightKind.FUNCTION -> EditorColorScheme.FUNCTION_NAME
-            DroideHighlightKind.TYPE -> EditorColorScheme.IDENTIFIER_NAME
-            DroideHighlightKind.VARIABLE -> EditorColorScheme.IDENTIFIER_VAR
-            DroideHighlightKind.ANNOTATION -> EditorColorScheme.ANNOTATION
-            DroideHighlightKind.TAG -> EditorColorScheme.HTML_TAG
-            DroideHighlightKind.ATTRIBUTE, DroideHighlightKind.CSS_PROPERTY -> EditorColorScheme.ATTRIBUTE_NAME
-            DroideHighlightKind.PROPERTY -> EditorColorScheme.ATTRIBUTE_VALUE
-        }
         val style = TextStyle.makeStyle(
-            color,
+            span.kind.colorId,
             0,
             span.bold,
             span.italic || span.kind == DroideHighlightKind.COMMENT,

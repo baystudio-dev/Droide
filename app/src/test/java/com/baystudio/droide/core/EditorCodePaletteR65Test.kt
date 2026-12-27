@@ -10,24 +10,28 @@ class EditorCodePaletteR65Test {
     private fun palette(background: Int = bg, foreground: Int = fg, overrides: Map<String, Int> = emptyMap()) =
         EditorCodePalette.create(background, foreground, primary, overrides::get)
     private fun readable(p: DroideEditorPalette, background: Int = p.background) {
-        listOf(p.keyword, p.comment, p.literal, p.operator, p.function, p.type, p.variable).forEach {
+        DroideHighlightKind.entries.map(p::color).forEach {
             assertTrue("${it.toUInt().toString(16)} against ${background.toUInt().toString(16)}", ThemeContrastPolicy.contrast(background, it) >= 4.5)
         }
     }
     @Test fun darkSurfaceAndForegroundAreNotReplaced() { val p = palette(); assertEquals(bg, p.background); assertEquals(fg, p.foreground); assertTrue(p.isDark) }
-    @Test fun darkKeywordsUseScreenshotInspiredPink() { assertEquals(0xFFF44761.toInt(), palette().keyword) }
-    @Test fun darkEntitiesUsePurple() { val p = palette(); assertEquals(0xFFC79BF2.toInt(), p.function); assertEquals(p.function, p.type) }
-    @Test fun darkLiteralsUseBlue() { assertEquals(0xFF79C0FF.toInt(), palette().literal) }
-    @Test fun normalIdentifiersUseActualForeground() { assertEquals(fg, palette().variable) }
-    @Test fun operatorsFollowKeywordRole() { assertEquals(palette().keyword, palette().operator) }
-    @Test fun commentsAndDefaultGutterAreReadableGray() { val p = palette(); assertEquals(0xFF8B949E.toInt(), p.comment); assertEquals(p.comment, p.lineNumber); assertTrue(ThemeContrastPolicy.contrast(bg, p.comment) >= 4.5) }
+    @Test fun eachRoleHasItsOwnColor() {
+        val roles = listOf(DroideHighlightKind.KEYWORD, DroideHighlightKind.CONTROL, DroideHighlightKind.LANGUAGE, DroideHighlightKind.CONSTANT, DroideHighlightKind.STRING,
+            DroideHighlightKind.NUMBER, DroideHighlightKind.FUNCTION, DroideHighlightKind.TYPE, DroideHighlightKind.PARAMETER, DroideHighlightKind.TAG, DroideHighlightKind.TAG_MARK,
+            DroideHighlightKind.ATTRIBUTE, DroideHighlightKind.COMMENT, DroideHighlightKind.BRACKET_1, DroideHighlightKind.BRACKET_2, DroideHighlightKind.BRACKET_3)
+        for (p in listOf(palette(), palette(0xFFFFFFFF.toInt(), 0xFF24292F.toInt()))) assertEquals(roles.size, roles.map(p::color).toSet().size)
+        assertEquals(0xFFFF7B72.toInt(), palette().color(DroideHighlightKind.KEYWORD)); assertEquals(0xFFA5D6FF.toInt(), palette().color(DroideHighlightKind.STRING))
+        assertEquals(0xFFB5CEA8.toInt(), palette().color(DroideHighlightKind.NUMBER)); assertEquals(0xFF4EC9B0.toInt(), palette().color(DroideHighlightKind.TYPE))
+    }
+    @Test fun namesAndOperatorsUseActualForeground() { for (kind in listOf(DroideHighlightKind.NORMAL, DroideHighlightKind.VARIABLE, DroideHighlightKind.OPERATOR)) assertEquals(fg, palette().color(kind)) }
+    @Test fun commentsAndDefaultGutterAreReadableGray() { val p = palette(); val comment = p.color(DroideHighlightKind.COMMENT); assertEquals(0xFF8B949E.toInt(), comment); assertEquals(comment, p.lineNumber); assertTrue(ThemeContrastPolicy.contrast(bg, comment) >= 4.5) }
     @Test fun darkAllDefaultTextRolesMeetContrast() { readable(palette()) }
     @Test fun darkCurrentLineTextRolesMeetContrast() { readable(palette(), 0xFF1E1F26.toInt()) }
-    @Test fun lightRetainsLightBranch() { val p = palette(0xFFF6F8FA.toInt(), 0xFF24292F.toInt()); assertFalse(p.isDark); assertEquals(0xFFCF222E.toInt(), p.keyword); assertEquals(0xFF0A3069.toInt(), p.literal); readable(p) }
+    @Test fun lightRetainsLightBranch() { val p = palette(0xFFF6F8FA.toInt(), 0xFF24292F.toInt()); assertFalse(p.isDark); assertEquals(0xFFCF222E.toInt(), p.color(DroideHighlightKind.KEYWORD)); assertEquals(0xFF0A3069.toInt(), p.color(DroideHighlightKind.STRING)); readable(p) }
     @Test fun customDarkSurfaceDoesNotBecomeReferenceSurface() { val p = palette(0xFF001122.toInt()); assertEquals(0xFF001122.toInt(), p.background); readable(p) }
     @Test fun customLightSurfaceDoesNotBecomeDark() { val p = palette(0xFFFFF0D0.toInt(), 0xFF17181D.toInt()); assertFalse(p.isDark); assertEquals(0xFFFFF0D0.toInt(), p.background); readable(p) }
-    @Test fun customForegroundRemainsAuthoritativeForIdentifiers() { val p = palette(foreground = 0xFFFFFFCC.toInt()); assertEquals(0xFFFFFFCC.toInt(), p.foreground); assertEquals(p.foreground, p.variable) }
-    @Test fun midtoneSurfaceCorrectsUnusableDefaults() { val background = 0xFF777777.toInt(); val p = palette(background, ThemeContrastPolicy.bestMonochromeForeground(background)); readable(p); assertNotEquals(0xFFF44761.toInt(), p.keyword) }
+    @Test fun customForegroundRemainsAuthoritativeForIdentifiers() { val p = palette(foreground = 0xFFFFFFCC.toInt()); assertEquals(0xFFFFFFCC.toInt(), p.foreground); assertEquals(p.foreground, p.color(DroideHighlightKind.VARIABLE)) }
+    @Test fun midtoneSurfaceCorrectsUnusableDefaults() { val background = 0xFF777777.toInt(); val p = palette(background, ThemeContrastPolicy.bestMonochromeForeground(background)); readable(p); assertNotEquals(0xFFFF7B72.toInt(), p.color(DroideHighlightKind.KEYWORD)) }
     @Test fun sweepBackgroundsNeverProducesLowContrastDefaultSyntax() { for (r in 0..255 step 51) for (g in 0..255 step 51) for (b in 0..255 step 51) { val c = (0xFF shl 24) or (r shl 16) or (g shl 8) or b; readable(palette(c, ThemeContrastPolicy.bestMonochromeForeground(c))) } }
     @Test fun explicitGutterColorsArePreservedEvenWhenUserChoosesLowContrast() { val p = palette(overrides = mapOf("editorLineNumber.foreground" to bg, "editorLineNumber.activeForeground" to 0xFFBBCCDD.toInt())); assertEquals(bg, p.lineNumber); assertEquals(0xFFBBCCDD.toInt(), p.activeLineNumber) }
     @Test fun explicitSelectionAndCurrentLineRemainExact() { val p = palette(overrides = mapOf("editor.selectionBackground" to 0x12345678, "editor.lineHighlightBackground" to 0x23456789)); assertEquals(0x12345678, p.selection); assertEquals(0x23456789, p.currentLine) }

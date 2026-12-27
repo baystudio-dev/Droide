@@ -64,9 +64,21 @@ class DroideSyntaxSemanticEngineTest {
         )
         assertEquals(DroideHighlightKind.FUNCTION, result.spans.first { !it.semantic && it.start == 0 && it.end == 3 }.kind)
         val semantic = result.spans.first { it.semantic && it.start == 0 && it.end == 3 }
-        assertEquals(DroideHighlightKind.VARIABLE, semantic.kind)
+        assertEquals(DroideHighlightKind.PARAMETER, semantic.kind)
         assertTrue(semantic.bold)
         assertTrue(semantic.strike)
+    }
+
+    @Test fun languageServersAndTheLocalScannerAgreeOnWords() {
+        val source = "private fun a() = if (b) this.c else D.E"
+        fun token(word: String, type: String) = LspSemanticToken(0, source.indexOf(word), word.length, type)
+        val result = DroideSyntaxSemanticEngine.highlight(source, "kotlin", listOf(token("private", "modifier"), token("fun", "keyword"), token("if", "keyword"),
+            token("this", "keyword"), token("c ", "property").copy(length = 1), token("E", "enumMember")))
+        for (word in listOf("private", "fun", "if", "this")) {
+            val kinds = result.spans.filter { it.start == source.indexOf(word) }.map { it.kind }
+            assertEquals(word, 2, kinds.size); assertEquals(word, kinds[0], kinds[1])
+        }
+        assertEquals(listOf(DroideHighlightKind.VARIABLE, DroideHighlightKind.CONSTANT), result.spans.filter { it.semantic }.takeLast(2).map { it.kind })
     }
 
     @Test fun oversizedDocumentsSkipLocalHighlightingSafely() {

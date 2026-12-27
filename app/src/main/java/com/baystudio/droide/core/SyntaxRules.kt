@@ -27,11 +27,14 @@ internal class SyntaxRules(
     types: String = "",
     val ignoreCase: Boolean = false,
     val capitalTypes: Boolean = true,
+    /** Whether a name such as `MAX_SIZE` stands for a fixed value. */
+    val constants: Boolean = capitalTypes,
     /** A heredoc opener. Group 1 is not empty when the end may be indented and group 2 names the end. */
     val heredoc: Regex? = null,
     /** Lines that start a documentation block, and the start of the line that ends it. */
     val documentation: Pair<String, String>? = null,
     val regex: Boolean = false,
+    val jsx: Boolean = false,
     /** Characters besides letters, digits, `_` and `$` inside a name. */
     val nameChars: String = "",
 ) {
@@ -49,6 +52,31 @@ internal class SyntaxRules(
     companion object {
         private val cache = ConcurrentHashMap<String, SyntaxRules>()
         fun of(languageId: String): SyntaxRules = cache.getOrPut(languageId) { create(languageId) }
+
+        private val CONTROL = split("as assert await begin break case catch continue co_await co_return co_yield default defer delete do done elif else elseif elsif end ensure esac " +
+            "except export fallthrough fi finally for foreach from goto guard if import in include include_once loop match new next of pass raise redo repeat require " +
+            "require_once require_relative rescue rethrow retry return select switch then throw try unless until using when while with yield")
+        private val LANGUAGE = split("abstract and async extends false final implements inf instanceof internal is mut nan nil no none not null nullptr open or orelse override private " +
+            "protected public readonly sealed sizeof static true typeof undefined virtual xor yes \$false \$null \$true")
+        private val OWN_NAMES = split("cls self super this \$this")
+        private val PRIMITIVES = split("bool boolean byte char complex128 complex64 decimal double f32 f64 float float32 float64 i128 i16 i32 i64 i8 int int16 int32 int64 int8 isize long " +
+            "object rune sbyte short string str u128 u16 u32 u64 u8 uint uint16 uint32 uint64 uint8 uintptr ulong ushort usize void")
+        /** VS Code keeps these words the color of a declaration. */
+        private val PLAIN_PRIMITIVES = setOf("c", "cpp", "csharp", "objectivec", "javascript", "typescript", "react")
+
+        /** Splits the words of a language the way VS Code colors them. SQL and Docker keep one color for their commands. */
+        fun keywordKind(word: String, languageId: String = ""): DroideHighlightKind {
+            val key = word.lowercase()
+            return when {
+                key in OWN_NAMES -> DroideHighlightKind.CONSTANT
+                key in LANGUAGE -> DroideHighlightKind.LANGUAGE
+                languageId == "sql" || languageId == "dockerfile" -> DroideHighlightKind.KEYWORD
+                key in CONTROL || key.length > 4 && key.startsWith("end") -> DroideHighlightKind.CONTROL
+                word in PRIMITIVES && languageId !in PLAIN_PRIMITIVES -> DroideHighlightKind.TYPE
+                else -> DroideHighlightKind.KEYWORD
+            }
+        }
+
         private fun split(words: String) = words.split(' ').filterTo(HashSet()) { it.isNotEmpty() }
 
         private val HASH = listOf("#")
@@ -68,11 +96,11 @@ internal class SyntaxRules(
         private fun create(id: String): SyntaxRules = when (id) {
             "python" -> SyntaxRules("and as assert async await break class cls continue def del elif else except False finally for from global if import in is " +
                 "lambda None nonlocal not or pass raise return self True try while with yield", HASH, NONE,
-                triples = listOf("\"\"\"", "'''"), soft = "match case type", capitalTypes = false)
-            "javascript" -> SyntaxRules(JS_WORDS, quotes = "\"'`", spanning = "`", soft = JS_SOFT, regex = true)
+                triples = listOf("\"\"\"", "'''"), soft = "match case type", capitalTypes = false, constants = true)
+            "javascript" -> SyntaxRules(JS_WORDS, quotes = "\"'`", spanning = "`", soft = JS_SOFT, regex = true, jsx = true)
             "typescript", "react", "vue", "svelte" -> SyntaxRules("$JS_WORDS enum implements interface private protected public readonly", quotes = "\"'`", spanning = "`",
                 soft = "$JS_SOFT abstract asserts declare infer is keyof module namespace out override satisfies type unique",
-                types = "any bigint boolean never number object string symbol unknown", regex = true)
+                types = "any bigint boolean never number object string symbol unknown", regex = true, jsx = id == "react")
             "go" -> SyntaxRules("any bool break byte case chan complex128 complex64 const continue default defer else error fallthrough false float32 float64 for func go goto " +
                 "if import int int16 int32 int64 int8 interface iota map nil package range return rune select string struct switch true type uint uint16 uint32 uint64 " +
                 "uint8 uintptr var", quotes = "\"`", chars = "'", spanning = "`", literal = "`")
@@ -104,7 +132,7 @@ internal class SyntaxRules(
                 comments = listOf("//", "#"), spanning = "\"'", heredoc = Regex("""(<<<)[ \t]*["']?([A-Za-z_]\w*)["']?[ \t]*$"""))
             "ruby" -> SyntaxRules("BEGIN END alias and attr_accessor attr_reader attr_writer begin break case class def defined? do else elsif end ensure extend false for if in " +
                 "include module next nil not or prepend private protected public raise redo require require_relative rescue retry return self super then true undef " +
-                "unless until when while yield", HASH, NONE, quotes = "\"'`", spanning = "\"'`", capitalTypes = false, regex = true,
+                "unless until when while yield", HASH, NONE, quotes = "\"'`", spanning = "\"'`", regex = true,
                 heredoc = Regex("""(?<![\w<])<<([~-]?)["']?([A-Z_][A-Z0-9_]+|(?<=[~-])\w+|(?<=[~-]["'])\w+)["']?"""), documentation = "=begin" to "=end")
             "swift" -> SyntaxRules("actor any Any as associatedtype async await break case catch class continue default defer deinit do dynamic else enum extension fallthrough false " +
                 "fileprivate final for func guard if import in init inout internal is let nil open override private protocol public repeat rethrows return self Self some " +

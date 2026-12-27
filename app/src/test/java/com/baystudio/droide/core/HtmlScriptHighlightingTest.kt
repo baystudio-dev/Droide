@@ -34,10 +34,12 @@ class HtmlScriptHighlightingTest {
             |})();""".trimMargin()
         val standalone = tokens(js, LanguageRegistry.forFile("web/game.js")!!.id)
         val embedded = tokens("<script>$js</script>", "html")
-        assertEquals("<script" to Kind.TAG, embedded.first())
-        assertEquals("</script" to Kind.TAG, embedded.last())
-        assertEquals(standalone, embedded.drop(1).dropLast(1))
-        for (keyword in listOf("const", "let", "if", "return")) assertTrue(keyword, keyword to Kind.KEYWORD in standalone)
+        assertEquals(listOf("<" to Kind.TAG_MARK, "script" to Kind.TAG, ">" to Kind.TAG_MARK), embedded.take(3))
+        assertEquals(listOf("</" to Kind.TAG_MARK, "script" to Kind.TAG, ">" to Kind.TAG_MARK), embedded.takeLast(3))
+        assertEquals(standalone, embedded.drop(3).dropLast(3))
+        for (keyword in listOf("const", "let")) assertTrue(keyword, keyword to Kind.KEYWORD in standalone)
+        for (keyword in listOf("if", "return")) assertTrue(keyword, keyword to Kind.CONTROL in standalone)
+        assertTrue("GRID_SIZE" to Kind.CONSTANT in standalone)
         assertTrue("20" to Kind.NUMBER in standalone)
         assertTrue("\"2d\"" to Kind.STRING in standalone)
         assertTrue("getContext" to Kind.FUNCTION in standalone)
@@ -63,13 +65,13 @@ class HtmlScriptHighlightingTest {
         assertTrue("getElementById" to Kind.FUNCTION in result)
         assertTrue("\"boardWrap\"" to Kind.STRING in result)
         assertEquals(listOf("class", "class", "id"), result.filter { it.second == Kind.ATTRIBUTE }.map { it.first })
-        assertEquals("</body" to Kind.TAG, result.last())
+        assertEquals("body" to Kind.TAG, result[result.size - 2])
     }
 
     @Test fun scriptTypeAndLangChooseTheLanguage() {
         val module = tokens("<script type=\"module\">import { start } from \"./game.js\";</script>", "html")
-        assertTrue("import" to Kind.KEYWORD in module)
-        assertTrue("from" to Kind.KEYWORD in module)
+        assertTrue("import" to Kind.CONTROL in module)
+        assertTrue("from" to Kind.CONTROL in module)
         assertTrue("let" to Kind.KEYWORD in tokens("<SCRIPT TYPE=text/javascript>let a = 1</SCRIPT>", "html"))
         assertTrue("var" to Kind.KEYWORD in tokens("<script type='text/javascript; charset=utf-8'>var a</script>", "html"))
 
@@ -81,8 +83,8 @@ class HtmlScriptHighlightingTest {
 
         val template = tokens("<script type=\"text/x-template\"><div class=\"a\">{{ msg }}</div></script>", "html")
         assertEquals(
-            listOf("<script" to Kind.TAG, "type" to Kind.ATTRIBUTE, "=" to Kind.OPERATOR,
-                "\"text/x-template\"" to Kind.STRING, "</script" to Kind.TAG),
+            listOf("<" to Kind.TAG_MARK, "script" to Kind.TAG, "type" to Kind.ATTRIBUTE, "\"text/x-template\"" to Kind.STRING, ">" to Kind.TAG_MARK,
+                "</" to Kind.TAG_MARK, "script" to Kind.TAG, ">" to Kind.TAG_MARK),
             template,
         )
 
@@ -102,7 +104,7 @@ class HtmlScriptHighlightingTest {
             |<script>const s = "</script><u lang="id">w</u>""".trimMargin()
         val result = tokens(html, "html")
         assertEquals(listOf("id", "class", "title", "lang"), result.filter { it.second == Kind.ATTRIBUTE }.map { it.first })
-        assertEquals(4, result.count { it == "</script" to Kind.TAG })
+        assertEquals(8, result.count { it == "script" to Kind.TAG })
         assertTrue("// note " to Kind.COMMENT in result)
     }
 

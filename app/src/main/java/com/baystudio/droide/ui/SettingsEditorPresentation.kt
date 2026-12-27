@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.baystudio.droide.R
 import com.baystudio.droide.core.CodeStyleDefaults
 import com.baystudio.droide.core.DroideEditorPalette
+import com.baystudio.droide.core.DroideHighlightKind
 import com.baystudio.droide.core.IndentStyle
 import com.baystudio.droide.core.ThemeManager
 import kotlinx.coroutines.Dispatchers
@@ -41,15 +42,15 @@ internal fun SettingsCodePreview(palette: DroideEditorPalette, defaults: CodeSty
     val inset = if (defaults.indentStyle == IndentStyle.TABS) defaults.tabWidth else defaults.indentSize
     val lines = remember(palette, inset) {
         listOf(buildAnnotatedString {
-            withStyle(SpanStyle(color = Color(palette.keyword))) { append("fun") }
+            withStyle(SpanStyle(color = Color(palette.color(DroideHighlightKind.KEYWORD)))) { append("fun") }
             append(" ")
-            withStyle(SpanStyle(color = Color(palette.function))) { append("main") }
+            withStyle(SpanStyle(color = Color(palette.color(DroideHighlightKind.FUNCTION)))) { append("main") }
             append("() {")
         }, buildAnnotatedString {
             append(" ".repeat(inset.coerceIn(1, 16)))
-            withStyle(SpanStyle(color = Color(palette.function))) { append("println") }
+            withStyle(SpanStyle(color = Color(palette.color(DroideHighlightKind.FUNCTION)))) { append("println") }
             append("(")
-            withStyle(SpanStyle(color = Color(palette.literal))) { append("\"Droide\"") }
+            withStyle(SpanStyle(color = Color(palette.color(DroideHighlightKind.STRING)))) { append("\"Droide\"") }
             append(")")
         }, buildAnnotatedString { append("}") })
     }
@@ -93,7 +94,7 @@ internal fun SettingsThemeChoices(themes: ThemeManager, currentName: String, ena
         value = withContext(Dispatchers.IO) {
             themes.list().map { theme ->
                 val snapshot = themes.buildSnapshot(theme)
-                theme.name to listOf(Color(snapshot.editor.background), snapshot.ui.text, snapshot.ui.primary, Color(snapshot.editor.function))
+                theme.name to listOf(Color(snapshot.editor.background), snapshot.ui.text, snapshot.ui.primary, Color(snapshot.editor.color(DroideHighlightKind.FUNCTION)))
             }
         }
     }

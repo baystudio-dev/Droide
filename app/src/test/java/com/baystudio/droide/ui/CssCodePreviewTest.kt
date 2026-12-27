@@ -27,12 +27,12 @@ class CssCodePreviewTest {
 
     @Test fun clippedStyleHunksAndReadPagesKeepOffsetsAndStopAtClosingTag() {
         val snippet = "    --bg-1: #0b1020;\r\n    color: var(--text);\r\n  }</STYLE><p title='😀'>Hello</p>"
-        assertEquals(listOf("--bg-1", "color"), properties(snippet, codeLanguage("game-ular.html")))
+        assertEquals(listOf("--bg-1", "color", "--text"), properties(snippet, codeLanguage("game-ular.html")))
         assertTrue(tokenizeCodePreview(snippet, "html").any {
             it.kind == Kind.ATTRIBUTE && snippet.substring(it.start, it.end) == "title"
         })
         val oneLine = "    color: var(--text);"
-        assertEquals(listOf("color"), properties(oneLine, "html"))
+        assertEquals(listOf("color", "--text"), properties(oneLine, "html"))
         assertEquals(listOf("background"), properties("background: #0b1020", "html"))
         assertTrue(DroideSyntaxSemanticEngine.highlight(oneLine, "html").spans.isEmpty())
         assertTrue(properties("<p>color: red;</p><script>const css = 'a { color: blue; }'</script>", "html").isEmpty())
@@ -73,7 +73,7 @@ class CssCodePreviewTest {
         val spans = tokenizeCodePreview(text, "json", embeddedStyle = stylePreviewLanguage("theme.css"))
         val properties = spans.filter { it.kind == Kind.CSS_PROPERTY }.map { text.substring(it.start, it.end) }
         assertEquals(listOf("content", "color"), properties)
-        assertTrue(spans.any { it.kind == Kind.NUMBER && text.substring(it.start, it.end) == "#fff" })
+        assertTrue(spans.any { it.kind == Kind.CSS_VALUE && text.substring(it.start, it.end) == "#fff" })
         assertTrue(spans.any { it.kind == Kind.COMMENT && text.substring(it.start, it.end) == """/* \u2605 */""" })
         assertTrue(spans.any { it.kind == Kind.STRING && text.substring(it.start, it.end) == "\"color: red;\"" })
         assertTrue(tokenizeCodePreview(text, "json").none { it.kind == Kind.CSS_PROPERTY })

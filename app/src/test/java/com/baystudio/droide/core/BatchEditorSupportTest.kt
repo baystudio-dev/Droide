@@ -26,7 +26,7 @@ class BatchEditorSupportTest {
                 {"name":"comment.line.config","match":"//.*"}]}""")
             val grammar = Registry().addGrammar(IGrammarSource.fromFile(file))
             val spans = renderActualGrammarTokens("key + bare // note", grammar)
-            assertEquals(listOf(DroideHighlightKind.PROPERTY, DroideHighlightKind.OPERATOR, DroideHighlightKind.COMMENT), spans.map { it.kind })
+            assertEquals(listOf(DroideHighlightKind.CSS_PROPERTY, DroideHighlightKind.OPERATOR, DroideHighlightKind.COMMENT), spans.map { it.kind })
             assertTrue(spans.none { 7 in it.start until it.end })
         } finally { file.delete() }
     }

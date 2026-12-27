@@ -12,9 +12,9 @@ internal fun styleArgumentSpans(text: String, json: List<CodePreviewSpan>, langu
     val result = ArrayList<CodePreviewSpan>(json.size)
     for ((index, span) in json.withIndex()) {
         if (result.size >= MAX_HIGHLIGHT_SPANS) break
-        val key = json.getOrNull(index - 2)
+        val key = json.getOrNull(index - 1)
         if (span.kind != DroideHighlightKind.STRING || key?.kind != DroideHighlightKind.PROPERTY ||
-            text[json[index - 1].start] != ':' || key.end - key.start < 2 ||
+            text.substring(key.end, span.start).trim() != ":" || key.end - key.start < 2 ||
             text.substring(key.start + 1, key.end - 1) !in sourceFields || text[span.start] != '"') {
             result += span
             continue

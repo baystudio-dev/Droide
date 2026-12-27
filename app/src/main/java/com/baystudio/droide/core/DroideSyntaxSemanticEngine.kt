@@ -2,7 +2,19 @@ package com.baystudio.droide.core
 
 enum class DroideHighlightKind {
     NORMAL, KEYWORD, COMMENT, STRING, NUMBER, OPERATOR, FUNCTION, TYPE, VARIABLE,
-    ANNOTATION, TAG, ATTRIBUTE, PROPERTY, REGEXP, CSS_PROPERTY,
+    ANNOTATION, TAG, ATTRIBUTE, PROPERTY, REGEXP, CSS_PROPERTY, CSS_VALUE, SELECTOR, PARAMETER,
+    /** Words that steer the program, such as `if`, `return` and `import`. */
+    CONTROL,
+    /** Built-in values, word operators and modifiers, such as `true`, `null`, `not` and `private`. */
+    LANGUAGE,
+    /** Names that never change their meaning, such as `this` and `MAX_SIZE`. */
+    CONSTANT,
+    /** `<`, `</`, `>` and `/>` around a tag. */
+    TAG_MARK,
+    BRACKET_1, BRACKET_2, BRACKET_3;
+
+    /** Marks give up their color first when a long file runs out of spans. */
+    val isMark: Boolean get() = this == OPERATOR || this >= TAG_MARK
 }
 
 data class DroideHighlightSpan(
@@ -32,9 +44,33 @@ internal class HighlightSpans(private val limit: Int, capacity: Int) : ArrayList
     override fun add(element: DroideHighlightSpan): Boolean {
         if (punctuation && size >= limit - 1) {
             punctuation = false
-            removeAll { it.kind == DroideHighlightKind.OPERATOR }
+            removeAll { it.kind.isMark }
         }
-        return (punctuation || element.kind != DroideHighlightKind.OPERATOR) && super.add(element)
+        return (punctuation || !element.kind.isMark) && super.add(element)
+    }
+}
+
+/** Colors each pair of brackets by its depth. A closing bracket without its partner stays plain. */
+internal class BracketPairs {
+    private val open = CharArray(128)
+    private var size = 0
+
+    fun kind(bracket: Char): DroideHighlightKind? {
+        val partner = when (bracket) { ')' -> '('; ']' -> '['; '}' -> '{'; else -> null }
+        if (partner == null) {
+            if (size == open.size) return null
+            open[size] = bracket
+            return colors[size++ % colors.size]
+        }
+        var at = size - 1
+        while (at >= 0 && open[at] != partner) at--
+        if (at < 0) return null
+        size = at
+        return colors[at % colors.size]
+    }
+
+    private companion object {
+        val colors = arrayOf(DroideHighlightKind.BRACKET_1, DroideHighlightKind.BRACKET_2, DroideHighlightKind.BRACKET_3)
     }
 }
 
@@ -60,6 +96,9 @@ object DroideSyntaxSemanticEngine {
         var delimiter: Delimiter? = null
         /** Text around `<?php ... ?>`. */
         var markup = false
+        val brackets = BracketPairs()
+        /** Open JSX elements. A value inside `{ }` can hold the next one. */
+        val jsx = ArrayDeque<JsxMarkup>()
     }
     private class Heredoc(val end: String, val indented: Boolean)
     private class Delimiter(val open: Char, val close: Char, var depth: Int = 1)
@@ -149,7 +188,7 @@ object DroideSyntaxSemanticEngine {
             val end = start + token.length
             if ((start > 0 && line[start].isLowSurrogate() && line[start - 1].isHighSurrogate()) ||
                 (end < contentLength && line[end].isLowSurrogate() && line[end - 1].isHighSurrogate())) continue
-            semanticSpan(token, start, end)?.let(overlay::add)
+            semanticSpan(token, line, start, end)?.let(overlay::add)
         }
         return if (overlay.isEmpty()) lexical else lexical.copy(spans = lexical.spans + overlay)
     }
@@ -210,7 +249,16 @@ object DroideSyntaxSemanticEngine {
         var command = true
         var loop = false
         var regexMisses = 0
+        // The name after `class`, `struct` and similar words.
+        var typeName = -1
         while (i < line.length && out.size < MAX_HIGHLIGHT_SPANS) {
+            val jsx = state.jsx.lastOrNull()
+            if (jsx != null && !jsx.inCode) {
+                i = jsx.scan(line, i, ::add)
+                if (jsx.ended) state.jsx.removeLast()
+                first = false
+                continue
+            }
             val ch = line[i]
             if (ch.isWhitespace()) { i++; continue }
             val leading = first
@@ -257,12 +305,13 @@ object DroideSyntaxSemanticEngine {
                 var j = i + 1; while (j < line.length && (line[j].isLetter() || line[j] == '@')) j++
                 add(i, j, DroideHighlightKind.KEYWORD); i = j; continue
             }
+            if (ch == '<' && rules.jsx && JsxMarkup.startsAt(line, i)) { state.jsx.addLast(JsxMarkup()); continue }
             if (ch == rules.directive && leading && rules.directives.isNotEmpty()) {
                 var a = i + 1; while (a < line.length && line[a] == ' ') a++
                 var b = a; while (b < line.length && isIdentifierPart(line[b])) b++
                 val word = line.substring(a, b)
                 if (word in rules.directives) {
-                    add(i, b, DroideHighlightKind.KEYWORD)
+                    add(i, b, DroideHighlightKind.CONTROL)
                     if (ch == '#' && word in freeTextDirectives) return
                     i = b
                     val open = line.indexOf('<', b)
@@ -307,7 +356,12 @@ object DroideSyntaxSemanticEngine {
                 }
                 if (i + 1 < line.length && isIdentifierStart(line[i + 1])) {
                     var j = i + 2; while (j < line.length && isIdentifierPart(line[j])) j++
-                    add(i, j, if (languageId == "objectivec") DroideHighlightKind.KEYWORD else DroideHighlightKind.ANNOTATION); i = j; continue
+                    when (languageId) {
+                        "objectivec" -> add(i, j, DroideHighlightKind.KEYWORD)
+                        "ruby", "perl" -> Unit
+                        else -> add(i, j, DroideHighlightKind.ANNOTATION)
+                    }
+                    i = j; continue
                 }
             }
             val opening = delimitedStart(line, i, languageId)
@@ -327,24 +381,39 @@ object DroideSyntaxSemanticEngine {
                     else isKeyword(line, i, j, word, k, rules, leading, languageId) &&
                         (languageId != "shell" || if (word == "in") loop else command)
                 when {
-                    keyword -> add(i, j, DroideHighlightKind.KEYWORD)
+                    keyword -> add(i, j, SyntaxRules.keywordKind(word, languageId))
                     ch == '$' && languageId != "javascript" && languageId != "typescript" && languageId != "react" -> Unit
-                    word in rules.types && isTypePosition(line, i) -> add(i, j, DroideHighlightKind.TYPE)
+                    word in rules.types && isTypePosition(line, i) || i == typeName -> add(i, j, DroideHighlightKind.TYPE)
                     languageId == "assembly" && leading && next != ':' -> add(i, j, DroideHighlightKind.KEYWORD)
                     next == '(' -> add(i, j, DroideHighlightKind.FUNCTION)
+                    languageId == "rust" && (line.startsWith("!(", j) || line.startsWith("![", j)) -> add(i, j, DroideHighlightKind.FUNCTION)
+                    ch.isUpperCase() && rules.constants && isConstantName(line, i, word) -> add(i, j, DroideHighlightKind.CONSTANT)
                     ch.isUpperCase() && rules.capitalTypes -> add(i, j, DroideHighlightKind.TYPE)
                     languageId == "luau" && isLuauType(line, i, word, next) -> add(i, j, DroideHighlightKind.TYPE)
                 }
                 command = keyword
-                if (keyword) loop = word == "for" || word == "case" || word == "select"
+                if (keyword) {
+                    loop = word == "for" || word == "case" || word == "select"
+                    if (word in typeWords) typeName = k
+                }
                 i = j; continue
             }
-            if (ch in "+-*/%=!<>:&|^~?.;,()[]{}") {
-                add(i, i + 1, DroideHighlightKind.OPERATOR)
-                if (ch in ";&|(){}!") command = true
+            if (ch in "()[]{}") {
+                state.brackets.kind(ch)?.let { add(i, i + 1, it) }
+                if (jsx != null && ch in "{}") jsx.brace(ch)
             }
+            if (ch in ";&|(){}!") command = true
             i++
         }
+    }
+
+    private val typeWords = setOf("class", "struct", "interface", "enum", "union", "trait", "protocol", "object", "record", "type", "typealias", "actor", "extension")
+
+    /** `MAX_SIZE`, but neither a type parameter such as `T` nor a type such as `URL` in `val a: URL`. */
+    private fun isConstantName(line: String, start: Int, word: String): Boolean {
+        if (word.length < 2 || word.any { it.isLowerCase() }) return false
+        val previous = previousVisible(line, start)
+        return previous < 0 || line[previous] != ':' && !(line[previous] == '<' && previous == start - 1)
     }
 
     private val freeTextDirectives = setOf("error", "warning", "region", "endregion", "pragma")
@@ -583,8 +652,8 @@ object DroideSyntaxSemanticEngine {
                 add(i, j, DroideHighlightKind.NUMBER); i = j
             } else if (line.startsWith("true", i) || line.startsWith("false", i) || line.startsWith("null", i)) {
                 val len = when { line.startsWith("false", i) -> 5; line.startsWith("true", i) -> 4; else -> 4 }
-                add(i, i + len, DroideHighlightKind.KEYWORD); i += len
-            } else { if (!ch.isWhitespace() && ch in "{}[],:" ) add(i, i + 1, DroideHighlightKind.OPERATOR); i++ }
+                add(i, i + len, DroideHighlightKind.LANGUAGE); i += len
+            } else { if (ch in "{}[]") state.brackets.kind(ch)?.let { add(i, i + 1, it) }; i++ }
         }
     }
 
@@ -629,7 +698,7 @@ object DroideSyntaxSemanticEngine {
         var hashes = trim
         while (hashes < line.length && line[hashes] == '#') hashes++
         if (hashes > trim && hashes - trim <= 6 && hashes < line.length && line[hashes].isWhitespace()) {
-            out += DroideHighlightSpan(lineIndex, trim, line.length, DroideHighlightKind.KEYWORD, bold = true)
+            out += DroideHighlightSpan(lineIndex, trim, line.length, DroideHighlightKind.CONSTANT, bold = true)
             return
         }
         var i = 0
@@ -644,9 +713,10 @@ object DroideSyntaxSemanticEngine {
         }
     }
 
-    private fun semanticSpan(token: LspSemanticToken, start: Int, end: Int): DroideHighlightSpan? {
+    private fun semanticSpan(token: LspSemanticToken, line: String, start: Int, end: Int): DroideHighlightSpan? {
         val kind = when (token.type) {
-            "keyword", "modifier" -> DroideHighlightKind.KEYWORD
+            "keyword" -> SyntaxRules.keywordKind(line.substring(start, end))
+            "modifier" -> DroideHighlightKind.LANGUAGE
             "comment" -> DroideHighlightKind.COMMENT
             "string" -> DroideHighlightKind.STRING
             "number" -> DroideHighlightKind.NUMBER
@@ -654,9 +724,11 @@ object DroideSyntaxSemanticEngine {
             "operator" -> DroideHighlightKind.OPERATOR
             "function", "method", "macro" -> DroideHighlightKind.FUNCTION
             "type", "class", "enum", "interface", "struct", "typeParameter", "namespace" -> DroideHighlightKind.TYPE
-            "property", "enumMember", "event", "tomlArrayKey", "tomlTableKey" -> DroideHighlightKind.PROPERTY
+            "tomlArrayKey", "tomlTableKey" -> DroideHighlightKind.PROPERTY
+            "enumMember" -> DroideHighlightKind.CONSTANT
             "decorator" -> DroideHighlightKind.ANNOTATION
-            "parameter", "variable", "label" -> DroideHighlightKind.VARIABLE
+            "parameter" -> DroideHighlightKind.PARAMETER
+            "property", "event", "variable", "label" -> DroideHighlightKind.VARIABLE
             else -> return null
         }
         val mods = token.modifiers

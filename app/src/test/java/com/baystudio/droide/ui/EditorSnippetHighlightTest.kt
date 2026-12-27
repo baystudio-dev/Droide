@@ -60,13 +60,13 @@ class EditorSnippetHighlightTest {
             editor.layout(0, 0, 480, 220)
             editor.setSelection(0, 5)
             controller.schedule(text, immediate = true)
-            awaitColor(0, EditorColorScheme.KEYWORD)
+            awaitColor(0, DroideHighlightKind.KEYWORD.colorId)
             response.complete(listOf(LspSemanticToken(0, 0, 3, "custom-unmapped"), LspSemanticToken(0, 4, 5, "function")))
-            awaitColor(4, EditorColorScheme.FUNCTION_NAME)
-            assertEquals(EditorColorScheme.KEYWORD, color(0))
-            assertEquals(EditorColorScheme.COMMENT, color(3, 1))
+            awaitColor(4, DroideHighlightKind.FUNCTION.colorId)
+            assertEquals(DroideHighlightKind.KEYWORD.colorId, color(0))
+            assertEquals(DroideHighlightKind.COMMENT.colorId, color(3, 1))
             assertEquals(EditorColorScheme.TEXT_NORMAL, color(3, 2))
-            assertEquals(EditorColorScheme.LITERAL, color(8, 2))
+            assertEquals(DroideHighlightKind.NUMBER.colorId, color(8, 2))
             assertEquals(EditorColorScheme.TEXT_NORMAL, color(0, 3))
             assertEquals(text, editor.text.toString())
             assertEquals(5, editor.cursor.left)
@@ -91,7 +91,7 @@ class EditorSnippetHighlightTest {
                     assertTrue("$name must not erase glyphs with role $role", alpha in 1..0x28)
                 }
                 assertEquals(snapshot.editor.foreground, scheme.getColor(EditorColorScheme.TEXT_NORMAL))
-                assertEquals(snapshot.editor.keyword, scheme.getColor(EditorColorScheme.KEYWORD))
+                assertEquals(snapshot.editor.color(DroideHighlightKind.KEYWORD), scheme.getColor(DroideHighlightKind.KEYWORD.colorId))
                 assertEquals(snapshot.editor.selection, scheme.getColor(EditorColorScheme.SELECTED_TEXT_BACKGROUND))
             }
         } finally { PathSecurity.deleteTreeNoFollow(root) }

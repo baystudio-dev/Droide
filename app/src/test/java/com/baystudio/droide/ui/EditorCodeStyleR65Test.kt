@@ -47,7 +47,7 @@ class EditorCodeStyleR65Test {
     }
     @Test fun lightSelectionStaysLightAndRestoresThroughManager() = fixture { manager, root ->
         manager.select("droide-light"); val theme = ThemeManager(root).snapshot(); assertFalse(theme.editor.isDark); assertEquals(0xFFF6F8FA.toInt(), theme.editor.background)
-        val scheme = DroideEditorColorScheme(theme); assertEquals(theme.editor.keyword, scheme.getColor(EditorColorScheme.KEYWORD))
+        val scheme = DroideEditorColorScheme(theme); assertEquals(theme.editor.color(DroideHighlightKind.KEYWORD), scheme.getColor(DroideHighlightKind.KEYWORD.colorId))
     }
     @Test fun customEditorSurfaceDoesNotRecolorPopupUi() = fixture { manager, root ->
         root.resolve(".droide/themes").mkdirs()
@@ -59,7 +59,8 @@ class EditorCodeStyleR65Test {
     }
     @Test fun soraSyntaxRolesUseSharedEditorPalette() = fixture { manager, _ ->
         val t = manager.snapshot(); val p = t.editor; val s = DroideEditorColorScheme(t)
-        mapOf(EditorColorScheme.KEYWORD to p.keyword, EditorColorScheme.COMMENT to p.comment, EditorColorScheme.LITERAL to p.literal, EditorColorScheme.OPERATOR to p.operator, EditorColorScheme.FUNCTION_NAME to p.function, EditorColorScheme.IDENTIFIER_NAME to p.type, EditorColorScheme.IDENTIFIER_VAR to p.variable, EditorColorScheme.ANNOTATION to p.type, EditorColorScheme.HTML_TAG to p.keyword, EditorColorScheme.ATTRIBUTE_NAME to p.function, EditorColorScheme.ATTRIBUTE_VALUE to p.literal).forEach { (role, color) -> assertEquals(color, s.getColor(role)) }
+        DroideHighlightKind.entries.forEach { assertEquals(it.name, p.color(it), s.getColor(it.colorId)); assertNotEquals(0, s.getColor(it.colorId)) }
+        assertEquals("No slot of the editor itself is reused", DroideHighlightKind.entries.size, DroideHighlightKind.entries.count { it.colorId > EditorColorScheme.MINIMAP_VIEWPORT_BORDER })
     }
     @Test fun mixedUnicodeContentSurvivesLayoutAndDraw() = fixture { manager, _ ->
         val e = editor(); try {

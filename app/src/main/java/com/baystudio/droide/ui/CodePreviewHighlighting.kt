@@ -148,18 +148,8 @@ internal fun colorizeCodePreview(code: String, spans: List<CodePreviewSpan>, pal
     if (spans.isEmpty()) AnnotatedString(code) else buildAnnotatedString {
         append(code)
         spans.forEach { span ->
-            val color = when (span.kind) {
-                DroideHighlightKind.NORMAL, DroideHighlightKind.VARIABLE -> palette.foreground
-                DroideHighlightKind.KEYWORD, DroideHighlightKind.TAG -> palette.keyword
-                DroideHighlightKind.COMMENT -> palette.comment
-                DroideHighlightKind.STRING, DroideHighlightKind.NUMBER, DroideHighlightKind.REGEXP -> palette.literal
-                DroideHighlightKind.OPERATOR -> palette.operator
-                DroideHighlightKind.FUNCTION, DroideHighlightKind.ANNOTATION, DroideHighlightKind.CSS_PROPERTY -> palette.function
-                DroideHighlightKind.TYPE -> palette.type
-                DroideHighlightKind.ATTRIBUTE, DroideHighlightKind.PROPERTY -> palette.literal
-            }
             if (span.start >= 0 && span.end <= code.length && span.start < span.end) {
-                addStyle(SpanStyle(color = Color(color),
+                addStyle(SpanStyle(color = Color(palette.color(span.kind)),
                     fontWeight = if (span.bold) FontWeight.Bold else null,
                     fontStyle = if (span.italic) FontStyle.Italic else null,
                     textDecoration = if (span.strike) TextDecoration.LineThrough else null), span.start, span.end)

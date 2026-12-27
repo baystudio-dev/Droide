@@ -14,6 +14,14 @@ Language registration, file artwork, syntax highlighting and local completion ar
 
 Local document analysis uses the current unsaved editor buffer. It is read-only, bounded to 256 Ki characters and 2,000 symbols/diagnostics, and never scans the project. Held navigation results are invalidated when their document changes or closes. Local INI/Properties checks cover the rules listed above; a clean result does not certify application configuration. Batch local support does not claim syntax validation. Explicit custom server declarations take precedence.
 
+## Code colors
+
+The editor, code in chat and diffs share one set of colors, taken from VS Code's default dark and light themes. Each theme in Droide chooses the background and text color; a code color with too little contrast on that background is adjusted. Themes cannot set individual code colors, and `tokenColors` in an imported theme are not used.
+
+A running language server refines the colors. Parameters, for example, get their own color only from its results.
+
+Markup in `.jsx`, `.tsx` and `.js` files is recognized where a value can start, so comparisons and type parameters such as `<T,>(x: T)` stay code.
+
 ## Files changed outside the editor
 
 Language servers learn about saves, agent edits, moves and deletions in Droide right away, from the exact paths. Changes from a terminal command, Git, a linked folder or an external agent are found by one check when that work finishes. While a command keeps running, returning to the editor also starts a check.

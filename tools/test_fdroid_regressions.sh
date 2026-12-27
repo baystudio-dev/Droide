@@ -89,6 +89,8 @@ suites=(
     core.GitSpecialFilesTest
     core.ProfessionalSmartTypingTest
     core.SyntaxRulesTest
+    core.JsxHighlightingTest
+    core.EditorCodePaletteR65Test
     core.DroideSyntaxSemanticEngineTest
     core.IniEditorSupportTest
     core.BatchEditorSupportTest

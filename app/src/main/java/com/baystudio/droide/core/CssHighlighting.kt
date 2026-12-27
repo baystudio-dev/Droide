@@ -6,11 +6,13 @@ import com.baystudio.droide.core.DroideSyntaxSemanticEngine.MAX_HIGHLIGHT_SPANS
 /** One scanner per stylesheet or style attribute. Columns always refer to the original UTF-16 line. */
 internal class CssHighlighting(dialect: String = "css") {
     private val lineComments = dialect == "scss" || dialect == "less"
+    private val less = dialect == "less"
     private var inComment = false
     private var continuedString: Char? = null
     private var parentheses = 0
     private var statementStart = true
     private var inValue = false
+    private val brackets = BracketPairs()
 
     fun scan(line: String, row: Int, out: MutableList<DroideHighlightSpan>, start: Int = 0, end: Int = line.length) {
         var i = start
@@ -56,16 +58,17 @@ internal class CssHighlighting(dialect: String = "css") {
                     statementStart = false
                     when {
                         i == from + 1 -> Kind.OPERATOR
-                        c == '#' && inValue -> Kind.NUMBER
-                        c == '@' || c == '!' -> Kind.KEYWORD
-                        c == '$' -> Kind.ANNOTATION
-                        else -> Kind.TYPE
+                        c == '#' && inValue -> Kind.CSS_VALUE
+                        c == '@' -> if (less && line.substring(from + 1, i) !in atRules) Kind.CSS_PROPERTY else Kind.CONTROL
+                        c == '!' -> Kind.KEYWORD
+                        c == '$' -> Kind.CSS_PROPERTY
+                        else -> Kind.SELECTOR
                     }
                 }
                 c == ':' && !inValue -> {
                     i = nameEnd(line, i + if (next == ':') 2 else 1, end)
                     statementStart = false
-                    Kind.KEYWORD
+                    Kind.SELECTOR
                 }
                 isNameChar(c) || c == '\\' -> {
                     i = nameEnd(line, i, end)
@@ -80,25 +83,20 @@ internal class CssHighlighting(dialect: String = "css") {
                     }
                     when {
                         i < end && line[i] == '(' -> Kind.FUNCTION
-                        c == '-' && next == '-' -> Kind.ANNOTATION
-                        inValue -> Kind.STRING
-                        else -> Kind.TAG
+                        c == '-' && next == '-' -> Kind.CSS_PROPERTY
+                        inValue -> Kind.CSS_VALUE
+                        else -> Kind.SELECTOR
                     }
                 }
                 else -> {
                     i++
-                    when (c) {
-                        '(' -> parentheses++
-                        ')' -> if (parentheses > 0) parentheses--
-                        '{', '}', ';' -> if (parentheses == 0) {
-                            statementStart = true
-                            inValue = false
-                            continue
-                        }
-                    }
-                    statementStart = false
-                    if (c !in "*+>~&=|/") continue
-                    Kind.OPERATOR
+                    if (c == '(') parentheses++
+                    if (c == ')' && parentheses > 0) parentheses--
+                    statementStart = c in "{};" && parentheses == 0
+                    if (statementStart) inValue = false
+                    if (c in "()[]{}") brackets.kind(c) ?: continue
+                    else if ((c == '*' || c == '&') && !inValue) Kind.SELECTOR
+                    else continue
                 }
             }
             out += DroideHighlightSpan(row, from, i, kind)
@@ -172,5 +170,10 @@ internal class CssHighlighting(dialect: String = "css") {
         if (i < end && line[i] == '%') return i + 1
         while (i < end && line[i].isLetter()) i++
         return i
+    }
+
+    private companion object {
+        /** In Less, `@` also starts a variable. */
+        val atRules = setOf("charset", "container", "font-face", "import", "keyframes", "-webkit-keyframes", "layer", "media", "namespace", "page", "plugin", "property", "supports")
     }
 }

@@ -141,13 +141,34 @@ object DeclarativeTextMateRegistry {
             fun matches(prefix: String) = scope == prefix || scope.startsWith(prefix + ".")
             val kind = when (scope.substringBefore('.')) {
                 "comment" -> return ScopeStyle(DroideHighlightKind.COMMENT, italic = true)
-                "keyword" -> if (matches("keyword.operator")) DroideHighlightKind.OPERATOR else DroideHighlightKind.KEYWORD
+                "keyword" -> when {
+                    matches("keyword.control") -> DroideHighlightKind.CONTROL
+                    matches("keyword.operator.expression") || matches("keyword.operator.new") -> DroideHighlightKind.LANGUAGE
+                    matches("keyword.operator") -> DroideHighlightKind.OPERATOR
+                    else -> DroideHighlightKind.KEYWORD
+                }
                 "string" -> if (matches("string.regexp")) DroideHighlightKind.REGEXP else DroideHighlightKind.STRING
-                "constant" -> if (matches("constant.numeric")) DroideHighlightKind.NUMBER else null
-                "storage" -> if (matches("storage.type")) DroideHighlightKind.TYPE else if (matches("storage.modifier")) DroideHighlightKind.KEYWORD else null
-                "variable" -> if (matches("variable.other.property")) DroideHighlightKind.PROPERTY else DroideHighlightKind.VARIABLE
+                "constant" -> when {
+                    matches("constant.numeric") -> DroideHighlightKind.NUMBER
+                    matches("constant.language") -> DroideHighlightKind.LANGUAGE
+                    matches("constant.other.caps") -> DroideHighlightKind.CONSTANT
+                    else -> null
+                }
+                "storage" -> when {
+                    matches("storage.type.primitive") || matches("storage.type.java") || matches("storage.type.groovy") -> DroideHighlightKind.TYPE
+                    matches("storage.type") -> DroideHighlightKind.KEYWORD
+                    matches("storage.modifier") -> DroideHighlightKind.LANGUAGE
+                    else -> null
+                }
+                "variable" -> when {
+                    matches("variable.language") || matches("variable.other.constant") || matches("variable.other.enummember") -> DroideHighlightKind.CONSTANT
+                    matches("variable.parameter") -> DroideHighlightKind.PARAMETER
+                    else -> DroideHighlightKind.VARIABLE
+                }
                 "support", "entity", "meta" -> when {
-                    matches("support.type.property-name") -> DroideHighlightKind.PROPERTY
+                    matches("support.type.property-name.json") -> DroideHighlightKind.PROPERTY
+                    matches("support.type.property-name") || matches("meta.object-literal.key") -> DroideHighlightKind.CSS_PROPERTY
+                    scope.endsWith(".css") && (matches("entity.other.attribute-name") || matches("entity.name.tag")) -> DroideHighlightKind.SELECTOR
                     matches("entity.other.attribute-name") -> DroideHighlightKind.ATTRIBUTE
                     matches("entity.name.decorator") || matches("meta.annotation") -> DroideHighlightKind.ANNOTATION
                     matches("entity.name.function") || matches("support.function") || matches("meta.function-call") -> DroideHighlightKind.FUNCTION
@@ -155,10 +176,10 @@ object DeclarativeTextMateRegistry {
                     matches("support.type") || matches("entity.name.type") || matches("entity.name.class") || matches("entity.name.section") -> DroideHighlightKind.TYPE
                     else -> null
                 }
-                "punctuation" -> { punctuation = true; null }
+                "punctuation" -> if (matches("punctuation.definition.tag")) DroideHighlightKind.TAG_MARK else { punctuation = true; null }
                 else -> null
             }
-            if (kind != null) return ScopeStyle(kind, bold = kind == DroideHighlightKind.KEYWORD)
+            if (kind != null) return ScopeStyle(kind)
         }
         return ScopeStyle(if (punctuation) DroideHighlightKind.OPERATOR else DroideHighlightKind.NORMAL)
     }
