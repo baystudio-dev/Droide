@@ -114,6 +114,24 @@ class SafOwnedRuntimeRegressionTest {
         f.sentinels()
     }
 
+    @Test(timeout = 30_000) fun emptiedFolderAlsoLeavesTheDeviceFolderAndANonEmptyOneStays(): Unit = runBlocking {
+        val f = fixture()
+        for (root in listOf(f.local, f.external)) {
+            root.resolve("old/inner").mkdirs()
+            root.resolve("kept/child.bin").apply { parentFile!!.mkdirs(); writeBytes(original) }
+        }
+        f.seed(mapOf("old" to "d", "old/inner" to "d", "kept" to "d", "kept/child.bin" to fingerprint(original)))
+        val mirror = f.mirror()
+        val repository = FileRepository(f.local, newFilePublisher = NewProjectFilePublisher.platform, participant = mirror.repositoryParticipant())
+        assertTrue(repository.deleteEmptyDirectory("old"))
+        assertFalse(repository.deleteEmptyDirectory("kept"))
+        assertFalse(f.local.resolve("old").exists()); assertFalse(f.external.resolve("old").exists())
+        mirror.refreshFromTree()
+        assertFalse(f.local.resolve("old").exists()); assertFalse(f.external.resolve("old").exists())
+        assertArrayEquals(original, f.external.resolve("kept/child.bin").readBytes())
+        f.sentinels()
+    }
+
     @Test(timeout = 30_000) fun uncertainSafDirectoryDeleteKeepsTreeAndDoesNotSwitchToLocalCustodyOrReplay(): Unit = runBlocking {
         val f = fixture()
         for (root in listOf(f.local, f.external)) {

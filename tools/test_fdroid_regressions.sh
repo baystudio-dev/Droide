@@ -109,7 +109,10 @@ suites=(
     ui.DeletedFoldersDialogTest
     core.DeletedFolderCleanupTest
     core.StorageRenumberingTest
+    core.WorkspaceAgentFolderPublicationTest
     core.WorkspaceDirectoryEventsTest
+    core.LocalMirrorRetainedIntegrationTest
+    core.FileRepositoryDeleteStageSelectionTest
     core.RootfsTarCompatibilityTest
     core.ProjectCopyRetirementTest
     core.SafOwnedRuntimeRegressionTest

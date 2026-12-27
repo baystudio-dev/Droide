@@ -192,4 +192,27 @@ class FileRepositoryDeleteStageSelectionTest {
         assertSame(failed, probe.receipt!!.failure)
         assertSame(failed, probe.outcome!!.failure)
     }
+
+    @Test fun emptyFoldersLeaveInOneStepWithoutADeletedFolderCopy() = runBlocking {
+        root.resolve("old/inner/deep").mkdirs()
+        val seen = mutableListOf<FileRepository.Mutation>()
+        val files = FileRepository(root, onMutation = { seen += it })
+        assertTrue(files.deleteEmptyDirectory("old"))
+        assertFalse(root.resolve("old").exists())
+        assertEquals(listOf<FileRepository.Mutation>(FileRepository.Mutation.Delete("old")), seen)
+        assertFalse(root.resolve(".droide").exists())
+        assertFalse("A missing folder is not an error", files.deleteEmptyDirectory("old"))
+    }
+
+    @Test fun aFolderWithAnyFileOrLinkIsNeverRemoved() = runBlocking {
+        root.resolve("old/inner").mkdirs()
+        val late = FileRepository(root, beforeMutation = { root.resolve("old/inner/late.txt").writeText("late") })
+        assertFalse(late.deleteEmptyDirectory("old"))
+        assertEquals("late", root.resolve("old/inner/late.txt").readText())
+        root.resolve("linked").mkdir()
+        Files.createSymbolicLink(root.resolve("linked/target").toPath(), root.resolve("old").toPath())
+        assertFalse(FileRepository(root).deleteEmptyDirectory("linked"))
+        assertEquals("late", root.resolve("linked/target/inner/late.txt").readText())
+        assertEquals("original sentinel", root.resolve("source.txt").readText())
+    }
 }

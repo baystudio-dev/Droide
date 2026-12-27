@@ -39,7 +39,7 @@ internal class LocalMirrorRetainedRefresh(
         val context = currentCoroutineContext()
         val canonical = snapshot(source)
         var copy = snapshot(working)
-        state = agree(state, canonical, copy)
+        state = reopen(agree(state, canonical, copy), canonical, copy)
 
         val directoriesByDepth = canonical.directories.groupBy { it.count { c -> c == '/' } }.toSortedMap()
         for (directories in directoriesByDepth.values) {
@@ -155,6 +155,30 @@ internal class LocalMirrorRetainedRefresh(
         directories.removeAll { !protected(it) && absent(source, it) && absent(copy, it) }
         if (files == state.baseline && directories == state.directoryHistory) return state
         return authority.commitWithHistory(state.revision, files, state.conflicts, directories)
+    }
+
+    /** Once its old files are gone from the project, a folder the CLI deleted is an ordinary folder for new entries. */
+    private fun reopen(
+        state: MirrorMetadataAuthority.State,
+        source: AnchoredWorkspaceTree.Snapshot,
+        copy: AnchoredWorkspaceTree.Snapshot,
+    ): MirrorMetadataAuthority.State {
+        val missing = state.directoryHistory.filterTo(hashSetOf()) { it in source.directories && absent(copy, it) && !protected(it) }
+        if (missing.isEmpty()) return state
+        val history = history(state)
+        val renewed = hashSetOf<String>()
+        for (path in source.files.keys.asSequence() + source.directories) {
+            if (hasHistory(history, path)) continue
+            var parent = path.substringBeforeLast('/', "")
+            while (parent.isNotEmpty() && renewed.add(parent)) parent = parent.substringBeforeLast('/', "")
+        }
+        val files = TreeSet(state.baseline.keys)
+        val reopened = missing.filterTo(hashSetOf()) {
+            it in renewed && !under(it.substringBeforeLast('/', ""), missing) && !hasHistory(files, it)
+        }
+        if (reopened.isEmpty()) return state
+        return authority.commitWithHistory(state.revision, state.baseline, state.conflicts,
+            state.directoryHistory.filterNotTo(linkedSetOf()) { under(it, reopened) })
     }
 
     private suspend fun apply(

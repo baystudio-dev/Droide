@@ -10,6 +10,28 @@ internal interface LocalAgentExecutionAdmission {
     suspend fun requireReadyLocalExecution(capacity: WorkspaceInventoryCapacityException)
 }
 
+/** Folders both sides had that the CLI removed, and folders without files that only the CLI has. */
+internal data class AgentWorkspaceFolderChanges(val removed: List<String>, val created: List<String>) {
+    companion object {
+        val NONE = AgentWorkspaceFolderChanges(emptyList(), emptyList())
+
+        fun between(agreed: Set<String>, copy: AnchoredWorkspaceTree.Snapshot): AgentWorkspaceFolderChanges {
+            fun opaque(path: String): Boolean = path in copy.opaque ||
+                ('/' in path && opaque(path.substringBeforeLast('/')))
+            val removed = agreed.filter { it !in copy.directories && it !in copy.files && !opaque(it) }
+            val created = copy.directories.filterNot(agreed::contains)
+            if (created.isEmpty()) return AgentWorkspaceFolderChanges(removed, emptyList())
+            // Publishing an entry creates its parents, so only the innermost folders need their own step.
+            val parents = hashSetOf<String>()
+            for (path in copy.files.keys.asSequence() + created) {
+                var parent = path.substringBeforeLast('/', "")
+                while (parent.isNotEmpty() && parents.add(parent)) parent = parent.substringBeforeLast('/', "")
+            }
+            return AgentWorkspaceFolderChanges(removed, created.filterNot(parents::contains))
+        }
+    }
+}
+
 internal interface AgentWorkspaceIo {
     val checksumCommand: String
     fun requirePath(path: String)
@@ -25,6 +47,8 @@ internal interface AgentWorkspaceIo {
         snapshot()?.mapValues { WorkspaceSyncManifest.Entry(it.value, null) }
     suspend fun baselineEntries(): Map<String, WorkspaceSyncManifest.Entry>? =
         baseline()?.mapValues { WorkspaceSyncManifest.Entry(it.value, null) }
+    /** Folder differences seen by the latest inventory; no second scan. Remote bridges exchange files only. */
+    fun folderChanges(): AgentWorkspaceFolderChanges = AgentWorkspaceFolderChanges.NONE
     fun synchronizationNotice(): String? = null
     suspend fun retainedConflictPaths(): Set<String> = emptySet()
     suspend fun reviewText(path: String, expectedHash: String): String? = null
@@ -129,6 +153,7 @@ internal class LocalAgentWorkspaceProcessHost private constructor(
                 "The CLI did not start because its working copy has not completed initial synchronization. ${capacity.message}", capacity)
             mirror.withExecutionBaseline { Unit }
         }
+        override fun folderChanges(): AgentWorkspaceFolderChanges = mirror.folderChanges
         override fun synchronizationNotice(): String? = mirror.synchronizationNotice()
         override suspend fun retainedConflictPaths(): Set<String> = mirror.retainedConflictPaths()
         override suspend fun reviewText(path: String, expectedHash: String): String? {

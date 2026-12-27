@@ -1227,6 +1227,32 @@ class FileRepository internal constructor(
                                     beforeDelete: (suspend () -> Unit)? = null): Boolean =
         deleteChecked(rel, streamExpected = expected, beforeDelete = beforeDelete)
 
+    /** Removes a folder that holds nothing but folders. Any other entry, even one arriving meanwhile, keeps it. */
+    internal suspend fun deleteEmptyDirectory(rel: String): Boolean = withContext(Dispatchers.IO) {
+        val normalized = normalizeRel(rel)
+        require(normalized.isNotBlank()) { "Refusing to delete project root" }
+        fun folders(): List<java.nio.file.Path>? {
+            val found = mutableListOf<java.nio.file.Path>()
+            Files.walk(resolve(normalized).toPath()).use { entries ->
+                for (entry in entries.iterator()) {
+                    if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) found.add(entry) else return null
+                }
+            }
+            return found
+        }
+        if (!resolve(normalized).isDirectory || folders() == null) return@withContext false
+        if (participant != null) return@withContext delete(normalized)
+        withMutation(Mutation.Delete(normalized)) { invocation ->
+            check(ExplorerFilePolicy.requireUnaliasedProjectPath(root, rel) == normalized)
+            invocation.admit()
+            val empty = folders() ?: return@withMutation false
+            try { empty.asReversed().forEach(Files::delete) }
+            catch (_: java.nio.file.DirectoryNotEmptyException) { return@withMutation false }
+            invocation.synchronize()
+            true
+        }
+    }
+
     private suspend fun deleteChecked(
         rel: String,
         expected: DiskFileVersion? = null,

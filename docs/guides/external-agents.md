@@ -24,6 +24,8 @@ Droide reuses the project’s CLI working copy after a clean shutdown, also when
 
 Stopping a CLI, closing Droide or losing the process while project files are being copied does not lock the working copy. The next connection keeps the files that were copied, undoes a half-finished replacement and copies the rest. A project file that changes while it is being copied is left for the next synchronization; the other files continue. Only a path that Droide and the CLI both changed needs review under **Files**.
 
+Folders follow the CLI as well. After a CLI renames, moves or deletes a folder, Droide applies the file changes and then removes the old project folder if nothing is left in it. An old folder that still holds something stays, for example `.env`, `node_modules` or a file edited in the project meanwhile. Empty folders created by the CLI appear in Explorer, and a new project file in a folder the CLI removed earlier is copied to the CLI again. When changes need approval, folders are listed in the same request as the files.
+
 Open **Files → Earlier CLI copies** to recover unpublished work. Select a copy and choose **Save working copy as TAR** to save its contents under a new project filename. The same dialog lists file versions retained during synchronization. You can export the resulting archive from Explorer.
 
 Droide keeps the 50 most recent replaced versions of each file in the CLI working copy. Older ones are deleted by a synchronization that changes files while no CLI process is running. To free the rest, open **Files → Retained versions → Clean up old versions**. Droide shows how much space they use and asks before it deletes them. Unresolved conflicts and versions that a CLI changed after their replacement are always kept.

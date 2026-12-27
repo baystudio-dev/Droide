@@ -49,6 +49,7 @@ class WorkspaceRetainedConflictReviewTest {
                     "baseline" -> runBlocking { mirror.baseline().mapValues { it.value.sha256 } }
                     "snapshotEntries" -> runBlocking { mirror.inventoryEntries() }
                     "snapshot" -> runBlocking { mirror.inventory() }
+                    "folderChanges" -> mirror.folderChanges
                     "synchronizationNotice" -> mirror.metadataNotice
                     "retainedConflictPaths" -> { conflictReads++; conflictReader?.invoke() ?: store.load().conflicts }
                     "reviewText" -> null

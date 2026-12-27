@@ -928,6 +928,17 @@ class WorkspaceAgentPluginHost internal constructor(
         return paths
     }
 
+    /** The outermost of [removed] whose project folders hold nothing beyond each other and [deleted] files. */
+    private fun emptiedFolders(removed: List<String>, deleted: Set<String> = emptySet()): List<String> {
+        val emptied = hashSetOf<String>()
+        for (path in removed.sortedByDescending { it.count { c -> c == '/' } }) {
+            val folder = File(projectRoot, path)
+            if (!Files.isDirectory(folder.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue
+            if (folder.list()?.all { "$path/$it" in emptied || "$path/$it" in deleted } == true) emptied += path
+        }
+        return emptied.filter { it.substringBeforeLast('/', "") !in emptied }.sorted()
+    }
+
     private fun overlapsRetainedConflict(path: String, conflicts: Set<String>): Boolean =
         conflicts.any { it == path || it.startsWith("$path/") || path.startsWith("$it/") }
 
@@ -1011,6 +1022,17 @@ class WorkspaceAgentPluginHost internal constructor(
             candidates += ReconcileCandidate(rel, now,
                 if (now == null) ReconcileOperation.DELETE else ReconcileOperation.IMPORT_FILE, version)
         }
+        fun publishableFolder(path: String) = isSafeAgentRelativePath(path) && !overlapsRetainedConflict(path, retained) &&
+            mapper.remoteToLocal("$remote/$path") != null
+        val folders = workspaceIo.folderChanges()
+        val removedFolders = folders.removed.filter(::publishableFolder)
+        val foldersToDelete = emptiedFolders(removedFolders,
+            candidates.filter { it.operation == ReconcileOperation.DELETE }.mapTo(hashSetOf()) { it.relativePath })
+        val foldersToCreate = folders.created.filter {
+            publishableFolder(it) && !Files.exists(File(projectRoot, it).toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        }.sorted()
+        val folderPaths = foldersToCreate + foldersToDelete
+        val proposed = candidates.map { it.relativePath } + folderPaths
 
         suspend fun refreshPending(existing: List<String>): List<String> {
             workspaceIo.refresh()
@@ -1031,16 +1053,15 @@ class WorkspaceAgentPluginHost internal constructor(
             return pending.toList()
         }
 
-        if (candidates.isNotEmpty() && !allowWorkspaceMutation) {
-            val pending = refreshPending(conflicts + candidates.map { it.relativePath })
+        if (proposed.isNotEmpty() && !allowWorkspaceMutation) {
+            val pending = refreshPending(conflicts + proposed)
             syncPhase(WorkspaceAgentSyncPhase.PENDING, mapper, pending,
                 "Plan mode kept these changes separate. Use Review files to explicitly apply them.")
             return@withContext emptyList<String>() to pending
         }
 
-        val resource = candidates.take(24).joinToString(",") { it.relativePath }
-            .let { paths -> "${candidates.size} files:$paths".take(4_096) }
-        val exactEditApproved = candidates.singleOrNull()?.takeIf { it.operation == ReconcileOperation.IMPORT_FILE }
+        val resource = proposed.take(24).joinToString(",").let { paths -> "${proposed.size} files:$paths".take(4_096) }
+        val exactEditApproved = candidates.singleOrNull()?.takeIf { folderPaths.isEmpty() && it.operation == ReconcileOperation.IMPORT_FILE }
             ?.let { mirrorEditGrant?.consume("$remote/${it.relativePath}", it.relativePath, it.expectedRemote) } == true &&
             ApprovalPolicyGuard.remainsPermitted(permissions, requireNotNull(mirrorEditGrant).action,
                 mirrorEditGrant.resource, EXTERNAL_ACP_PERMISSION_SCOPE)
@@ -1058,12 +1079,13 @@ class WorkspaceAgentPluginHost internal constructor(
                 "Workspace application is no longer permitted; CLI files were retained"
             }
         }
-        if (candidates.isNotEmpty()) {
-            syncPhase(WorkspaceAgentSyncPhase.REVIEW, mapper, (conflicts + candidates.map { it.relativePath }).distinct())
-            val preview = candidates.take(80).joinToString("\n") { candidate ->
+        if (proposed.isNotEmpty()) {
+            syncPhase(WorkspaceAgentSyncPhase.REVIEW, mapper, (conflicts + proposed).distinct())
+            val preview = (candidates.asSequence().map { candidate ->
                 val verb = if (candidate.operation == ReconcileOperation.DELETE) "delete" else "write"
                 "$verb ${candidate.relativePath}"
-            } + if (candidates.size > 80) "\n… and ${candidates.size - 80} more" else ""
+            } + foldersToCreate.asSequence().map { "create folder $it" } + foldersToDelete.asSequence().map { "delete folder $it" })
+                .take(80).joinToString("\n") + if (proposed.size > 80) "\n... and ${proposed.size - 80} more" else ""
             val reviewDigest = MessageDigest.getInstance("SHA-256")
             fun reviewField(value: String) {
                 val bytes = value.toByteArray(Charsets.UTF_8)
@@ -1083,6 +1105,9 @@ class WorkspaceAgentPluginHost internal constructor(
                 reviewField(candidate.localVersion.executable.toString())
                 reviewField(candidate.expectedRemote?.sha256.orEmpty())
                 reviewField(candidate.expectedRemote?.mode?.toString().orEmpty())
+            }
+            for ((operation, paths) in listOf("CREATE_FOLDER" to foldersToCreate, "DELETE_FOLDER" to foldersToDelete)) {
+                for (path in paths) { reviewField(operation); reviewField(path) }
             }
             val reconcileIdentity = reviewDigest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             val diffs = if (permissions.decide("edit_workspace", resource, EXTERNAL_ACP_PERMISSION_SCOPE) == PermEffect.ASK) buildString {
@@ -1108,7 +1133,7 @@ class WorkspaceAgentPluginHost internal constructor(
                 resource = resource,
                 permissionScope = EXTERNAL_ACP_PERMISSION_SCOPE,
                 kind = "agent_workspace_reconcile",
-                summary = "Apply ${candidates.size} workspace change${if (candidates.size == 1) "" else "s"} from external agent",
+                summary = "Apply ${proposed.size} workspace change${if (proposed.size == 1) "" else "s"} from external agent",
                 detail = "Destination: ${projectRoot.absolutePath}\nCLI review workspace: $remote\n" +
                     "This approval applies files to the project; CLI tool approvals are separate.\n\n$preview\n" +
                     "Bounded preview (up to 6 files):$diffs",
@@ -1119,14 +1144,14 @@ class WorkspaceAgentPluginHost internal constructor(
             )
             if (!approved) {
                 // Keep unapproved CLI changes pending; never publish or discard them.
-                val pending = refreshPending(conflicts + candidates.map { it.relativePath })
+                val pending = refreshPending(conflicts + proposed)
                 syncPhase(WorkspaceAgentSyncPhase.PENDING, mapper, pending,
                     "Project application was not approved. CLI files are retained; use Review files to retry.")
                 return@withContext emptyList<String>() to pending
             }
         }
 
-        val retainedAtPublication = if (candidates.isEmpty()) retained else retainedConflictPaths(mapper)
+        val retainedAtPublication = if (proposed.isEmpty()) retained else retainedConflictPaths(mapper)
         val publicationBaseline = if (candidates.isEmpty()) observedBaseline else requireAuthoritativeBaseline()
         conflicts += retainedAtPublication.filterNot { it in conflicts }
         retainedAtPublication.forEach { explain(it, "A retained CLI version needs recovery; applying the current file cannot resolve it.") }
@@ -1209,6 +1234,27 @@ class WorkspaceAgentPluginHost internal constructor(
             }
         }
         if (changed.isNotEmpty() && syncState.value.publication?.applied != changed.size) reportApplied()
+        val changedFolders = mutableListOf<String>()
+        val keptFolders = linkedMapOf<String, String>()
+        suspend fun publishFolder(path: String, unresolved: (String, String) -> Unit, apply: suspend () -> Boolean) {
+            currentCoroutineContext().ensureActive()
+            if (overlapsRetainedConflict(path, retainedAtPublication)) return
+            try {
+                workspaceIo.requirePath("$remote/$path")
+                requirePublication()
+                if (apply()) changedFolders += path
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { unresolved(path, failureReason(failure)) }
+        }
+        for (path in foldersToCreate) publishFolder(path, ::conflict) { files.createDirectory(path) }
+        // A file kept for review also keeps its folder. An empty folder still in use leaves with a later synchronization.
+        if (foldersToDelete.isNotEmpty()) for (path in emptiedFolders(removedFolders)) {
+            if (foldersToDelete.none { path == it || path.startsWith("$it/") }) continue
+            publishFolder(path, { kept, reason -> keptFolders[kept] = reason.replace('\n', ' ').take(240) }) {
+                workspaceIo.requireExecutionAbsent("$remote/$path")
+                files.deleteEmptyDirectory(path)
+            }
+        }
         // Three-way refresh advances successful publications and preserves pending
         // CLI bytes/deletions. It never resets the CLI tree after a conflict or denial.
         val pending = try {
@@ -1216,19 +1262,22 @@ class WorkspaceAgentPluginHost internal constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            return@withContext deferSynchronization(mapper, synchronizationFailureNotice(failure), onEvent, changed, conflicts)
+            return@withContext deferSynchronization(mapper, synchronizationFailureNotice(failure), onEvent, changed + changedFolders, conflicts)
         }
+        val folderSummary = if (changedFolders.isEmpty()) "" else " and ${changedFolders.size} folder change(s)"
+        val keptSummary = keptFolders.entries.take(3).joinToString("") { (path, reason) -> "\nEmpty folder kept for now: ${path.take(160)}. $reason" }
         syncPhase(if (pending.isEmpty()) WorkspaceAgentSyncPhase.SYNCED else WorkspaceAgentSyncPhase.PENDING,
             mapper, pending,
-            if (pending.isEmpty()) "Applied ${changed.distinct().size} reviewed file(s). Excluded paths are not part of this synchronization."
+            if (pending.isEmpty()) "Applied ${changed.distinct().size} reviewed file(s)$folderSummary. Excluded paths are not part of this synchronization.$keptSummary"
             else buildString {
-                append("Applied ${changed.distinct().size} file(s); ${pending.size} still need review. CLI files were preserved.")
+                append("Applied ${changed.distinct().size} file(s)$folderSummary; ${pending.size} still need review. CLI files were preserved.")
                 for ((path, reason) in reviewReasons) {
                     if (path in pending) append("\n${path.replace('\n', ' ').replace('\r', ' ').take(160)}: $reason")
                 }
+                append(keptSummary)
                 if (pending.any { it !in reviewReasons }) append("\nOther pending paths are listed below. Review them against the current project.")
             })
-        changed.distinct() to pending
+        (changed + changedFolders).distinct() to pending
     }
 
     private suspend fun requireAuthoritativeBaseline(): Map<String, WorkspaceSyncManifest.Entry> =

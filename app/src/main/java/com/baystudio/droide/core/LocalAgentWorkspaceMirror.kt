@@ -31,6 +31,8 @@ internal class LocalAgentWorkspaceMirror private constructor(
         private set
     @Volatile private var sourceCoverageNotice: String? = null
     @Volatile private var workingCoverageNotice: String? = null
+    @Volatile var folderChanges = AgentWorkspaceFolderChanges.NONE
+        private set
 
     internal var refreshCheckpoint: (String, MirrorMetadataAuthority.Intent) -> Unit = { _, _ -> }
     fun synchronizationNotice(): String? = listOfNotNull(metadataNotice, sourceCoverageNotice, workingCoverageNotice)
@@ -107,13 +109,15 @@ internal class LocalAgentWorkspaceMirror private constructor(
 
     suspend fun inventoryEntries(): Map<String, WorkspaceSyncManifest.Entry> = mutex.withLock {
         workingCoverageNotice = null
-        if (authority != null) return@withLock retainedRead { workingInventory() }
+        folderChanges = AgentWorkspaceFolderChanges.NONE
+        if (authority != null) return@withLock retainedRead { workingInventory(it.directoryHistory) }
         requireCurrent()
         workingInventory()
     }
 
-    private suspend fun workingInventory(): Map<String, WorkspaceSyncManifest.Entry> = withContext(Dispatchers.IO) {
+    private suspend fun workingInventory(agreedFolders: Set<String>? = null): Map<String, WorkspaceSyncManifest.Entry> = withContext(Dispatchers.IO) {
         val inventory = AnchoredWorkspaceTree.snapshot(directory, fingerprints, currentCoroutineContext())
+        if (agreedFolders != null) folderChanges = AgentWorkspaceFolderChanges.between(agreedFolders, inventory)
         workingCoverageNotice = AgentWorkspacePathPolicy.coverageNotice(inventory.opaque, "CLI workspace")
         inventory.files.mapValues { (_, value) ->
             WorkspaceSyncManifest.Entry(value.sha256, if (value.executable) 493 else 420)

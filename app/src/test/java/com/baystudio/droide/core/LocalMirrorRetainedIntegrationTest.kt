@@ -174,6 +174,23 @@ class LocalMirrorRetainedIntegrationTest {
         assertTrue(mirror.metadataNotice.orEmpty().contains("CLI deletion"))
     }
 
+    @Test fun publishedDirectoryDeletionReopensOnlyForNewProjectEntries() = fixture {
+        host("dir/child", "base"); host("dir/inner/leaf", "base")
+        val mirror = mirror()
+        PathSecurity.deleteTreeNoFollow(File(copy, "dir"))
+        assertTrue(File(source, "dir/child").delete()); assertTrue(File(source, "dir/inner/leaf").delete())
+        repeat(2) { mirror.refresh() }
+        assertFalse("Empty leftovers never undo a CLI deletion", File(copy, "dir").exists())
+        host("dir/addition", "host")
+        mirror.refresh()
+        assertEquals("host", File(copy, "dir/addition").readText())
+        assertEquals(setOf("dir/addition"), mirror.baseline().keys)
+        assertNull(mirror.metadataNotice)
+        host("dir/addition", "next")
+        mirror.refresh()
+        assertEquals("next", File(copy, "dir/addition").readText())
+    }
+
     @Test fun cliRenameAndAdditionRemainVisibleAfterRestart() = fixture {
         host("before", "base")
         mirror()
