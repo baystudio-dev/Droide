@@ -1227,25 +1227,29 @@ class FileRepository internal constructor(
                                     beforeDelete: (suspend () -> Unit)? = null): Boolean =
         deleteChecked(rel, streamExpected = expected, beforeDelete = beforeDelete)
 
+    /** Every folder at or below [directory], parents first, or null when it holds anything else. */
+    private fun onlyFolders(directory: File): List<java.nio.file.Path>? {
+        if (!Files.isDirectory(directory.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
+        val found = mutableListOf<java.nio.file.Path>()
+        Files.walk(directory.toPath()).use { entries ->
+            for (entry in entries.iterator()) {
+                if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) found.add(entry) else return null
+            }
+        }
+        return found
+    }
+
     /** Removes a folder that holds nothing but folders. Any other entry, even one arriving meanwhile, keeps it. */
     internal suspend fun deleteEmptyDirectory(rel: String): Boolean = withContext(Dispatchers.IO) {
+        if (participant != null) return@withContext deleteChecked(rel, emptyOnly = true)
         val normalized = normalizeRel(rel)
-        require(normalized.isNotBlank()) { "Refusing to delete project root" }
-        fun folders(): List<java.nio.file.Path>? {
-            val found = mutableListOf<java.nio.file.Path>()
-            Files.walk(resolve(normalized).toPath()).use { entries ->
-                for (entry in entries.iterator()) {
-                    if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) found.add(entry) else return null
-                }
-            }
-            return found
-        }
-        if (!resolve(normalized).isDirectory || folders() == null) return@withContext false
-        if (participant != null) return@withContext delete(normalized)
         withMutation(Mutation.Delete(normalized)) { invocation ->
+            require(normalized.isNotBlank()) { "Refusing to delete project root" }
+            val directory = resolve(normalized)
+            if (onlyFolders(directory) == null) return@withMutation false
             check(ExplorerFilePolicy.requireUnaliasedProjectPath(root, rel) == normalized)
             invocation.admit()
-            val empty = folders() ?: return@withMutation false
+            val empty = onlyFolders(directory) ?: return@withMutation false
             try { empty.asReversed().forEach(Files::delete) }
             catch (_: java.nio.file.DirectoryNotEmptyException) { return@withMutation false }
             invocation.synchronize()
@@ -1260,6 +1264,7 @@ class FileRepository internal constructor(
         beforeDelete: (suspend () -> Unit)? = null,
         deleteObservation: DeleteObservation? = null,
         explorerSelection: ExplorerDeleteSelection? = null,
+        emptyOnly: Boolean = false,
     ): Boolean =
         withContext(Dispatchers.IO) {
             val normalized = normalizeRel(rel)
@@ -1274,7 +1279,7 @@ class FileRepository internal constructor(
                     }
                 }
                 checkSelection()
-                if (!f.exists()) return@withMutation false
+                if (!f.exists() || emptyOnly && onlyFolders(f) == null) return@withMutation false
                 val directorySelection = if (f.isDirectory) {
                     check(ExplorerFilePolicy.requireUnaliasedProjectPath(root, rel) == normalized)
                     val selected = directoryCustody.select(normalized)
@@ -1282,6 +1287,7 @@ class FileRepository internal constructor(
                     selected
                 } else null
                 invocation.admit()
+                if (emptyOnly && onlyFolders(f) == null) return@withMutation false
                 // SAF owns its existing protected stage. Other local directory deletions,
                 // including calls without observers, retain the tree under durable root custody.
                 val selectedStage = if (directorySelection != null) invocation.prepareDeleteStage(normalized) else null

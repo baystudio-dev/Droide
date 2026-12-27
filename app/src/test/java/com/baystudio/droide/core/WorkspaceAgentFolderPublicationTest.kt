@@ -116,6 +116,16 @@ class WorkspaceAgentFolderPublicationTest {
         assertEquals("A folder that has to stay is not proposed again", emptyList<String>(), f.review().changedFiles)
     }
 
+    @Test(timeout = 45_000) fun aNewFolderNeverPassesThroughAProjectLink() = fixture(initial = mapOf("a.txt" to "a")) { f ->
+        File(f.project, ".git").mkdir()
+        Files.createSymbolicLink(File(f.project, "link").toPath(), File(f.project, ".git").toPath())
+        File(f.cli, "link/new").mkdirs()
+        val result = f.review()
+        assertEquals(emptyList<String>(), File(f.project, ".git").list()!!.toList())
+        assertEquals(listOf("link/new"), result.pendingFiles)
+        assertTrue(Files.isSymbolicLink(File(f.project, "link").toPath()))
+    }
+
     @Test(timeout = 45_000) fun aFileEditedInTheProjectKeepsItsFolder() = fixture { f ->
         f.rename("src", "app")
         File(f.project, "src/main.kt").writeText("newer project text")

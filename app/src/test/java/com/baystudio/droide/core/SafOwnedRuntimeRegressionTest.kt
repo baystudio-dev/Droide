@@ -20,6 +20,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -129,6 +130,36 @@ class SafOwnedRuntimeRegressionTest {
         mirror.refreshFromTree()
         assertFalse(f.local.resolve("old").exists()); assertFalse(f.external.resolve("old").exists())
         assertArrayEquals(original, f.external.resolve("kept/child.bin").readBytes())
+        f.sentinels()
+    }
+
+    @Test(timeout = 30_000) fun aFileSavedWhileAnEmptyFolderWaitsForItsTurnKeepsTheFolder(): Unit = runBlocking {
+        val f = fixture()
+        for (root in listOf(f.local, f.external)) for (name in listOf("old", "late")) root.resolve(name).mkdirs()
+        f.seed(mapOf("old" to "d", "late" to "d"))
+        val mirror = f.mirror()
+        val repository = FileRepository(f.local, newFilePublisher = NewProjectFilePublisher.platform, participant = mirror.repositoryParticipant())
+        val holding = kotlinx.coroutines.CompletableDeferred<Unit>(); val waiting = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val writer = launch(kotlinx.coroutines.Dispatchers.IO) {
+            WorkspaceFileMutationLocks.withRoot(f.local) {
+                holding.complete(Unit); waiting.await(); Thread.sleep(300)
+                f.local.resolve("old/new.txt").writeText("saved meanwhile")
+            }
+        }
+        holding.await()
+        val removal = async(kotlinx.coroutines.Dispatchers.IO) { waiting.complete(Unit); repository.deleteEmptyDirectory("old") }
+        writer.join()
+        assertFalse(removal.await())
+        assertEquals("saved meanwhile", f.local.resolve("old/new.txt").readText())
+        assertTrue(f.external.resolve("old").isDirectory)
+        val admitted = FileRepository(f.local, newFilePublisher = NewProjectFilePublisher.platform, participant = mirror.repositoryParticipant(),
+            beforeMutation = { f.local.resolve("late/new.txt").writeText("saved during admission") })
+        assertFalse(admitted.deleteEmptyDirectory("late"))
+        assertEquals("saved during admission", f.local.resolve("late/new.txt").readText())
+        // The refused removals leave nothing behind that would stop the next synchronization.
+        mirror.refreshFromTree()
+        assertEquals("saved meanwhile", f.external.resolve("old/new.txt").readText())
+        assertEquals("saved during admission", f.external.resolve("late/new.txt").readText())
         f.sentinels()
     }
 

@@ -1246,7 +1246,10 @@ class WorkspaceAgentPluginHost internal constructor(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { unresolved(path, failureReason(failure)) }
         }
-        for (path in foldersToCreate) publishFolder(path, ::conflict) { files.createDirectory(path) }
+        for (path in foldersToCreate) publishFolder(path, ::conflict) {
+            ExplorerFilePolicy.requireUnaliasedProjectPath(projectRoot, path)
+            files.createDirectory(path)
+        }
         // A file kept for review also keeps its folder. An empty folder still in use leaves with a later synchronization.
         if (foldersToDelete.isNotEmpty()) for (path in emptiedFolders(removedFolders)) {
             if (foldersToDelete.none { path == it || path.startsWith("$it/") }) continue
