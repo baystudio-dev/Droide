@@ -61,6 +61,14 @@ class JsxHighlightingTest {
         assertEquals(listOf("Item", "void"), tokens("a = <List<Item, () => void> items={b} />").of(Kind.TYPE))
     }
 
+    @Test fun aLineBreakAnywhereKeepsTheRestColored() {
+        assertEquals(listOf("List"), tokens("const view = <List<Item\n> /\n>;\nconst end = 1").of(Kind.TAG))
+        assertEquals(listOf("const", "const"), tokens("const view = <List<Item\n>\n/>;\nconst end = 1").of(Kind.KEYWORD))
+        val source = "const view = <List<Item, () => void> a='b' {...c} d={e => <i>{`f`}</i>}>g {/* h */} <br/></List>; // i"
+        for (at in 0..source.length) for (language in listOf("react", "javascript")) tokens(source.substring(0, at) + "\n" + source.substring(at), language)
+        for (at in 0..source.length) tokens(source.toList().withIndex().joinToString("") { (i, c) -> if (i % 7 == at % 7) "\n$c" else "$c" }.take(at + 20))
+    }
+
     @Test fun onlyLanguagesWithMarkupReadIt() {
         assertEquals(listOf("div", "div"), tokens("return <div>a</div>", "javascript").of(Kind.TAG))
         assertEquals(listOf("App"), tokens("<script type=\"text/babel\">render(<App />)</script>", "html").of(Kind.TAG).filter { it != "script" })

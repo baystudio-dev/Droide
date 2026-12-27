@@ -20,14 +20,20 @@ internal object AgentBrowserText {
           const accepts=e=>!!e&&!e.matches('button,summary,a[href],select,video,audio,input:is([type=button],[type=submit],[type=reset],[type=image],'+
             '[type=checkbox],[type=radio],[type=file],[type=range],[type=color]),[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=option]');
           function host(e) {while(e.parentElement?.isContentEditable) e=e.parentElement;return e;}
-          /** Rendered text of an editor with the position of every text node. */
+          /** Rendered text of an editor with the position of every text node and line break. */
           function map(root) {
             let text='',gap=false;const nodes=[];
-            const flush=()=>{if(gap&&text) text+='\n';gap=false;};
+            const flush=()=>{if(gap&&nodes.length) text+='\n';gap=false;};
             (function walk(n) {
               if(n.nodeType===3) {if(n.nodeValue) {flush();nodes.push({n,at:text.length});text+=n.nodeValue;}return;}
               if(n.nodeType!==1||n!==root&&n.getAttribute('contenteditable')==='false') return;
-              if(n.tagName==='BR') {if(n.nextSibling) {flush();text+='\n';} else if(!n.previousSibling) {flush();gap=true;} return;}
+              if(n.tagName==='BR') {
+                // A last <br> after text only ends its line; alone or after another one it holds a blank line open.
+                if(n.nextSibling||!n.previousSibling||n.previousSibling.nodeName==='BR') {
+                  flush();nodes.push({n,at:text.length});if(n.nextSibling) text+='\n';else gap=true;
+                }
+                return;
+              }
               const line=n!==root&&!/^(inline|contents|none)/.test(getComputedStyle(n).display);
               gap=gap||line;
               for(let c=n.firstChild;c;c=c.nextSibling) walk(c);
@@ -36,7 +42,11 @@ internal object AgentBrowserText {
             return {text:text.replace(/\u00a0/g,' '),nodes};
           }
           function spot(m,root,offset,end) {
-            const hit=m.nodes.find(({n,at})=>end?offset<=at+n.length:offset<at+n.length)||m.nodes[m.nodes.length-1];
+            const edge=x=>x.at+(x.n.length||0);
+            let i=m.nodes.findIndex(x=>offset<edge(x)||offset===edge(x)&&(end||x.n.nodeType===1));
+            if(i>0&&m.nodes[i].at>offset) i--;
+            const hit=m.nodes[i<0?m.nodes.length-1:i];
+            if(hit?.n.nodeType===1) return [hit.n.parentNode,[...hit.n.parentNode.childNodes].indexOf(hit.n)];
             if(hit) return [hit.n,Math.min(hit.n.length,Math.max(0,offset-hit.at))];
             let e=root;while(e.lastElementChild&&e.lastElementChild.tagName!=='BR') e=e.lastElementChild;
             return [e,0];
@@ -94,9 +104,9 @@ internal object AgentBrowserText {
             }
             const s=selection(e),r=s?.rangeCount?s.getRangeAt(0):null;
             if(!text&&(!r||r.collapsed)) return true;
-            if(text.includes('\n')) {
-              const clip=new DataTransfer();clip.setData('text/plain',text);
-              if(!e.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,composed:true,clipboardData:clip}))) return true;
+            if(!text||text.includes('\n')) {
+              const clip=new DataTransfer();if(text) clip.setData('text/plain',text);
+              if(!e.dispatchEvent(new ClipboardEvent(text?'paste':'cut',{bubbles:true,cancelable:true,composed:true,clipboardData:clip}))) return true;
             }
             // Removing a selection is a cut to most editors; some only know the Backspace form.
             for(const inputType of text?['insertText']:['deleteByCut','deleteContentBackward']) {
@@ -104,7 +114,15 @@ internal object AgentBrowserText {
                 inputType,targetRanges:r?[new StaticRange(r)]:[]});
               if(!e.dispatchEvent(before)) return true;
             }
-            return text?document.execCommand('insertText',false,text):document.execCommand('delete');
+            if(!text) return document.execCommand('delete');
+            // Older editors take typed text from this event. Some engines also insert it here.
+            let entered=false;const seen=()=>{entered=true;};
+            e.addEventListener('input',seen,true);
+            try {
+              const typed=document.createEvent('TextEvent');typed.initTextEvent('textInput',true,true,window,text);
+              if(!e.dispatchEvent(typed)||entered) return true;
+            } catch(_) {} finally {e.removeEventListener('input',seen,true);}
+            return document.execCommand('insertText',false,text);
           }
           /** The text next to the caret, so an edit can be checked without a screenshot. */
           function field(e,known) {

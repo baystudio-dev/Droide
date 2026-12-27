@@ -60,7 +60,7 @@ internal class JsxMarkup {
                     add(from, i, Kind.STRING)
                 }
                 c == '<' -> { typeArguments++; i++ }
-                c == '>' && typeArguments > 0 -> { if (line[i - 1] != '=') typeArguments--; i++ }
+                c == '>' && typeArguments > 0 -> { if (line.getOrNull(i - 1) != '=') typeArguments--; i++ }
                 c == '>' || c == '/' && line.getOrNull(i + 1) == '>' -> {
                     i += if (c == '/') 2 else 1
                     add(from, i, Kind.TAG_MARK)

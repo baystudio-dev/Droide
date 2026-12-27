@@ -380,9 +380,36 @@ def main():
                 assert enter(p, select=' cat', text='')['ok'] and p.evaluate('model') == 'the'
                 assert enter(p, at='end', text=' dog')['ok'] and p.evaluate('model') == 'the dog'
                 cases.append('model_owned_editor_keeps_its_model_in_step'); p.close()
+                # Draft ignores beforeinput, takes text from textInput and selections from cut, and breaks when the page is edited under it.
+                p = page('<div id="target" contenteditable="true"><p>one</p><p>two</p></div><script>window.log=[];'
+                         'target.addEventListener("textInput",e=>{e.preventDefault();log.push(["text",e.data]);target.innerHTML="<p>"+e.data+"</p>"});'
+                         'target.addEventListener("cut",e=>{e.preventDefault();log.push(["cut",getSelection().toString().split(/\\n+/).join("|")]);target.innerHTML="<p><br></p>"})</script>')
+                assert enter(p, text='three')['exact'] and enter(p, text='')['exact'] and p.evaluate('log') == [['text','three'],['cut','three']]
+                p.close(); p = page('<div id="target" contenteditable="true">a</div><script>target.addEventListener("textInput",e=>document.execCommand("insertText",false,e.data))</script>')
+                assert enter(p, at='end', text='b')['exact'] and p.evaluate('target.textContent') == 'ab', 'an engine that enters the text itself must not do it twice'
+                cases.append('older_editors_receive_typing_and_cutting_events'); p.close()
                 p = page('<div id="target" contenteditable="true">fixed</div><script>target.addEventListener("beforeinput",e=>e.preventDefault())</script>')
                 refused = enter(p, text='changed'); assert not refused['ok'] and refused['code'] == 'text_not_accepted' and refused['field']['selected'] == 'fixed'
+                p.evaluate('target.textContent="foo bar"')
+                for text in ('foobar', 'foo  bar', 'foo bar '):
+                    refused = enter(p, text=text); assert refused.get('code') == 'text_not_accepted', (text, refused)
+                assert enter(p, text='foo bar')['ok'], 'text that is already there needs no change'
                 cases.append('refused_text_is_not_reported_as_typed'); p.close()
+                rows = lambda: p.evaluate('target.innerText').replace('\n\n', '\n').rstrip('\n').split('\n')
+                for blank in ('<div>first</div><div><br></div>', 'first<br><br>', '<p>first</p><p><span><br></span></p>'):
+                    p = page('<style>p{margin:0}</style><div id="target" contenteditable="true">' + blank + '</div>')
+                    typed = enter(p, at='end', text='second'); assert typed['ok'] and typed['exact'] and rows() == ['first','second'], (blank, typed, rows()); p.close()
+                    p = page('<style>p{margin:0}</style><div id="target" contenteditable="true">' + blank + '</div>')
+                    assert call(p, 'key', at='end')['ok']; p.keyboard.press('Backspace'); assert p.evaluate('target.textContent') == 'first', blank
+                    p.keyboard.type('!'); assert rows() == ['first!'], (blank, rows()); p.close()
+                p = page('<div id="target" contenteditable="true"><div>a</div><div><br></div><div>b</div></div>')
+                p.evaluate('getSelection().collapse(target.children[1],0)'); assert call(p, 'field_state', '')['field'] == {'length':4,'caret':2,'before':'a\n','after':'\nb'}
+                assert enter(p, '', text='x')['exact'] and rows() == ['a','x','b'] and enter(p, text='all')['exact'] and rows() == ['all']
+                p.evaluate('target.innerHTML="<div><br></div><div>a</div><div>b<br>c</div>"')
+                assert enter(p, select='b\nc', text='d')['exact'] and rows() == ['', 'a', 'd'] and enter(p, at='start', text='top')['ok'] and rows() == ['top','a','d']
+                p.evaluate('target.innerHTML="<div><br></div><div>a</div><div>b<br>c</div>"')
+                assert enter(p, select='\nc', text='')['ok'] and rows() == ['', 'a', 'b'] and enter(p, text='all')['exact'] and rows() == ['all']
+                cases.append('blank_lines_in_rich_text_keep_their_place'); p.close()
                 p = page('<div id="target" tabindex="0" style="width:200px;height:40px"></div><script>const c=new EditContext({text:"let a"});target.editContext=c;c.updateSelection(5,5);'
                          'window.doc="let a";c.addEventListener("textupdate",e=>{doc=doc.slice(0,e.updateRangeStart)+e.text+doc.slice(e.updateRangeEnd)})</script>')
                 p.evaluate('target.focus()')

@@ -32,18 +32,20 @@ internal object AgentBrowserInteraction {
               if(a.operation==='type_insert'||a.operation==='type_result') {
                 const edit=D.edit, clean=s=>s.replace(/[\s\u200b\ufeff]+/g,'');
                 if(!edit?.el.isConnected||a.operation==='type_insert'&&T.active()!==edit.el)
-                  return fail('target_changed','The editor was replaced or lost focus. Read the page again.');
+                  return JSON.stringify({ok:false,code:'target_changed',dispatched:a.operation==='type_result',
+                    message:a.operation==='type_result'?'Text was entered and the page replaced the editor. Read the page before typing again.':
+                      'The editor was replaced or lost focus. Read the page again.'});
                 if(a.operation==='type_insert') return JSON.stringify({ok:true,inserted:T.insert(edit.el,a.text)});
                 let seen=T.read(edit.el);
-                const now=seen.text, expected=clean(edit.text.slice(0,edit.start)+a.text+edit.text.slice(edit.end));
+                const now=seen.text, wanted=edit.text.slice(0,edit.start)+a.text.replace(/\u00a0/g,' ')+edit.text.slice(edit.end);
                 // Continue after the new text even when the editor redrew itself and lost its caret.
                 const caret=edit.start+a.text.length;
                 if(seen.m&&seen.start!==caret&&now.startsWith(edit.text.slice(0,edit.start)+a.text)) {
                   T.select(edit.el,{...seen,start:caret,end:caret});seen=T.read(edit.el,seen.m);
                 }
-                if(now===edit.text&&expected!==clean(now)) return JSON.stringify({ok:false,dispatched:true,code:'text_not_accepted',
+                if(now===edit.text&&wanted!==now) return JSON.stringify({ok:false,dispatched:true,code:'text_not_accepted',
                   message:'The editor kept its previous text. Click inside it, then type without a target.',field:T.field(edit.el,seen)});
-                return JSON.stringify({ok:true,action:'type',target:D.ref(edit.el),method:'editor',accepted:true,exact:clean(now)===expected,
+                return JSON.stringify({ok:true,action:'type',target:D.ref(edit.el),method:'editor',accepted:true,exact:clean(now)===clean(wanted),
                   field:T.field(edit.el,seen),submitRequested:a.submit});
               }
               if(a.operation==='field_state') {
