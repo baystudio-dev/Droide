@@ -445,6 +445,36 @@ class SafOwnedRuntimeRegressionTest {
         f.sentinels()
     }
 
+    @Test(timeout = 30_000) fun aRestartThatRenumbersTheStorageKeepsTheLinkedFolderWorking(): Unit = runBlocking {
+        val f = fixture()
+        f.core()
+        val anchor = f.journal.resolve("anchor.json")
+        anchor.writeText(anchor.readText().replace(Regex("dev=[0-9a-f]+"), "dev=dead"))
+        repeat(2) { round ->
+            // A new mirror each time, as after another start of the app.
+            val mirror = f.mirror()
+            val repository = FileRepository(f.local, newFilePublisher = NewProjectFilePublisher.platform, participant = mirror.repositoryParticipant())
+            repository.writeText("new$round/deep/file.txt", "text $round")
+            assertTrue(repository.move("new$round/deep/file.txt", "other/file$round.txt"))
+            assertEquals("text $round", f.external.resolve("other/file$round.txt").readText())
+            repository.writeText("gone$round.txt", "deleted")
+            assertTrue(repository.delete("gone$round.txt"))
+            assertFalse(f.external.resolve("gone$round.txt").exists())
+            f.external.resolve("phone$round.txt").writeText("from the phone")
+            mirror.refreshFromTree()
+            assertEquals("from the phone", f.local.resolve("phone$round.txt").readText())
+            f.mirror().requireExportReadable("")
+        }
+        f.sentinels()
+        val written = f.journal.walkTopDown().filter { it.name.endsWith(".json") }.map { it.readText() }.toList() + f.manifest.readText()
+        assertTrue("One journal must not mix device numbers", written.none { Regex("dev=(?!dead)").containsMatchIn(it) })
+
+        val kept = f.parent.resolve("kept-journal")
+        Files.move(f.journal.toPath(), kept.toPath())
+        assertTrue(kept.copyRecursively(f.journal))
+        assertTrue("A replaced journal is still refused", runCatching { f.mirror().refreshFromTree() }.isFailure)
+    }
+
     @Test(timeout = 30_000) fun uncertainProtectedDeleteRetainsOriginalAndStillBlocksRefresh(): Unit = runBlocking {
         val f = fixture()
         val mirror = f.mirror()

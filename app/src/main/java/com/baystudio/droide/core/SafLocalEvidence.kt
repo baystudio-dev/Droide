@@ -178,7 +178,7 @@ internal object SafLocalFiles {
         val attrs = storage.attributes(file) ?: return null
         val kind = when { attrs.isRegularFile -> SafLocalKind.FILE; attrs.isDirectory -> SafLocalKind.DIRECTORY
             attrs.isSymbolicLink -> SafLocalKind.SYMLINK; else -> error("Unsupported local SAF node") }
-        return SafLocalVersion(kind, requireNotNull(attrs.fileKey()).toString(), attrs.size(), attrs.lastModifiedTime().toString())
+        return SafLocalVersion(kind, storage.key(attrs), attrs.size(), attrs.lastModifiedTime().toString())
     }
 
     fun resolve(journal: SafOperationJournal, endpoint: SafLocalPath, custody: SafDeleteCustody? = null): File {

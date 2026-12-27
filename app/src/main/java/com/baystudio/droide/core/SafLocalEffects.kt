@@ -55,7 +55,7 @@ internal class SafLocalEffects(
         val missing = arrayListOf<String>()
         when (effect) {
             SafLocalEffect.WRITE -> {
-                require(sourceFile != null && sourceVersion?.kind == SafLocalKind.FILE && preparation.sourceIdentity == sourceVersion.key)
+                require(sourceFile != null && sourceVersion?.kind == SafLocalKind.FILE && recorded(preparation.sourceIdentity) == sourceVersion.key)
                 require(preparation.bytes == sourceVersion.bytes)
                 require(targetVersion == null || targetVersion.kind == SafLocalKind.FILE)
                 intended = journal.preserve(operation, sourceFile, checkActive)
@@ -67,7 +67,7 @@ internal class SafLocalEffects(
             }
             SafLocalEffect.MOVE, SafLocalEffect.DELETE_STAGE -> {
                 require(source != null && sourceVersion?.kind in setOf(SafLocalKind.FILE, SafLocalKind.DIRECTORY) && targetVersion == null)
-                require(preparation.sourceIdentity == sourceVersion!!.key)
+                require(recorded(preparation.sourceIdentity) == sourceVersion!!.key)
                 val image = SafLocalFiles.capture(journal, operation, source, checkActive)
                 require(image.rootVersion == sourceVersion)
                 SafLocalFiles.verify(journal, operation, image, source, checkActive)
@@ -114,7 +114,7 @@ internal class SafLocalEffects(
         // Diagnostics never authorize work. Keep UTF-8 below the record bound without serializing Throwable.
         val message = failure?.message?.replace('\u0000', '?')?.take(1000)
         journal.returnedLocal(effect.action, SafLocalReturn(receipt.returned, receipt.successful && failure == null,
-            receipt.destinationIdentity, receipt.durable, className, message,
+            recorded(receipt.destinationIdentity), receipt.durable, className, message,
             failure != null && ((failure.javaClass.name.length > 64) || (failure.message?.length ?: 0) > 1000)))
     }
 
@@ -127,6 +127,8 @@ internal class SafLocalEffects(
 
     fun verify(effect: Effect) = owned { require(effect.owner === this && latest === effect); verifyInternal(effect) }
     fun actionId(effect: Effect): String { require(effect.owner === this); return effect.action.id }
+
+    private fun recorded(key: String?) = key?.let(journal.storage::recorded)
 
     private fun verifyBefore(action: SafOperationJournal.Action) {
         val plan = requireNotNull(action.admittedPlan.local)

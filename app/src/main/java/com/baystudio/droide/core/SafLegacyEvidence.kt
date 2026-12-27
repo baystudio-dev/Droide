@@ -106,7 +106,7 @@ internal class SafLegacyEvidence(
         fun slot(file: File): Boolean {
             storage.requireRealAncestors(file)
             val attrs = storage.attributes(file)
-            slots[file] = attrs?.let { requireNotNull(it.fileKey()).toString() }
+            slots[file] = attrs?.let(storage::key)
             return attrs != null
         }
         fun unaliased(path: String, poll: () -> Unit = checkActive) {
@@ -142,7 +142,7 @@ internal class SafLegacyEvidence(
                     check(out.size < limits.entries) { "Legacy SAF namespace capacity exceeded" }
                     val attrs = requireNotNull(storage.attributes(path.toFile()))
                     check(!attrs.isSymbolicLink && (attrs.isDirectory || attrs.isRegularFile))
-                    out[path.fileName.toString()] = requireNotNull(attrs.fileKey()).toString()
+                    out[path.fileName.toString()] = storage.key(attrs)
                 }
             }
             return out
@@ -165,7 +165,7 @@ internal class SafLegacyEvidence(
             slots.forEach { (file, key) ->
                 poll()
                 storage.requireRealAncestors(file)
-                check(storage.attributes(file)?.let { requireNotNull(it.fileKey()).toString() } == key) { "Legacy evidence slot changed after inspection" }
+                check(storage.attributes(file)?.let(storage::key) == key) { "Legacy evidence slot changed after inspection" }
             }
             sources.forEach { poll(); if (it.bytes == null) check(storage.key(File(it.path), true) == it.key) }
         }
@@ -177,7 +177,8 @@ internal class SafLegacyEvidence(
                 parsedTree.port == -1 && parsedTree.rawQuery == null && parsedTree.rawFragment == null &&
                 parsedTree.rawPath.matches(Regex("/tree/[^/]+")))
             val workspaceKey = directory(workspace)
-            admittedWorkspaceKey = workspaceKey
+            // The admission compares its workspace without this storage, so it keeps the current key.
+            admittedWorkspaceKey = storage.attributes(workspace)?.fileKey()?.toString()
             storage.requireRealAncestors(filesDir)
             val meta = File(workspace, ".droide")
             storage.requireRealAncestors(meta)

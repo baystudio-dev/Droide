@@ -1543,6 +1543,7 @@ internal class SafOperationJournal private constructor(
             anchor.baselineVisible?.let {
                 require(it.key.isNotEmpty() && it.bytes == anchor.baseline.identity.bytes && it.sha256 == anchor.baseline.identity.sha256)
             }
+            storage.useNumbersOf(directory, anchor.journalKey)
             val journal = SafOperationJournal(workspace, directory, storage, limits, anchor,
                 storage.describe(File(directory, "anchor.json"), limits.recordBytes), cancellationJob)
             journal.validateRoot()

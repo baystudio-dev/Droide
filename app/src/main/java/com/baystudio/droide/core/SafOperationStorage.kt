@@ -70,10 +70,24 @@ internal class SafOperationStorage(
         Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
     } catch (_: NoSuchFileException) { null }
 
+    // An opened journal keeps the device numbers of its anchor, and every key below is given in them.
+    @Volatile private var numbers: StorageRenumbering? = null
+
+    fun useNumbersOf(directory: File, recordedKey: String) {
+        val current = requireNotNull(attributes(directory)?.fileKey()) { "Stable SAF filesystem identity unavailable" }.toString()
+        numbers = StorageRenumbering(current, recordedKey)
+    }
+
+    /** A key that did not come from this class, such as one in a publication receipt. */
+    fun recorded(key: String): String = numbers?.convert(key) ?: key
+
+    fun key(attrs: BasicFileAttributes): String =
+        recorded(requireNotNull(attrs.fileKey()) { "Stable SAF filesystem identity unavailable" }.toString())
+
     fun key(file: File, directory: Boolean): String {
         val attrs = requireNotNull(attributes(file)) { "Missing SAF evidence: ${file.name}" }
         require(if (directory) attrs.isDirectory else attrs.isRegularFile) { "Unexpected SAF evidence type: ${file.name}" }
-        return requireNotNull(attrs.fileKey()) { "Stable SAF filesystem identity unavailable" }.toString()
+        return key(attrs)
     }
 
     fun requireRealAncestors(file: File) {
@@ -315,7 +329,7 @@ internal class SafOperationStorage(
     internal fun removeExact(file: File, expectedKey: String, kind: SafLocalKind) {
         requireRealAncestors(requireNotNull(file.parentFile))
         val actual = requireNotNull(attributes(file))
-        check(actual.fileKey()?.toString() == expectedKey && when (kind) {
+        check(key(actual) == expectedKey && when (kind) {
             SafLocalKind.FILE -> actual.isRegularFile
             SafLocalKind.DIRECTORY -> actual.isDirectory
             SafLocalKind.SYMLINK -> actual.isSymbolicLink

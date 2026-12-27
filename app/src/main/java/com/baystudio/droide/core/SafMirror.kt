@@ -266,7 +266,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                 check(receipt.preparation === effect.preparation && receipt.preparation.effect == WorkspaceLocalEffect.DELETE_STAGE)
                 val record = operation.effects.getValue(local.actionId(effect))
                 check(record.phase == SafEffectPhase.VERIFIED && record.localVerified?.forcesCompleted == true &&
-                    record.localVerified?.destination?.key == receipt.destinationIdentity && record.plan.local?.beforeInventory != null)
+                    record.localVerified?.destination?.key == receipt.destinationIdentity?.let(ownedStorage::recorded) && record.plan.local?.beforeInventory != null)
                 record.plan.local?.deleteCustody?.let { custody ->
                     check(custody == deleteCustody)
                     ownedStorage.requireRealAncestors(File(localRoot, "${custody.directory}/original"))
@@ -590,7 +590,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
             require(depth <= maxDepth) { "Local SAF mirror nesting exceeds $maxDepth levels" }
             val attributes = requireNotNull(ownedStorage.attributes(file))
             require(!attributes.isSymbolicLink && (attributes.isRegularFile || attributes.isDirectory)) { "SAF refresh cannot represent symbolic links or special paths" }
-            val key = requireNotNull(attributes.fileKey()).toString()
+            val key = ownedStorage.key(attributes)
             val version = SafLocalVersion(if (attributes.isDirectory) SafLocalKind.DIRECTORY else SafLocalKind.FILE,
                 key, attributes.size(), attributes.lastModifiedTime().toString())
             check(visited.add(key)) { "SAF local tree repeats a filesystem identity" }

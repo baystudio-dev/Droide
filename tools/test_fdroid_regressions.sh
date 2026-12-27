@@ -109,6 +109,8 @@ suites=(
     ui.DeletedFoldersDialogTest
     core.DeletedFolderCleanupTest
     core.StorageRenumberingTest
+    core.ProjectCopyRetirementTest
+    core.SafOwnedRuntimeRegressionTest
     core.storage.SharedWorkspaceStoreTest
     core.ProjectPermanentDeletionTest
     core.UbuntuRuntimeFilesystemTest
