@@ -21,7 +21,7 @@ def main():
     parser.add_argument('--temp-root', type=Path, default=Path('/dev/shm'))
     args = parser.parse_args()
     inputs = [ROOT / f'app/src/main/java/com/baystudio/droide/core/{name}.kt'
-              for name in ['AgentBrowserDom', 'AgentBrowserInteraction', 'AgentBrowserSnapshot', 'BrowserBlobStream', 'AgentBrowserDrag']]
+              for name in ['AgentBrowserDom', 'AgentBrowserText', 'AgentBrowserInteraction', 'AgentBrowserSnapshot', 'BrowserBlobStream', 'AgentBrowserDrag']]
     inputs.append(ROOT / 'tools/web-verification/BrowserActionProbe.kt')
     cp = os.pathsep.join(str(p.resolve()) for p in sorted(args.jars.glob('*.jar')))
     cases = []
@@ -318,6 +318,84 @@ def main():
                 presses=p.evaluate('press')
                 assert [e[0] for e in presses]==['pointerdown','pointerup'] and presses[1][1]-presses[0][1]>=500
                 cases.append('long_press_followed_by_one_release');p.close()
+                def enter(p, target='#target', **options):
+                    result = call(p, 'type', target, **options)
+                    if not result.get('staged'): return result
+                    p.wait_for_timeout(60)
+                    assert call(p, 'type_insert', '', text=options.get('text', ''))['ok']
+                    p.wait_for_timeout(90)
+                    return call(p, 'type_result', '', text=options.get('text', ''))
+                for field in ('<input id="target" value="teh quick teh">', '<textarea id="target">teh quick teh</textarea>'):
+                    p = page(field + '<script>window.log=[];target.oninput=e=>log.push([e.inputType,e.data,target.selectionStart])</script>')
+                    value = lambda: p.evaluate('target.value')
+                    assert enter(p, select='teh quick', text='the quick')['field'] == {'length':13,'caret':9,'before':'the quick','after':' teh'}
+                    assert enter(p, select=' teh', text='')['ok'] and value() == 'the quick'
+                    assert enter(p, at='end', text='!')['ok'] and enter(p, at='start', text='>')['ok'] and value() == '>the quick!'
+                    p.evaluate('target.setSelectionRange(4,4)')
+                    assert enter(p, '', text='-')['ok'] and value() == '>the- quick!' and p.evaluate('target.selectionStart') == 5
+                    assert p.evaluate('log')[:2] == [['insertText','the quick',9],['deleteContentBackward',None,9]]
+                    missing = enter(p, select='absent', text='x'); assert missing['code'] == 'text_not_found' and 'quick' in json.dumps(missing['field'])
+                    assert enter(p, text='aa')['ok'] and enter(p, select='a', text='b')['code'] == 'ambiguous_text' and value() == 'aa'
+                    p.close()
+                cases.append('exact_text_and_caret_edits_in_form_fields')
+                p = page('<input id="target" type="number" value="125"><input id="mail" type="email" value="a@b.test">'
+                         '<input id="code" autocomplete="one-time-code" value="246810"><button id="none">x</button>')
+                assert enter(p, select='2', text='3')['ok'] and p.evaluate('target.value') == '135'
+                assert enter(p, '#mail', at='end', text='x')['ok'] and p.evaluate('mail.value') == 'a@b.testx'
+                private = enter(p, '#code', at='end', text='1')
+                assert private['ok'] and private['field'] == {'private':True} and '246810' not in json.dumps(private)
+                p.evaluate('document.activeElement.blur()')
+                assert call(p, 'type', '', text='x')['code'] == 'no_focused_field'
+                p.evaluate('document.querySelector("#none").focus()')
+                assert not call(p, 'key', '')['focused'], 'typing must not press the focused button'
+                cases.append('fields_without_a_caret_and_private_fields'); p.close()
+                p = page('<textarea id="target">note</textarea><input id="other">')
+                assert call(p, 'key')['editing']; p.keyboard.press('Backspace'); assert p.evaluate('target.value') == 'not'
+                state = call(p, 'field_state', ''); assert state['changed'] and state['field']['before'] == 'not' and not state['focus_moved']
+                p.evaluate('target.setSelectionRange(1,1)'); assert call(p, 'key')['ok']; p.keyboard.press('Backspace')
+                assert p.evaluate('target.value') == 'ot'
+                assert call(p, 'key', select='o')['ok']; p.keyboard.press('Delete'); assert p.evaluate('target.value') == 't'
+                assert call(p, 'key')['ok']; p.keyboard.press('Tab'); assert call(p, 'field_state', '')['focus_moved']
+                cases.append('keys_start_where_a_person_would_and_report_the_result'); p.close()
+                rich = '<div id="target" contenteditable="true"><p>First line</p><p>Secnd <b>bold</b></p></div>'
+                p = page(rich); lines = lambda: p.evaluate('[...target.querySelectorAll("p")].map(e=>e.textContent)')
+                assert [e['tag'] for e in call(p, 'snapshot')['elements']] == ['div'], 'an editor is one control, not its paragraphs'
+                assert enter(p, select='Secnd', text='Second')['exact'] and lines() == ['First line','Second bold']
+                assert enter(p, select='line\nSecond', text='')['ok'] and p.evaluate('target.innerText').split() == ['First','bold']
+                assert enter(p, text='All new')['ok'] and p.evaluate('target.textContent') == 'All new'
+                assert enter(p, text='')['ok'] and p.evaluate('target.textContent') == '' and enter(p, text='again')['exact']
+                cases.append('rich_text_edits_across_nodes'); p.close()
+                # The document lives in a model that learns its selection from selectionchange and handles beforeinput itself.
+                p = page('<div id="target" contenteditable="true"></div><script>window.model="teh cat";let at=[0,0];const draw=()=>{target.textContent=model};draw();'
+                         'document.addEventListener("selectionchange",()=>{const s=getSelection();if(target.contains(s.anchorNode)&&s.anchorNode.nodeType===3)at=[Math.min(s.anchorOffset,s.focusOffset),Math.max(s.anchorOffset,s.focusOffset)]});'
+                         'target.addEventListener("beforeinput",e=>{e.preventDefault();const t=e.inputType==="insertText"?e.data:"";model=model.slice(0,at[0])+t+model.slice(at[1]);at=[at[0]+t.length,at[0]+t.length];draw()})</script>')
+                assert enter(p, select='teh', text='the')['exact'] and p.evaluate('model') == 'the cat'
+                assert enter(p, select=' cat', text='')['ok'] and p.evaluate('model') == 'the'
+                assert enter(p, at='end', text=' dog')['ok'] and p.evaluate('model') == 'the dog'
+                cases.append('model_owned_editor_keeps_its_model_in_step'); p.close()
+                p = page('<div id="target" contenteditable="true">fixed</div><script>target.addEventListener("beforeinput",e=>e.preventDefault())</script>')
+                refused = enter(p, text='changed'); assert not refused['ok'] and refused['code'] == 'text_not_accepted' and refused['field']['selected'] == 'fixed'
+                cases.append('refused_text_is_not_reported_as_typed'); p.close()
+                p = page('<div id="target" tabindex="0" style="width:200px;height:40px"></div><script>const c=new EditContext({text:"let a"});target.editContext=c;c.updateSelection(5,5);'
+                         'window.doc="let a";c.addEventListener("textupdate",e=>{doc=doc.slice(0,e.updateRangeStart)+e.text+doc.slice(e.updateRangeEnd)})</script>')
+                p.evaluate('target.focus()')
+                assert enter(p, '', text=' = 1')['ok'] and p.evaluate('doc') == 'let a = 1'
+                assert enter(p, text='x')['code'] == 'caret_unavailable' and p.evaluate('doc') == 'let a = 1'
+                cases.append('edit_context_editor_receives_text_at_its_caret'); p.close()
+                p = page('<style>body{margin:0}</style><canvas id="target" width="300" height="200"></canvas><div id="pane" style="height:100px;overflow:auto"><div style="height:900px"></div></div>'
+                         '<script>window.hit=null;target.onclick=e=>hit=[e.offsetX,e.offsetY]</script>')
+                ready = call(p, 'click', '', x=123, y=45); p.touchscreen.tap(ready['point']['x']*640, ready['point']['y']*480)
+                assert [round(n) for n in p.evaluate('hit')] == [123,45]
+                assert call(p, 'click', '', x=640, y=45)['code'] == 'outside_viewport'
+                assert call(p, 'scroll', '', x=100, y=250, delta_y=130)['after']['y'] == 130 and p.evaluate('pane.scrollTop') == 130
+                assert call(p, 'scroll', '#pane', delta_y=-30)['after']['y'] == 100
+                cases.append('exact_points_and_scroll_distance'); p.close()
+                p = page('<iframe id="frame" style="width:300px;height:120px;border:0" srcdoc="<body style=margin:0><textarea id=inner style=width:280px;height:100px>in</textarea>"></iframe>')
+                p.frame_locator('#frame').locator('#inner').wait_for()
+                box = p.locator('#frame').bounding_box(); p.touchscreen.tap(box['x']+150, box['y']+60)
+                focus = call(p, 'key', ''); assert focus['focused'] and not focus['editing']; p.keyboard.press('End'); p.keyboard.type('side')
+                assert p.frame_locator('#frame').locator('#inner').input_value() == 'inside'
+                cases.append('keyboard_reaches_a_field_inside_a_frame'); p.close()
                 proof = {'status':'PASS','cases':cases,'count':len(cases),'chromium':browser.version,
                          'productionDomScripts':True,'inputDriver':'Playwright touch on prepared production coordinates',
                          'androidWebViewTested':False,'network':'All requests intercepted locally; no external forms submitted.',

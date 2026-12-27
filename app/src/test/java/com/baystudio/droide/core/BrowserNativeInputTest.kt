@@ -92,7 +92,7 @@ class BrowserNativeInputTest {
             AgentBrowserNativeInput.press(view, selectAll)
             assertEquals(listOf(KeyEvent.ACTION_DOWN to KeyEvent.KEYCODE_A, KeyEvent.ACTION_UP to KeyEvent.KEYCODE_A), view.keys)
             assertEquals(KeyEvent.KEYCODE_MOVE_HOME, AgentBrowserNativeInput.key("Home").code)
-            for (invalid in listOf("Back", "Power", "a", "Ctrl+", "Unknown+Enter", "Ctrl+V", "Meta+C", "Ctrl+Shift+X", "Shift+Delete"))
+            for (invalid in listOf("Back", "Power", "ab", "Ctrl+", "Unknown+Enter", "Ctrl+V", "Meta+C", "Ctrl+Shift+X", "Shift+Delete"))
                 assertTrue(invalid, runCatching { AgentBrowserNativeInput.key(invalid) }.isFailure)
         } finally { view.destroy() }
     }

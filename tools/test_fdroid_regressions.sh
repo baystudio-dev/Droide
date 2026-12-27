@@ -45,6 +45,8 @@ suites=(
     core.GitProfessionalWorkflowTest
     core.FileRepositoryDiscoveryStatusTest
     core.WorkspaceSearchMatcherBudgetTest
+    core.AgentBrowserTypingTest
+    core.BrowserNativeInputTest
     core.BrowserTransfersTest
     ui.BrowserDownloadPromptTest
     ui.ExecutionOutputTest

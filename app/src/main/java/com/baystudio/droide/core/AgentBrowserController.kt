@@ -1296,7 +1296,8 @@ class AgentBrowserController internal constructor(
                         outputConsent.complete(frozenConsole.observation)
                     }
                 }
-                val capture = operation == "screenshot" || operation in setOf("click", "check", "key", "hover", "swipe", "drag", "double_click", "hold", "upload") || submit
+                val capture = operation == "screenshot" || operation in setOf("click", "check", "key", "hover", "swipe", "drag", "double_click", "hold", "upload") || submit ||
+                    operation == "type" && target.isNullOrBlank()
                 // ACP asks for the current visible frame. The page's zoom or CSS layout
                 // can differ from the configured desktop profile after the tab is revealed.
                 val usePresentedViewport = capturePresentedViewport && operation == "screenshot" &&
@@ -1714,6 +1715,11 @@ class AgentBrowserController internal constructor(
                 action["ok"]?.jsonPrimitive?.booleanOrNull == true && action["moved"]?.jsonPrimitive?.booleanOrNull == true)
     }
 
+    /** Optional detail for a capture: a busy page must not delay or fail the picture itself. */
+    private suspend fun visibleViewport(lease: ViewLease): BrowserCssViewport? = try {
+        withTimeoutOrNull(300) { BrowserCssViewport.parse(eval(lease, BrowserCssViewport.PROBE)) }
+    } catch (cancelled: CancellationException) { throw cancelled } catch (_: IllegalStateException) { null }
+
     private suspend fun screenshot(lease: ViewLease, fullPage: Boolean, mediaOwnerId: String?, expectedPage: PageIdentity?,
         stageForReview: Boolean, outputConsent: BrowserOutputConsent?, usePresentedViewport: Boolean): Observation {
         val view = lease.view
@@ -1730,6 +1736,8 @@ class AgentBrowserController internal constructor(
         val sourceUrl = source.url
         val css = if (usePresentedViewport) null else
             verifyRenderedViewport(lease, PageIdentity(source.pageGeneration, sourceUrl), fresh = true, exact = true)
+        // Points for x/y input use this visible area, whatever size the image is delivered in.
+        val visible = if (fullPage) null else css ?: visibleViewport(lease)
         val viewportProfile = desiredViewport.value.takeUnless { usePresentedViewport }
         val dispatchAuthority = currentCoroutineContext()[DispatchAuthority]
         fun requireCaptureIdentity() = synchronized(lock) {
@@ -1788,6 +1796,7 @@ class AgentBrowserController internal constructor(
                     put("success", true); put("kind", "browser_screenshot"); put("path", file.absolutePath)
                     put("width", bitmap.width); put("height", bitmap.height); put("url", sourceUrl)
                     css?.let { put("css_viewport_width", it.width.roundToInt()); put("css_viewport_height", it.height.roundToInt()) }
+                    visible?.let { put("visible_css_width", it.visibleWidth.roundToInt()); put("visible_css_height", it.visibleHeight.roundToInt()) }
                     put("loading", identity.second)
                     put("full_page_requested", fullPage); put("capture_mode", if (fullPage) "vertical_page" else "viewport")
                     put("complete", capture.complete); put("horizontal_coverage", "viewport")

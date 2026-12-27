@@ -19,7 +19,10 @@ object BrowserActionProbe {
                 else if (op == "blob_stream") BrowserBlobStream.script(input.getValue("target").jsonPrimitive.content, input.getValue("text").jsonPrimitive.content)
                 else AgentBrowserInteraction.script(op, input["target"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     input["text"]?.jsonPrimitive?.contentOrNull, input["submit"]?.jsonPrimitive?.booleanOrNull ?: false,
-                    input["checked"]?.jsonPrimitive?.booleanOrNull, input["option_index"]?.jsonPrimitive?.intOrNull)
+                    input["checked"]?.jsonPrimitive?.booleanOrNull, input["option_index"]?.jsonPrimitive?.intOrNull,
+                    input["at"]?.jsonPrimitive?.contentOrNull, input["select"]?.jsonPrimitive?.contentOrNull,
+                    input["x"]?.jsonPrimitive?.floatOrNull, input["y"]?.jsonPrimitive?.floatOrNull,
+                    input["delta_x"]?.jsonPrimitive?.floatOrNull, input["delta_y"]?.jsonPrimitive?.floatOrNull)
             println(JsonPrimitive(script))
         }
     }

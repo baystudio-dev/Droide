@@ -1150,7 +1150,15 @@ object AgentTools {
                 else -> throw IllegalArgumentException("drag_input must be auto or touch")
             },
             deltaX = args["delta_x"]?.let { requireNotNull(it.jsonPrimitive.floatOrNull) { "delta_x must be a number" } },
-            deltaY = args["delta_y"]?.let { requireNotNull(it.jsonPrimitive.floatOrNull) { "delta_y must be a number" } })
+            deltaY = args["delta_y"]?.let { requireNotNull(it.jsonPrimitive.floatOrNull) { "delta_y must be a number" } },
+            at = args["at"]?.jsonPrimitive?.contentOrNull,
+            select = args["select"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() },
+            repeat = args["repeat"]?.jsonPrimitive?.intOrNull ?: 1,
+            x = args["x"]?.let { requireNotNull(it.jsonPrimitive.floatOrNull) { "x must be a number" } },
+            y = args["y"]?.let { requireNotNull(it.jsonPrimitive.floatOrNull) { "y must be a number" } },
+            holdMs = args["hold_ms"]?.jsonPrimitive?.longOrNull ?: 0)
+        // Reviews and policy rules name the point when no element was given.
+        val place = target.ifBlank { if (actionOptions.hasPoint) "@${actionOptions.x},${actionOptions.y}" else "" }
         if (op == "drag") actionOptions.validateDrag()
         require(op != "check" || actionOptions.checked != null) { "check requires a boolean checked value" }
         val uploadPaths = if (op == "upload") BrowserUploadFiles.paths(args) else null
@@ -1181,7 +1189,7 @@ object AgentTools {
         fun browserReview(action: String, page: String) = BrowserApprovalContext(
             operation = op,
             url = page,
-            target = target.takeIf { it.isNotBlank() },
+            target = place.takeIf { it.isNotBlank() },
             reason = when (action) {
                 "browser_local" -> "Access a development server on this device."
                 "browser_interact" -> when (op) {
@@ -1198,9 +1206,9 @@ object AgentTools {
         val readResource = effectiveUrl.ifBlank { "browser:$op" }
         val loopback = AgentRepairCompletionPolicy.classifyBrowserTarget(effectiveUrl) == AgentRepairCompletionPolicy.BrowserTargetClass.LOOPBACK_HTTP
         val interactionResource = if (AgentRepairCompletionPolicy.browserInteracts(op))
-            BrowserInteractionAuthority.policyResource(effectiveUrl, op, target) else null
+            BrowserInteractionAuthority.policyResource(effectiveUrl, op, place) else null
         val consoleSources = frozenConsole?.observation?.sources?.map { it.url }.orEmpty().distinct()
-        val requiredPermissions = browserKnownPermissions(op, effectiveUrl, target, knownDialog) +
+        val requiredPermissions = browserKnownPermissions(op, effectiveUrl, place, knownDialog) +
             browserSourcePermissions(consoleSources) + if (op == "drag" && actionOptions.endTarget != null)
                 browserKnownPermissions(op, effectiveUrl, actionOptions.endTarget, null) else emptyList()
         browserPermissionDenial(requiredPermissions, c)?.let { return it }
@@ -1240,7 +1248,8 @@ object AgentTools {
         // Upload has its own review below: it always names the files and is never reused for a session.
         if (interactionResource != null && op != "upload") {
             reviewPermission("browser_interact", interactionResource,
-                BrowserInteractionAuthority.sessionResource(reviewIdentity.authorityKey, effectiveUrl, op, target, input, submit, dialogText))?.let { return it }
+                BrowserInteractionAuthority.sessionResource(reviewIdentity.authorityKey, effectiveUrl, op, place, input, submit, dialogText,
+                    actionOptions.at, actionOptions.select))?.let { return it }
         }
         reviewPermission("webfetch", readResource, BrowserSessionApprovalScope.browserReadGrantResource(readResource))?.let { return refreshBeforeInput() ?: it }
         if (loopback) reviewPermission("browser_local", effectiveUrl)?.let { return refreshBeforeInput() ?: it }

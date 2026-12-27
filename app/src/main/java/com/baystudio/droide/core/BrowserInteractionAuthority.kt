@@ -24,10 +24,10 @@ internal object BrowserInteractionAuthority {
     }
 
     fun sessionResource(document: String, url: String, operation: String, target: String,
-        text: String?, submit: Boolean, dialogText: String?): String {
+        text: String?, submit: Boolean, dialogText: String?, at: String? = null, select: String? = null): String {
         // JSON framing avoids delimiter collisions. Include every argument that changes
         // the effect, without copying entered text into approval UI or grant storage.
-        val identity = JsonArray(listOf(document, url, operation, target, text, submit.toString(), dialogText)
+        val identity = JsonArray(listOf(document, url, operation, target, text, submit.toString(), dialogText, at, select)
             .map { JsonPrimitive(it) }).toString()
         val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
         return "browser-interaction-v2:" + digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }

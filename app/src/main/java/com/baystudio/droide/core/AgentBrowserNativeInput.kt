@@ -2,6 +2,7 @@ package com.baystudio.droide.core
 
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -12,9 +13,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 internal class BrowserPointerInterruptedException : IllegalStateException()
+/** Below the touch slop a swipe would become an unintended click. */
+internal class BrowserGestureTooSmallException : IllegalArgumentException()
 
 /** Native input only. The caller checks document identity and authority on every dispatch. */
 internal object AgentBrowserNativeInput {
+    private const val SETTLE_MS = 90L
+
     data class Point(val x: Float, val y: Float) {
         init { require(x.isFinite() && y.isFinite() && x in 0f..1f && y in 0f..1f) { "Invalid browser coordinates" } }
     }
@@ -25,6 +30,7 @@ internal object AgentBrowserNativeInput {
 
     data class KeyStroke(val code: Int, val modifiers: Int)
     fun key(raw: String): KeyStroke {
+        if (raw.length == 1) return character(raw, 0)
         val parts = raw.split('+')
         require(parts.size in 1..5 && parts.none { it.isBlank() }) { "Invalid browser key combination" }
         var modifiers = 0
@@ -48,10 +54,23 @@ internal object AgentBrowserNativeInput {
             "arrowleft", "left" -> KeyEvent.KEYCODE_DPAD_LEFT; "arrowright", "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
             "home" -> KeyEvent.KEYCODE_MOVE_HOME; "end" -> KeyEvent.KEYCODE_MOVE_END
             "pageup" -> KeyEvent.KEYCODE_PAGE_UP; "pagedown" -> KeyEvent.KEYCODE_PAGE_DOWN
-            else -> { require(name.length == 1 && name[0] in 'a'..'z' && modifiers != 0) { "Use type for text, or a supported navigation key" }
-                KeyEvent.KEYCODE_A + (name[0] - 'a') }
+            else -> return character(parts.last(), modifiers)
         }
         return KeyStroke(code, modifiers)
+    }
+
+    /** Key presses for a short line of plain text, or null when the text has to be entered as a whole. */
+    fun strokes(text: String): List<KeyStroke>? =
+        if (text.length !in 1..200 || text.any { it !in ' '..'~' }) null
+        else runCatching { text.map { character(it.toString(), 0) } }.getOrNull()
+
+    /** A single character goes through the same key map as a physical keyboard. */
+    private fun character(name: String, modifiers: Int): KeyStroke {
+        if (name.length == 1 && name[0].lowercaseChar() in 'a'..'z') return KeyStroke(KeyEvent.KEYCODE_A + (name[0].lowercaseChar() - 'a'),
+            modifiers or if (modifiers == 0 && name[0].isUpperCase()) KeyEvent.META_SHIFT_ON else 0)
+        val event = name.takeIf { it.length == 1 }?.let { KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(it.toCharArray()) }
+            ?.firstOrNull { it.action == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(it.keyCode) }
+        return KeyStroke(requireNotNull(event) { "Use type for text, or a supported key" }.keyCode, modifiers or event.metaState)
     }
 
     fun press(view: WebView, stroke: KeyStroke) {
@@ -66,7 +85,8 @@ internal object AgentBrowserNativeInput {
 
     suspend fun gesture(view: WebView, from: Point, to: Point = from, durationMs: Long = 64,
         hover: Boolean = false, fineMotion: Boolean = false,
-        dispatch: suspend (() -> Unit) -> Unit, cancel: suspend (() -> Unit) -> Unit) {
+        dispatch: suspend (() -> Unit) -> Unit, cancel: suspend (() -> Unit) -> Unit,
+        holdMs: Long = 0, settle: Boolean = false) {
         val downTime = SystemClock.uptimeMillis()
         var width = 0; var height = 0; var pressed = false
         fun send(action: Int, point: Point): Boolean {
@@ -91,11 +111,12 @@ internal object AgentBrowserNativeInput {
                     val dx = (to.x - from.x) * (view.width - view.paddingLeft - view.paddingRight)
                     val dy = (to.y - from.y) * (view.height - view.paddingTop - view.paddingBottom)
                     val minimum = ViewConfiguration.get(view.context).scaledTouchSlop * 2f
-                    require(dx * dx + dy * dy >= minimum * minimum) { "Gesture is too small; choose a larger target to avoid an unintended click" }
+                    if (dx * dx + dy * dy < minimum * minimum) throw BrowserGestureTooSmallException()
                 }
                 view.requestFocus()
                 pressed = true
                 check(send(MotionEvent.ACTION_DOWN, from)) { "Browser did not accept pointer down" } }
+            if (holdMs > 0) delay(holdMs)
             val steps = if (from == to) 1 else (durationMs / 16).toInt().coerceIn(2, 60)
             for (step in 1..steps) {
                 delay(durationMs / steps)
@@ -106,6 +127,8 @@ internal object AgentBrowserNativeInput {
                     }
                 }
             }
+            // A finger that rests before lifting leaves no fling, so the page moves by the requested distance.
+            if (settle) delay(SETTLE_MS)
             dispatch { val accepted = send(MotionEvent.ACTION_UP, to); pressed = false
                 check(accepted) { "Browser did not accept pointer up" } }
         } catch (changed: BrowserSurfaceChangedException) {

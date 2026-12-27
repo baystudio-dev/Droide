@@ -73,7 +73,7 @@ internal object AgentBrowserSnapshot {
                 const scrollable=(['auto','scroll'].includes(style.overflowY)&&e.scrollHeight>e.clientHeight)||
                   (['auto','scroll'].includes(style.overflowX)&&e.scrollWidth>e.clientWidth);
                 const candidate=operation!=='find'&&(['A','BUTTON','INPUT','TEXTAREA','SELECT','VIDEO','AUDIO'].includes(tag)||
-                  ['button','link','textbox','searchbox','checkbox','radio','switch','combobox','listbox','option','menuitem','tab','slider','spinbutton'].includes(role.toLowerCase())||isEditable||scrollable);
+                  ['button','link','textbox','searchbox','checkbox','radio','switch','combobox','listbox','option','menuitem','tab','slider','spinbutton'].includes(role.toLowerCase())||isEditable&&!e.parentElement?.isContentEditable||scrollable);
                 let frame=null;
                 if(candidate&&!hidesText) {
                   const rect=e.getBoundingClientRect();

@@ -5,23 +5,56 @@ import kotlinx.serialization.json.*
 /** DOM form editing and preparation. Pointer/key events are dispatched by Android. */
 internal object AgentBrowserInteraction {
     val operations = setOf("click", "type", "check", "key", "hover", "swipe", "drag", "double_click", "hold", "scroll", "wait_for")
+    private val followUps = setOf("check_state", "verify_point", "swipe_position", "type_insert", "type_result", "field_state")
+
+    private val textOperations = setOf("type", "key", "type_insert", "type_result", "field_state")
 
     fun script(operation: String, target: String, text: String?, submit: Boolean,
-        checked: Boolean? = null, optionIndex: Int? = null): String {
-        require(operation in operations + setOf("check_state", "verify_point", "swipe_position")) { "Unsupported browser interaction" }
+        checked: Boolean? = null, optionIndex: Int? = null, at: String? = null, select: String? = null,
+        x: Float? = null, y: Float? = null, deltaX: Float? = null, deltaY: Float? = null): String {
+        require(operation in operations + followUps) { "Unsupported browser interaction" }
         val args = buildJsonObject {
             put("operation", operation); put("target", target); put("text", text ?: ""); put("submit", submit)
             checked?.let { put("checked", it) }; optionIndex?.let { put("optionIndex", it) }
+            at?.let { put("at", it) }; select?.let { put("select", it) }
+            x?.let { put("x", it) }; y?.let { put("y", it) }; deltaX?.let { put("dx", it) }; deltaY?.let { put("dy", it) }
         }
         return """
             (() => { try {
               ${AgentBrowserDom.runtime}
+              ${if (operation in textOperations) AgentBrowserText.runtime else ""}
               const a=$args, fail=(code,message,retryable=false)=>JSON.stringify({ok:false,code,message,retryable});
               const failedGeometry=g=>JSON.stringify({ok:false,code:g.error,message:g.message,retryable:g.retryable,
                 ...(g.interceptor?{blocked_by:D.blocker(g.interceptor,el)}:{})});
-              const resolved=['scroll','swipe'].includes(a.operation)&&!a.target?{el:D.scrollSurface(a.text||'down')}:D.resolve(a.target);
+              const v=window.visualViewport, vw=v?.width||innerWidth, vh=v?.height||innerHeight;
+              const pointed=typeof a.x==='number'&&typeof a.y==='number', stepped=typeof a.dx==='number'||typeof a.dy==='number';
+              if(pointed&&!(a.x>=0&&a.y>=0&&a.x<vw&&a.y<vh)) return fail('outside_viewport','The point is outside the '+Math.round(vw)+' by '+Math.round(vh)+' CSS pixel viewport.');
+              if(a.operation==='type_insert'||a.operation==='type_result') {
+                const edit=D.edit, clean=s=>s.replace(/[\s\u200b\ufeff]+/g,'');
+                if(!edit?.el.isConnected||a.operation==='type_insert'&&T.active()!==edit.el)
+                  return fail('target_changed','The editor was replaced or lost focus. Read the page again.');
+                if(a.operation==='type_insert') return JSON.stringify({ok:true,inserted:T.insert(edit.el,a.text)});
+                const seen=T.read(edit.el), now=seen.text, expected=clean(edit.text.slice(0,edit.start)+a.text+edit.text.slice(edit.end));
+                // Continue after the new text even when the editor redrew itself and lost its caret.
+                const caret=edit.start+a.text.length;
+                if(seen.m&&seen.start!==caret&&now.startsWith(edit.text.slice(0,edit.start)+a.text)) T.select(edit.el,{...seen,start:caret,end:caret});
+                if(now===edit.text&&expected!==clean(now)) return JSON.stringify({ok:false,dispatched:true,code:'text_not_accepted',
+                  message:'The editor kept its previous text. Click inside it, then type without a target.',field:T.field(edit.el)});
+                return JSON.stringify({ok:true,action:'type',target:D.ref(edit.el),method:'editor',accepted:true,exact:clean(now)===expected,
+                  field:T.field(edit.el),submitRequested:a.submit});
+              }
+              if(a.operation==='field_state') {
+                const edit=D.edit, focused=T.active(), field=focused&&T.field(focused), now=edit?.el.isConnected?T.read(edit.el):null;
+                return JSON.stringify({ok:true,...(field?{field}:{}),...(edit?{focus_moved:focused!==edit.el,
+                  changed:!now||now.text!==edit.text||now.start!==edit.start||now.end!==edit.end}:{})});
+              }
+              const typing=['type','key'].includes(a.operation), loose=typing&&!a.target&&!pointed;
+              const way=stepped?(Math.abs(a.dy||0)>=Math.abs(a.dx||0)?(a.dy>0?'down':'up'):(a.dx>0?'right':'left')):a.text||'down';
+              const resolved=pointed?{el:D.hit((v?.offsetLeft||0)+a.x,(v?.offsetTop||0)+a.y),message:'Nothing is at that point.'}:
+                loose?{el:T.active()||(a.operation==='key'?document.body:null),error:'no_focused_field',message:'No field has focus. Pass target or click a field first.'}:
+                ['scroll','swipe'].includes(a.operation)&&!a.target?{el:D.scrollSurface(way)}:D.resolve(a.target);
               if(!resolved.el) return fail(resolved.error||'target_not_found',resolved.message||'No scroll surface',resolved.retryable);
-              const el=a.operation==='scroll'&&a.target?D.scrollSurface(a.text||'down',resolved.el):resolved.el, tag=el.tagName, type=String(el.type||'').toLowerCase();
+              const el=a.operation==='scroll'&&(a.target||pointed)?D.scrollSurface(way,resolved.el):resolved.el, tag=el.tagName, type=String(el.type||'').toLowerCase();
               const state=()=>typeof el.checked==='boolean'?el.checked:(D.attr(el,'aria-checked')==='true');
               const result=extra=>JSON.stringify({ok:true,action:a.operation,target:D.ref(el),...extra});
               if(a.operation==='check_state') return result({checked:state()});
@@ -32,14 +65,14 @@ internal object AgentBrowserInteraction {
               }
               if(a.operation==='swipe_position') return result({position:swipePosition()});
               if(a.operation==='scroll') {
-                const direction=a.text||'down', before={x:el.scrollLeft,y:el.scrollTop};
+                const direction=way, before={x:el.scrollLeft,y:el.scrollTop};
                 const dx=Math.max(40,el.clientWidth*.8),dy=Math.max(40,el.clientHeight*.8);
-                if(!['up','down','left','right','top','bottom'].includes(direction)) return fail('invalid_direction','Use up/down/left/right/top/bottom.');
+                if(!stepped&&!['up','down','left','right','top','bottom'].includes(direction)) return fail('invalid_direction','Use up/down/left/right/top/bottom.');
                 if(a.target&&resolved.el!==document.scrollingElement) {
                   const g=D.geometry(resolved.el);if(g.error) return failedGeometry(g);
                 }
-                const x=direction==='left'?before.x-dx:direction==='right'?before.x+dx:before.x;
-                const y=direction==='up'?before.y-dy:direction==='down'?before.y+dy:direction==='top'?0:direction==='bottom'?el.scrollHeight:before.y;
+                const x=stepped?before.x+(a.dx||0):direction==='left'?before.x-dx:direction==='right'?before.x+dx:before.x;
+                const y=stepped?before.y+(a.dy||0):direction==='up'?before.y-dy:direction==='down'?before.y+dy:direction==='top'?0:direction==='bottom'?el.scrollHeight:before.y;
                 el.scrollTo({left:x,top:y,behavior:'instant'});
                 const after={x:el.scrollLeft,y:el.scrollTop}, moved=before.x!==after.x||before.y!==after.y;
                 if(!moved) {
@@ -50,8 +83,10 @@ internal object AgentBrowserInteraction {
                 }
                 return result({before,after,moved});
               }
-              const geometry=D.geometry(el,a.operation!=='verify_point');
+              const geometry=loose?{}:pointed?{point:{x:a.x/vw,y:a.y/vh},bounds:{left:0,top:0,right:1,bottom:1},viewport:{width:vw,height:vh},ref:D.ref(el)}:
+                D.geometry(el,a.operation!=='verify_point');
               if(geometry.error) return failedGeometry(geometry);
+              D.edit=null;
               if(a.operation==='wait_for') return result({ready:true,...geometry});
               if(a.operation==='check') {
                 if(!['checkbox','radio'].includes(type)&&!['checkbox','radio','switch'].includes(D.attr(el,'role')))
@@ -64,13 +99,25 @@ internal object AgentBrowserInteraction {
               if(type==='file') return fail('use_upload','Use operation=upload with this target and files to choose project files.');
               if(type==='password') return fail('human_input_required',type+' fields require direct human interaction.');
               if(el.readOnly||D.attr(el,'aria-readonly')==='true') return fail('readonly','Target is read-only.');
+              const field=typing&&T.rich(el)?T.host(el):el;
+              const refused=r=>JSON.stringify({ok:false,code:r.code,message:r.message,field:T.field(field)});
               if(a.operation==='key') {
-                el.focus({preventScroll:true});
-                if(el.getRootNode().activeElement!==el) return fail('not_focusable','Target could not receive keyboard focus.');
-                return result({prepared:true});
+                const fresh=!loose&&T.active()!==field;
+                if(!loose) {
+                  field.focus({preventScroll:true});
+                  if(field.getRootNode().activeElement!==field) return fail('not_focusable','Target could not receive keyboard focus.');
+                }
+                if(T.plain(field)||T.rich(field)) {
+                  // A field that was not in use starts at its end, where a tap normally leaves the caret.
+                  const at=a.at||(fresh?'end':'caret'), r=T.range(field,at,a.select);
+                  if(r.code) return refused(r);
+                  if((a.select||at!=='caret')&&!T.select(field,r)&&(a.select||a.at)) return refused({code:'caret_unavailable',message:'This field type hides its caret. Use type to replace its value.'});
+                  const now=T.read(field);D.edit={el:field,text:now.text,start:now.start,end:now.end};
+                }
+                return result({prepared:true,editing:!!D.edit,focused:T.accepts(T.active())});
               }
-              const value=a.text;
-              const focus=()=>{el.focus({preventScroll:true});return !D.disabled(el)&&!el.readOnly&&D.attr(el,'aria-readonly')!=='true'&&String(el.type||'').toLowerCase()===type;};
+              const value=a.text;let previous=null;
+              const focus=()=>{field.focus({preventScroll:true});return !D.disabled(el)&&!el.readOnly&&D.attr(el,'aria-readonly')!=='true'&&String(el.type||'').toLowerCase()===type;};
               if(tag==='SELECT') {
                 let option=Number.isInteger(a.optionIndex)?el.options[a.optionIndex]:null;
                 if(!Number.isInteger(a.optionIndex)) {
@@ -87,21 +134,35 @@ internal object AgentBrowserInteraction {
               } else if(tag==='INPUT'||tag==='TEXTAREA') {
                 if(tag==='INPUT'&&!['text','search','email','tel','url','number','date','datetime-local','month','week','time','color','range'].includes(type))
                   return fail('not_typable','This input is not a text/value field.');
-                if(el.maxLength>=0&&value.length>el.maxLength) return fail('value_too_long','Text exceeds this field maximum length.');
+                const edit=T.range(el,a.at||(loose?'caret':'all'),a.select);
+                if(edit.code) return refused(edit);
+                const entered=tag==='INPUT'&&['text','search','email','tel','url'].includes(type)?value.replace(/[\r\n]/g,''):value.replace(/\r\n?/g,'\n');
+                const next=edit.text.slice(0,edit.start)+entered+edit.text.slice(edit.end);
+                if(el.maxLength>=0&&next.length>el.maxLength) return fail('value_too_long','Text exceeds this field maximum length.');
                 const setter=Object.getOwnPropertyDescriptor(tag==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set;
-                const probe=el.cloneNode(false);setter.call(probe,value);
-                const expected=tag==='INPUT'&&['text','search','email','tel','url'].includes(type)?value.replace(/[\r\n]/g,''):value;
-                if(probe.value!==expected) return fail('invalid_value','The browser rejects or changes this value for the field type.');
-                if(!focus()) return fail('target_changed','Field became unavailable while focusing.');setter.call(el,expected);
-              } else if(el.isContentEditable) {if(!focus()) return fail('target_changed','Field became unavailable while focusing.');el.textContent=value;}
-              else return fail('not_typable','Target is not editable.');
-              const accepted=String(el.isContentEditable?el.textContent:el.value);
-              el.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true,inputType:'insertText',data:value}));
+                const probe=el.cloneNode(false);setter.call(probe,next);
+                if(probe.value!==next) return fail('invalid_value','The browser rejects or changes this value for the field type.');
+                if(!focus()) return fail('target_changed','Field became unavailable while focusing.');
+                setter.call(el,next);T.select(el,{start:edit.start+entered.length,end:edit.start+entered.length});
+                previous=edit.text;
+              } else if(T.rich(el)) {
+                if(!focus()||T.active()!==field) return fail('target_changed','Field became unavailable while focusing.');
+                const edit=T.range(el,a.at||(loose?'caret':'all'),a.select);
+                if(edit.code) return refused(edit);
+                if(edit.all) return refused({code:'caret_unavailable',message:'Press Ctrl+A in this editor, then type with at=caret to replace everything.'});
+                if(edit.moved) T.select(el,edit);
+                // The editor learns its new selection from the page before the text is entered.
+                const now=T.read(field);D.edit={el:field,text:now.text,start:now.start??now.text.length,end:now.end??now.text.length};
+                return result({staged:true});
+              } else return fail('not_typable','Target is not editable.');
+              const accepted=el.value;
+              el.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true,...(value||!a.select?{inputType:'insertText',data:value}:{inputType:'deleteContentBackward'})}));
               el.dispatchEvent(new Event('change',{bubbles:true,composed:true}));
-              if(String(el.isContentEditable?el.textContent:el.value)!==accepted)
+              const exact=el.value===accepted;
+              if(!exact&&(tag==='SELECT'||el.value===previous||!el.value))
                 return fail('value_not_retained','The page changed the entered value. Inspect it before retrying.');
-              return result({method:'dom-fill',accepted:true,length:(el.isContentEditable?el.textContent:el.value).length,
-                valid:el.validity?el.validity.valid:null,submitRequested:a.submit});
+              return result({method:'dom-fill',accepted:true,exact,length:el.value.length,
+                valid:el.validity?el.validity.valid:null,...(tag==='SELECT'?{}:{field:T.field(el)}),submitRequested:a.submit});
             } catch(_) {return JSON.stringify({ok:false,code:'script_failure',message:'Browser action preparation failed. Inspect the current page.'});} })()
         """.trimIndent()
     }

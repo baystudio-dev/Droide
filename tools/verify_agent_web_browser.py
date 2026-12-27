@@ -218,7 +218,7 @@ def main():
     args=p.parse_args()
     jars=sorted({x.resolve() for d in args.jars for x in Path(d).glob('*.jar')})
     cp=os.pathsep.join(map(str,jars))
-    sources=[ROOT/'app/src/main/java/com/baystudio/droide/core/AgentBrowserDom.kt',ROOT/'app/src/main/java/com/baystudio/droide/core/AgentBrowserSnapshot.kt',ROOT/'app/src/main/java/com/baystudio/droide/core/AgentBrowserInteraction.kt',ROOT/'tools/web-verification/AgentWebSnapshotProbe.kt']
+    sources=[ROOT/'app/src/main/java/com/baystudio/droide/core/AgentBrowserDom.kt',ROOT/'app/src/main/java/com/baystudio/droide/core/AgentBrowserSnapshot.kt',ROOT/'app/src/main/java/com/baystudio/droide/core/AgentBrowserText.kt',ROOT/'app/src/main/java/com/baystudio/droide/core/AgentBrowserInteraction.kt',ROOT/'tools/web-verification/AgentWebSnapshotProbe.kt']
     with tempfile.TemporaryDirectory(prefix='droide-browser-probe-') as temp:
         temp=Path(temp); classes=temp/'classes'
         subprocess.run(['java','-cp',cp,'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-jvm-target','17','-classpath',cp,'-d',str(classes),*map(str,sources)],check=True)

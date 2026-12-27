@@ -4,9 +4,11 @@ import android.os.SystemClock
 import android.view.ViewConfiguration
 import android.webkit.WebView
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
 /** Only target preparation is retried. Input that reached the page is never replayed. */
@@ -21,6 +23,7 @@ internal class AgentBrowserActions(
 
     suspend fun execute(operation: String, target: String, text: String?, submit: Boolean, options: BrowserActionOptions): JsonObject =
         try { executeAction(operation, target, text, submit, options) }
+        catch (small: BrowserGestureTooSmallException) { failure("gesture_too_small", "Move the finger farther, or use click or hold to stay in place.") }
         catch (_: BrowserPointerInterruptedException) { failure("gesture_interrupted", "The page changed after pointer down. Inspect its state before further input.", true) }
 
     private suspend fun executeAction(operation: String, target: String, text: String?, submit: Boolean, options: BrowserActionOptions): JsonObject {
@@ -28,15 +31,24 @@ internal class AgentBrowserActions(
             else if (submit) AgentBrowserNativeInput.key("Enter") else null
         require(!submit || operation == "type") { "submit is supported only for type" }
         if (operation == "drag") options.validateDrag()
-        require(operation != "swipe" || text in setOf("up", "down", "left", "right")) { "swipe requires up/down/left/right" }
-        suspend fun run(op: String, selector: String) = evaluateResult(
-            AgentBrowserInteraction.script(op, selector, text, submit, options.checked, options.optionIndex))
-        suspend fun prepare(op: String, selector: String): JsonObject {
+        val direction = if (operation == "swipe" && options.hasOffset) options.offsetDirection else text
+        require(operation != "swipe" || direction in setOf("up", "down", "left", "right")) { "swipe requires up/down/left/right or an offset" }
+        suspend fun run(op: String, selector: String, atPoint: Boolean = op == operation || op == "verify_point") = evaluateResult(
+            AgentBrowserInteraction.script(op, selector, direction, submit, options.checked, options.optionIndex, options.at, options.select,
+                options.x.takeIf { atPoint }, options.y.takeIf { atPoint },
+                options.deltaX.takeIf { op == "scroll" }, options.deltaY.takeIf { op == "scroll" }))
+        // Focus and text state follow the input. A page that moved on keeps the plain acknowledgment.
+        suspend fun withField(sent: JsonObject): JsonObject = try {
+            delay(70)
+            val state = withTimeoutOrNull(1_000) { run("field_state", "") }
+            if (state?.ok() == true) JsonObject(sent + (state - "ok")) else sent
+        } catch (_: BrowserSurfaceChangedException) { sent }
+        suspend fun prepare(op: String, selector: String, atPoint: Boolean = true): JsonObject {
             val deadline = SystemClock.uptimeMillis() + options.timeoutMs
             var pinned = selector
             var previous: AgentBrowserNativeInput.Point? = null
             while (true) {
-                val result = run(op, pinned)
+                val result = run(op, pinned, atPoint)
                 if (result.ok()) {
                     if (!result.flag("prepared") || result["point"] == null) return result
                     pinned = result.getValue("target").jsonPrimitive.content
@@ -52,8 +64,29 @@ internal class AgentBrowserActions(
                 delay(48)
             }
         }
-        var result = prepare(operation, target)
+        // Without a target the keyboard goes wherever the page has focus: frames, canvases and terminals included.
+        val typed = if (operation == "type" && target.isBlank() && !options.hasPoint && options.at in setOf(null, "caret") && options.select == null)
+            text?.let(AgentBrowserNativeInput::strokes) else null
+        var result = prepare(if (typed != null) "key" else operation, target)
         if (!result.ok()) return result
+        if (typed != null) {
+            if (!result.flag("focused")) return failure("no_focused_field", "No text field has focus. Pass target or click a field first.")
+            result = press(typed, 0)?.let { return it } ?: withField(buildJsonObject {
+                put("ok", true); put("action", "type"); put("dispatched", true); put("method", "keyboard"); put("submitRequested", submit)
+            })
+            if (result["changed"]?.jsonPrimitive?.booleanOrNull == false) return failure("text_not_accepted",
+                "The focused field ignored the keyboard. Click inside it and try again.", true)
+        }
+        if (result.flag("staged")) {
+            delay(60)
+            result = run("type_insert", "")
+            if (!result.ok()) return result
+            delay(90)
+            result = try { run("type_result", "") } catch (_: BrowserSurfaceChangedException) {
+                return failure("document_changed", "Text was entered and the page changed. Read its current state.", true)
+            }
+            if (!result.ok()) return result
+        }
         val selector = result["target"]?.jsonPrimitive?.contentOrNull ?: target
         if (result.flag("prepared") && operation != "key") {
             var from = AgentBrowserNativeInput.point(result)
@@ -61,7 +94,7 @@ internal class AgentBrowserActions(
             var destination: String? = null
             if (operation == "drag") {
                 if (options.endTarget != null) {
-                    val end = prepare("drag", options.endTarget)
+                    val end = prepare("drag", options.endTarget, atPoint = false)
                     if (!end.ok()) return end
                     destination = end.getValue("target").jsonPrimitive.content
                     to = AgentBrowserNativeInput.point(end)
@@ -79,29 +112,42 @@ internal class AgentBrowserActions(
                 }
             } else if (operation == "swipe") {
                 val bounds = result.getValue("bounds").jsonObject
-                val vertical = text == "up" || text == "down"
+                val vertical = direction == "up" || direction == "down"
                 val lo = bounds.getValue(if (vertical) "top" else "left").jsonPrimitive.float
                 val hi = bounds.getValue(if (vertical) "bottom" else "right").jsonPrimitive.float
-                val sign = if (text == "up" || text == "left") -1 else 1
-                val pos = if (sign > 0) lo + .2f * (hi - lo) else hi - .2f * (hi - lo)
-                val proposed = if (vertical) from.copy(y = pos) else from.copy(x = pos)
-                if (checkHit(selector, proposed).ok()) from = proposed
+                val sign = if (direction == "up" || direction == "left") -1 else 1
+                val viewport = result.getValue("viewport").jsonObject
+                val moveX = if (options.hasOffset) (options.deltaX ?: 0f) / viewport.getValue("width").jsonPrimitive.float else 0f
+                val moveY = if (options.hasOffset) (options.deltaY ?: 0f) / viewport.getValue("height").jsonPrimitive.float else 0f
+                if (!options.hasPoint) {
+                    val pos = if (sign > 0) lo + .2f * (hi - lo) else hi - .2f * (hi - lo)
+                    val proposed = when {
+                        options.hasOffset -> from.copy(x = (from.x - moveX / 2).coerceIn(.02f, .98f), y = (from.y - moveY / 2).coerceIn(.02f, .98f))
+                        vertical -> from.copy(y = pos)
+                        else -> from.copy(x = pos)
+                    }
+                    if (checkHit(selector, proposed).ok()) from = proposed
+                }
                 val span = ((hi - lo) * .6f).coerceAtLeast(.32f)
-                to = if (vertical) from.copy(y = (from.y + sign * span).coerceIn(.002f, .998f))
-                    else from.copy(x = (from.x + sign * span).coerceIn(.002f, .998f))
+                to = when {
+                    options.hasOffset -> AgentBrowserNativeInput.Point((from.x + moveX).coerceIn(.002f, .998f), (from.y + moveY).coerceIn(.002f, .998f))
+                    vertical -> from.copy(y = (from.y + sign * span).coerceIn(.002f, .998f))
+                    else -> from.copy(x = (from.x + sign * span).coerceIn(.002f, .998f))
+                }
             }
             val hit = checkHit(selector, from)
             if (!hit.ok()) return hit
-            if (operation == "double_click") return doubleClick(selector, from)
+            if (operation == "double_click") return doubleClick(selector, from).let { if (it.ok()) withField(it) else it }
             if (operation == "drag" || operation == "swipe") {
                 if (from == to) return failure("no_motion", "Start and end are the same point.")
-                if (operation == "drag" && !options.touchDrag && (result.flag("html_draggable") || options.hasOffset && !result.flag("native_range")))
+                if (operation == "drag" && !options.touchDrag && options.holdMs == 0L && (result.flag("html_draggable") || options.hasOffset && !result.flag("native_range")))
                     return pageDrag(selector, destination, result.flag("html_draggable"), from, to, options.durationMs)
             }
             val beforeSwipe = result["position"] as? JsonObject
             AgentBrowserNativeInput.gesture(view, from, to,
                 durationMs = if (operation in setOf("drag", "swipe", "hold")) options.durationMs else 64,
-                fineMotion = operation == "drag", hover = operation == "hover", dispatch = dispatch, cancel = cancel)
+                fineMotion = operation == "drag", hover = operation == "hover", dispatch = dispatch, cancel = cancel,
+                holdMs = if (operation == "drag") options.holdMs else 0, settle = operation == "swipe" && options.hasOffset)
             result = buildJsonObject { put("ok", true); put("action", operation); put("target", selector); put("dispatched", true); put("method", "native-input") }
             if (operation == "swipe" && beforeSwipe != null) {
                 suspend fun position() = try { run("swipe_position", selector)["position"] as? JsonObject }
@@ -112,9 +158,12 @@ internal class AgentBrowserActions(
                     val itemChanged = beforeSwipe["item"] is JsonPrimitive && beforeSwipe["item"] != JsonNull &&
                         after["item"] != null && after["item"] != JsonNull && after["item"] != beforeSwipe["item"]
                     val moved = after["x"] != beforeSwipe["x"] || after["y"] != beforeSwipe["y"] || itemChanged
-                    result = JsonObject(result + ("moved" to JsonPrimitive(moved)))
+                    fun travel(axis: String) = ((after[axis]?.jsonPrimitive?.floatOrNull ?: 0f) - (beforeSwipe[axis]?.jsonPrimitive?.floatOrNull ?: 0f)).roundToInt()
+                    result = JsonObject(result + ("moved" to JsonPrimitive(moved)) +
+                        ("scrolled" to buildJsonObject { put("x", travel("x")); put("y", travel("y")) }))
                 }
             }
+            if (operation == "click" || operation == "hold") result = withField(result)
             if (operation == "check") {
                 delay(70)
                 val state = try { run("check_state", selector) } catch (_: BrowserSurfaceChangedException) {
@@ -129,10 +178,29 @@ internal class AgentBrowserActions(
             }
         }
         if (key != null) {
-            dispatch { AgentBrowserNativeInput.press(view, key) }
-            result = JsonObject(result + mapOf("dispatched" to JsonPrimitive(true), "prepared" to JsonPrimitive(false)))
+            // The page needs a moment to publish a moved caret to its editor before the first key.
+            if (operation == "key" && result.flag("editing")) delay(60)
+            press(List(if (operation == "key") options.repeat else 1) { key }, 24)?.let { return it }
+            result = JsonObject(result - "editing" + mapOf("dispatched" to JsonPrimitive(true), "prepared" to JsonPrimitive(false)))
+            if (operation == "key") result = withField(result)
         }
         return result
+    }
+
+    /** Returns the failure when the page is replaced part-way; keys that reached it are never sent again. */
+    private suspend fun press(keys: List<AgentBrowserNativeInput.KeyStroke>, pauseMs: Long): JsonObject? {
+        var sent = 0
+        try {
+            for (key in keys) {
+                if (sent > 0) delay(pauseMs)
+                dispatch { AgentBrowserNativeInput.press(view, key) }
+                sent++
+            }
+        } catch (changed: BrowserSurfaceChangedException) {
+            if (sent == 0) throw changed
+            return failure("document_changed", "The page changed after $sent of ${keys.size} key presses. Read its current state.", true)
+        }
+        return null
     }
 
     private suspend fun checkHit(selector: String, point: AgentBrowserNativeInput.Point) =

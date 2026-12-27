@@ -407,7 +407,17 @@ internal object AgentToolCatalog {
                 })
                 put("url", buildJsonObject { put("type", "string") })
                 put("target", buildJsonObject { put("type", "string"); put("description", "Observed opaque element reference or unique CSS selector, including open shadow roots. scroll/swipe: optional element inside the intended area (default visible feed). dialog_respond: returned opaque dialog id. Refresh stale references with read.") })
-                put("text", buildJsonObject { put("type", "string"); put("description", "type: replace text/select option value or label; scroll: up/down/left/right/top/bottom; swipe: finger movement up/down/left/right; dialog_respond: accept or dismiss") })
+                put("text", buildJsonObject { put("type", "string"); put("description", "type: text to enter, or select option value/label; scroll: up/down/left/right/top/bottom; swipe: finger movement up/down/left/right; dialog_respond: accept or dismiss") })
+                put("select", buildJsonObject { put("type", "string"); put("description", "type/key: exact text inside the field to act on. type replaces only that text (empty text deletes it); include neighbouring characters so it occurs once, e.g. select=teh text=the.") })
+                put("at", buildJsonObject {
+                    put("type", "string"); put("enum", buildJsonArray { add("all"); add("caret"); add("start"); add("end") })
+                    put("description", "type/key: where to act in the field. type with target defaults to all (replace the value); without target it types at the caret of the focused field.")
+                })
+                put("repeat", buildJsonObject { put("type", "integer"); put("minimum", 1); put("maximum", 100); put("description", "key: number of presses, e.g. Backspace three times; default 1") })
+                for (axis in listOf("x", "y")) put(axis, buildJsonObject {
+                    put("type", "number"); put("minimum", 0); put("maximum", 8192)
+                    put("description", "click/double_click/hold/hover/swipe/drag/scroll at this CSS pixel of the visible viewport instead of target, for canvas, maps or unlabelled controls. Give both.")
+                })
                 put("files", buildJsonObject {
                     put("type", "array"); put("minItems", 1); put("maxItems", 10)
                     put("items", buildJsonObject { put("type", "string") })
@@ -415,7 +425,7 @@ internal object AgentToolCatalog {
                 })
                 put("checked", buildJsonObject { put("type", "boolean"); put("description", "check: desired checkbox/radio/switch state; idempotent, use instead of repeated click") })
                 put("option_index", buildJsonObject { put("type", "integer"); put("minimum", 0); put("maximum", 10_000); put("description", "type on select: option index from read; no text required") })
-                put("key", buildJsonObject { put("type", "string"); put("description", "key: Enter, Tab, Escape, ArrowUp/Down/Left/Right, Space, Backspace, Delete, Home/End, PageUp/Down, or Ctrl/Alt/Shift/Meta combinations. Target required. System and clipboard shortcuts are excluded; use type for supplied text.") })
+                put("key", buildJsonObject { put("type", "string"); put("description", "key: Enter, Tab, Escape, ArrowUp/Down/Left/Right, Space, Backspace, Delete, Home/End, PageUp/Down, one character such as a or 7, or Ctrl/Alt/Shift/Meta combinations. Without target it goes to the focused element. System and clipboard shortcuts are excluded; use type for supplied text.") })
                 put("end_target", buildJsonObject { put("type", "string"); put("description", "drag destination reference or unique selector; both targets must be visible together") })
                 put("drag_input", buildJsonObject {
                     put("type", "string"); put("enum", buildJsonArray { add("auto"); add("touch") })
@@ -423,10 +433,11 @@ internal object AgentToolCatalog {
                 })
                 for (axis in listOf("delta_x", "delta_y")) put(axis, buildJsonObject {
                     put("type", "number"); put("minimum", -4096); put("maximum", 4096)
-                    put("description", "drag: CSS pixel offset from the start instead of end_target. Positive points right/down.")
+                    put("description", "CSS pixels, positive right/down. drag: offset from the start instead of end_target. swipe: exact finger movement without a fling, instead of text. scroll: exact distance instead of text.")
                 })
                 put("timeout_ms", buildJsonObject { put("type", "integer"); put("minimum", 100); put("maximum", 15_000); put("description", "Maximum wait for a ready/stable target before dispatch; default 4000. No action is automatically replayed after dispatch.") })
-                put("duration_ms", buildJsonObject { put("type", "integer"); put("minimum", 100); put("maximum", 2_000); put("description", "swipe/drag/hold duration before release; hold defaults to the system long-press interval plus 100 ms") })
+                put("duration_ms", buildJsonObject { put("type", "integer"); put("minimum", 100); put("maximum", 10_000); put("description", "swipe/drag/hold duration before release; hold defaults to the system long-press interval plus 100 ms") })
+                put("hold_ms", buildJsonObject { put("type", "integer"); put("minimum", 0); put("maximum", 10_000); put("description", "drag: press this long before moving, for lists that reorder after a long press") })
                 put("dialog_text", buildJsonObject { put("type", "string"); put("description", "dialog_respond: explicit non-sensitive answer required when accepting a prompt (empty string allowed); omit for alert/confirm or dismiss; never credentials or tokens") })
                 put("full_page", buildJsonObject { put("type", "boolean"); put("description", "Default false captures the viewport. Use true only when required visual evidence spans the page; bounded tiled capture costs more work. Prefer read/find for text and inspect completeness/extent.") })
                 put("submit", buildJsonObject { put("type", "boolean") })

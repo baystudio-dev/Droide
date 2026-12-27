@@ -29,9 +29,16 @@ The ACP tool returns text and DOM element references. `screenshot` returns the c
 - Click, check, key, hover, swipe and drag validate a visible, enabled, unobstructed target. Pointer targets must settle before dispatch; small SVG controls use prepared coordinates rather than relying on an HTML-only click method.
 - Reads report each returned control’s pointer state in the current viewport. For covered targets, actions try reachable points and can center a target under a sticky header. A blocking dialog or fixed banner can return a short list of reachable controls. A full-screen layer can be handled without scrolling the page behind it. The agent can use these references to handle the dialog when authorized.
 - Input is dispatched once. Cancellation ends a partial gesture with CANCEL; an uncertain action is not replayed. Below-slop swipes/drags are rejected to prevent accidental clicks.
-- `type` validates field kind, readonly/disabled state, limits, normalization, options and the retained value, including after focus. Empty text clears a field. `submit=true` dispatches Enter; it does not establish website acceptance.
+- `type` validates field kind, readonly/disabled state, limits, normalization, options and the retained value, including after focus. With `target` it replaces the whole value; empty text clears a field. `submit=true` dispatches Enter; it does not establish website acceptance.
+- To change part of a field, pass the exact current text in `select` and its replacement in `text`, as in a file edit. Empty text deletes the selection. Text that occurs more than once is refused until you include more of its surroundings. `at` places new text at the `start`, `end` or `caret` instead.
+- `type` and `key` without a target continue in the focused field with real key events, including a field inside a frame. Text outside the basic keyboard, several lines or more than 200 characters is entered in one step. Typing never presses a focused button.
+- Rich editors receive the selection, the text and their own input events in that order, so editors that keep a separate document stay in step. If an editor keeps its old text, the result is a failure with the current text.
+- `key` accepts navigation keys, single characters and combinations, with `repeat` for up to 100 presses. A field that was not in use starts with the caret at its end.
+- `click`, `double_click`, `hold`, `type` and `key` report the focused field: its length, the caret and up to 200 characters on each side. Password, payment and one-time-code fields are reported as private without their text.
+- Pointer actions and `scroll` accept `x` and `y` in CSS pixels of the visible viewport when no element fits, for example on a canvas or map. Screenshots report that size as `visible_css_width` and `visible_css_height`.
+- `swipe` and `scroll` accept `delta_x` and `delta_y`. An exact swipe rests before the finger lifts, so the page does not keep gliding, and the result reports how far the pane scrolled. `drag` accepts `hold_ms` for lists that reorder after a long press. `hold` lasts up to 10 seconds.
 - `check` requests a state without toggling an already-correct control. Scroll supports containers and both axes. `wait_for` has a bounded timeout.
-- Snapshot references belong to actual nodes and a document namespace. Replaced nodes or documents invalidate old references. Snapshot values omit text/password/file inputs and declare frame/closed-shadow coverage limits. `type` refuses password and file inputs; files go through `upload`.
+- Snapshot references belong to actual nodes and a document namespace. Replaced nodes or documents invalidate old references. Snapshots omit text/password/file input values and declare frame/closed-shadow coverage limits. `type` refuses password and file inputs; files go through `upload`.
 
 ### File uploads
 
@@ -59,6 +66,7 @@ A download link opens a native confirmation in the originating tab. The filename
 | --- | --- |
 | `AgentBrowserDom`, `AgentBrowserSnapshot` | Bounded discovery, references and coverage |
 | `AgentBrowserInteraction`, `AgentBrowserActions` | Validation, preparation and single dispatch |
+| `AgentBrowserText` | Caret, selection, text entry and field reports |
 | `AgentBrowserNativeInput` | Android pointer/key transport with caller guards |
 | `BrowserActionOptions` | Invocation-local options |
 | `BrowserSiteSession`, `ApprovalManager`, `AgentTools` | Grants, revocation and policy/publication checks |

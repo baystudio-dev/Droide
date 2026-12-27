@@ -120,7 +120,7 @@ internal class AcpBrowserTool private constructor(
             properties.remove("full_page")
             buildJsonObject {
                 put("name", NAME)
-                put("description", "Use Droide's on-device browser during this ACP prompt. Open a page, read its visible DOM, then use returned element references to interact. Use start_line, element_start or start to page through results. screenshot returns an image of the visible page. upload sends workspace files through the page's own Upload control (target) after the user approves them. The agent tab is the default. Request the user's Web tab only when asked; after approval, tab=user reads, controls and screenshots it. Droide reviews site access and actions in the app.")
+                put("description", "Use Droide's on-device browser during this ACP prompt. Open a page, read its visible DOM, then use returned element references to interact. type replaces a field; add select to change only that text, or at=caret/start/end to insert. key repeats with repeat. Results show the text around the caret. Use x/y for canvas or unlabelled spots. Use start_line, element_start or start to page through results. screenshot returns an image of the visible page. upload sends workspace files through the page's own Upload control (target) after the user approves them. The agent tab is the default. Request the user's Web tab only when asked; after approval, tab=user reads, controls and screenshots it. Droide reviews site access and actions in the app.")
                 put("inputSchema", JsonObject(native + mapOf("properties" to JsonObject(properties), "additionalProperties" to JsonPrimitive(false))))
                 put("annotations", buildJsonObject { put("readOnlyHint", false); put("openWorldHint", true) })
             }
@@ -145,7 +145,7 @@ internal object AcpBrowserScreenshot {
                             put("attached", true); put("mime_type", "image/jpeg")
                             put("width", preview.width); put("height", preview.height); put("bytes", preview.bytes.size)
                         },
-                        "note" to JsonPrimitive("The screenshot is attached to this result as an image, scaled to fit the MCP response. Live content can change after capture."),
+                        "note" to JsonPrimitive("The screenshot is attached to this result as an image, scaled to fit the MCP response. For x/y input, scale image positions to visible_css_width by visible_css_height. Live content can change after capture."),
                     )).toString()
                 } ?: text
                 ExternalIdeToolResult(described, image)
