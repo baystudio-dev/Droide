@@ -36,6 +36,43 @@ class MirrorMetadataAuthorityTest {
         assertEquals("unpublished", File(working, "pending").readText())
     }
 
+    @Test fun anUnchangedDatabaseIsVerifiedOnceAndEveryCommitIsVerifiedAgain() = fixture {
+        create().commit(0, mapOf("file" to entry('a')), emptySet())
+        var opened = 0
+        val store = MirrorMetadataAuthority(authority, source, working,
+            processCheckpoint = { if (it == "metadata-before-database-open") opened++ })
+        repeat(5) { store.requireSettledState() }
+        assertEquals(1, opened)
+        reopen().commit(1, mapOf("file" to entry('b')), emptySet())
+        repeat(3) { store.requireSettledState() }
+        assertEquals(2, opened)
+        assertEquals(mapOf("file" to entry('b')), store.loadSettledState().baseline)
+        repeat(3) { store.requireSettledState() }
+        assertEquals(3, opened)
+        reopen().prepare("file", "replace", MirrorMetadataAuthority.Node.file(entry('b')), MirrorMetadataAuthority.Node.file(entry('c')))
+        repeat(2) { assertTrue(runCatching { store.requireSettledState() }.exceptionOrNull() is IllegalStateException) }
+    }
+
+    @Test fun damageAfterVerificationIsNoticedEvenWithTheOldSizeAndDate() = fixture {
+        val store = create()
+        store.commit(0, mapOf("file" to entry('a')), emptySet())
+        store.requireSettledState()
+        val database = File(authority, "state.sqlite")
+        val modified = Files.getLastModifiedTime(database.toPath())
+        val bytes = database.readBytes()
+        val hash = String(bytes, Charsets.ISO_8859_1).indexOf("a".repeat(64))
+        java.io.RandomAccessFile(database, "rw").use { it.seek(hash.toLong()); it.write('b'.code) }
+        Files.setLastModifiedTime(database.toPath(), modified)
+        assertEquals(bytes.size.toLong(), database.length())
+        val failure = runCatching { store.requireSettledState() }.exceptionOrNull()
+        assertTrue("$failure", failure?.message.orEmpty().contains("checksum"))
+        java.io.RandomAccessFile(database, "rw").use { it.seek(hash.toLong()); it.write('a'.code) }
+        store.requireSettledState()
+        val journal = File(authority, "state.sqlite-journal").apply { writeText("unfinished") }
+        assertTrue(runCatching { store.requireSettledState() }.exceptionOrNull() is IllegalStateException)
+        assertEquals("unfinished", journal.readText())
+    }
+
     @Test fun bootstrapPhaseTamperingCannotConvertAnIncompleteAuthorityIntoALinkedOne() = fixture {
         MirrorMetadataAuthority.createForNewWorkingCopy(authority, source, working, requireExternalLink = true)
         File(working, "pending").writeText("unpublished")

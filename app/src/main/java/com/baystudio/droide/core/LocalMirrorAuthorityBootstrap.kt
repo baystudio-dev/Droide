@@ -33,26 +33,32 @@ internal class LocalMirrorAuthorityBootstrap(
     suspend fun readLinkedState(
         guard: WorkspaceMutationGuard,
         authority: MirrorMetadataAuthority,
-    ): MirrorMetadataAuthority.State = readLinkedState(guard, authority, executionReady = false)
+    ): MirrorMetadataAuthority.State = readLinked(guard, authority) { authority.load().also(::requireLinked) }
 
     suspend fun readLinkedExecutionState(
         guard: WorkspaceMutationGuard,
         authority: MirrorMetadataAuthority,
-    ): MirrorMetadataAuthority.State = readLinkedState(guard, authority, executionReady = true)
+    ): MirrorMetadataAuthority.State = readLinked(guard, authority) { authority.loadSettledState().also(::requireLinked) }
 
-    private suspend fun readLinkedState(
+    /** The same admission for callers that need no records. */
+    suspend fun requireLinkedExecution(guard: WorkspaceMutationGuard, authority: MirrorMetadataAuthority) =
+        readLinked(guard, authority) { authority.requireSettledState() }
+
+    private fun requireLinked(state: MirrorMetadataAuthority.State) =
+        check(state.bootstrapPhase == MirrorMetadataAuthority.BootstrapPhase.LINKED) {
+            "Synchronization bootstrap is incomplete; existing files were preserved"
+        }
+
+    private suspend fun <T> readLinked(
         guard: WorkspaceMutationGuard,
         authority: MirrorMetadataAuthority,
-        executionReady: Boolean,
-    ): MirrorMetadataAuthority.State {
+        read: () -> T,
+    ): T {
         guard.requireRoot(working)
         sourceIdentity.requireCurrent()
         require(authority.directory.absoluteFile == directory.absoluteFile) { "Synchronization authority belongs to another workspace" }
         val identity = WorkspaceDirectoryIdentity(directory)
-        val state = if (executionReady) authority.loadSettledState() else authority.load()
-        check(state.bootstrapPhase == MirrorMetadataAuthority.BootstrapPhase.LINKED) {
-            "Synchronization bootstrap is incomplete; existing files were preserved"
-        }
+        val state = read()
         val expected = linkBytes()
         AnchoredWorkspaceFiles(parent).use { host ->
             check(readOptional(host, indexName, MAX_METADATA_BYTES)?.bytes?.contentEquals(expected) == true) {

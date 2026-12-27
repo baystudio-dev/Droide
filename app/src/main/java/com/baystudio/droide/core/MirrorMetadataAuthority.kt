@@ -56,7 +56,6 @@ internal class MirrorMetadataAuthority(
     private val numbers: StorageRenumbering? =
         if (authorityIdentity == null) null else AnchoredWorkspaceFiles(directory).use { it.authorityNumbers() }
     private val binding = digest(listOf(source.canonicalPath, key(source), key(working)))
-    private val hashPattern = Regex("[0-9a-f]{64}")
     // Cleanup receipts can arrive outside the workspace mutation coroutine. Keep every
     // access to this authority serialized before inspecting SQLite rollback sidecars.
     private val accessLock = accessLocks.computeIfAbsent(directory.canonicalPath) { Any() }
@@ -507,7 +506,7 @@ internal class MirrorMetadataAuthority(
     fun acknowledgeOriginal(expectedRevision: Long, expected: Intent, signature: String): State = access { db -> transaction(db) {
         val state = readState(db)
         check(state.revision == expectedRevision && state.bootstrapPhase == BootstrapPhase.LINKED)
-        require(hashPattern.matches(signature))
+        require(WorkspaceSyncManifest.isHash(signature))
         val actual = db.rawQuery("SELECT * FROM operations WHERE id=?", arrayOf(expected.id)).use { row ->
             check(row.moveToFirst()) { "Retained operation is missing" }; readIntent(row)
         }
@@ -563,13 +562,24 @@ internal class MirrorMetadataAuthority(
     })
 
     /** The same admission without reading the history of versions that were replaced long ago. */
-    fun loadSettledState(): State = requireSettled(access { db -> transaction(db) {
-        val state = readState(db)
-        db.rawQuery("SELECT path FROM operations WHERE phase IN ('PREPARED','RETAINED') ORDER BY id LIMIT 1", null).use { row ->
-            requireNothingOpen(if (row.moveToFirst()) row.getString(0) else null)
-        }
-        state
-    } })
+    fun loadSettledState(): State {
+        var version: DatabaseVersion? = null
+        val state = requireSettled(access({ version = it }) { db -> transaction(db) {
+            val state = readState(db)
+            db.rawQuery("SELECT path FROM operations WHERE phase IN ('PREPARED','RETAINED') ORDER BY id LIMIT 1", null).use { row ->
+                requireNothingOpen(if (row.moveToFirst()) row.getString(0) else null)
+            }
+            state
+        } })
+        settledVersion = version
+        return state
+    }
+
+    /** [loadSettledState] for callers that need no records: an unchanged database is not read and hashed again. */
+    fun requireSettledState() {
+        val settled = settledVersion
+        if (settled == null || locked { _, version, _ -> version } != settled) loadSettledState()
+    }
 
     private fun requireNothingOpen(path: String?) = check(path == null) {
         "CLI synchronization was interrupted at $path. Your project and every CLI version were kept. Reconnect the CLI, or review it under Files."
@@ -606,23 +616,32 @@ internal class MirrorMetadataAuthority(
         }
     }
 
-    private fun <T> access(action: (SQLiteDatabase) -> T): T = synchronized(accessLock) {
+    private fun <T> access(opened: (DatabaseVersion) -> Unit = {}, action: (SQLiteDatabase) -> T): T = locked { dbFile, version, requireHeld ->
+        val identity = checkNotNull(authorityIdentity)
+        opened(version)
+        processCheckpoint("metadata-before-database-open")
+        requireHeld()
+        openDatabase(dbFile, create = false).use { db ->
+            validateSchema(db)
+            identity.requireCurrent()
+            action(db).also { identity.requireCurrent(); requireCurrentParents(); requireHeld() }
+        }.also { requireHeld() }
+    }
+
+    private fun <T> locked(action: (File, DatabaseVersion, () -> Unit) -> T): T = synchronized(accessLock) {
         requireAuthorityFiles()
         MirrorMetadataProcessLock.access(directory, binding, {
             requireCurrentParents(); checkNotNull(authorityIdentity).requireCurrent()
         }, processCheckpoint) { requireHeld ->
             val dbFile = requireAuthorityFiles()
-            val identity = checkNotNull(authorityIdentity)
-            requireRollbackFormat(dbFile, key(directory))
-            processCheckpoint("metadata-before-database-open")
-            requireHeld()
-            openDatabase(dbFile, create = false).use { db ->
-                validateSchema(db)
-                identity.requireCurrent()
-                action(db).also { identity.requireCurrent(); requireCurrentParents(); requireHeld() }
-            }.also { requireHeld() }
+            action(dbFile, requireRollbackFormat(dbFile, key(directory)), requireHeld)
         }
     }
+
+    /** SQLite raises [counter] with every committed change in the rollback journal mode required here. */
+    private data class DatabaseVersion(val key: Any, val bytes: Long, val modified: java.nio.file.attribute.FileTime,
+                                       val changed: java.nio.file.attribute.FileTime, val counter: Int)
+    @Volatile private var settledVersion: DatabaseVersion? = null
 
     private fun requireAuthorityFiles(): File {
         requireCurrentParents()
@@ -653,8 +672,8 @@ internal class MirrorMetadataAuthority(
     }
 
     // Inspect existing evidence before SQLite can replay sidecars or convert the journal format.
-    private fun requireRollbackFormat(database: File, authorityKey: String) {
-        AnchoredWorkspaceFiles(directory).use { owner ->
+    private fun requireRollbackFormat(database: File, authorityKey: String): DatabaseVersion {
+        return AnchoredWorkspaceFiles(directory).use { owner ->
             check(owner.authorityKey() == authorityKey) { "Synchronization authority changed before database open" }
             for (suffix in listOf("-wal", "-shm", "-journal")) {
                 check(owner.kind(database.name + suffix) == AnchoredWorkspaceFiles.Kind.ABSENT) {
@@ -666,7 +685,7 @@ internal class MirrorMetadataAuthority(
                 check(before.attributes.fileKey() != null && before.attributes.size() >= 100L) {
                     "Synchronization database identity or header is unavailable"
                 }
-                val header = ByteArray(20)
+                val header = ByteArray(28)
                 var offset = 0
                 while (offset < header.size) {
                     val count = input.read(header, offset, header.size - offset)
@@ -688,6 +707,8 @@ internal class MirrorMetadataAuthority(
                         "Synchronization database was replaced during header inspection"
                     }
                 }
+                DatabaseVersion(checkNotNull(before.attributes.fileKey()), before.attributes.size(), before.attributes.lastModifiedTime(),
+                    before.changed, ByteBuffer.wrap(header, 24, 4).int)
             }
         }
     }
@@ -847,7 +868,7 @@ internal class MirrorMetadataAuthority(
             validateAncestry(path, baseline)
             bytes += path.toByteArray(Charsets.UTF_8).size + 72L
             require(bytes <= 16L * 1024 * 1024 && AgentWorkspacePathPolicy.visible(path) && path.toByteArray(Charsets.UTF_8).size <= 4_096 &&
-            hashPattern.matches(entry.sha256) && (entry.mode == 420 || entry.mode == 493)) { "Invalid trusted synchronization entry" } }
+            WorkspaceSyncManifest.isHash(entry.sha256) && (entry.mode == 420 || entry.mode == 493)) { "Invalid trusted synchronization entry" } }
         for (path in directories) {
             validateAncestry(path, baseline)
             bytes += path.toByteArray(Charsets.UTF_8).size + 3L
@@ -870,8 +891,8 @@ internal class MirrorMetadataAuthority(
     private fun validateIntent(record: Intent) {
         fun valid(node: Node) = when (node.type) {
             NodeType.ABSENT -> node.sha256.isEmpty() && node.mode == 0
-            NodeType.FILE -> hashPattern.matches(node.sha256) && (node.mode == 420 || node.mode == 493)
-            NodeType.DIRECTORY -> hashPattern.matches(node.sha256) && node.mode == 0
+            NodeType.FILE -> WorkspaceSyncManifest.isHash(node.sha256) && (node.mode == 420 || node.mode == 493)
+            NodeType.DIRECTORY -> WorkspaceSyncManifest.isHash(node.sha256) && node.mode == 0
         }
         val shape = when (record.kind) {
             "create" -> record.before.type == NodeType.ABSENT && record.proposed.type != NodeType.ABSENT
@@ -884,7 +905,7 @@ internal class MirrorMetadataAuthority(
         require(UUID.fromString(record.id).toString() == record.id && record.retainedName == record.id &&
             AgentWorkspacePathPolicy.visible(record.path) && record.path.toByteArray(Charsets.UTF_8).size <= 4_096 &&
             valid(record.before) && valid(record.proposed) && shape &&
-            (record.acknowledgedOriginal == null || hashPattern.matches(record.acknowledgedOriginal) &&
+            (record.acknowledgedOriginal == null || WorkspaceSyncManifest.isHash(record.acknowledgedOriginal) &&
                 record.phase in setOf(Phase.APPLIED, Phase.CONFLICT))) { "Invalid recovery metadata; retained bytes were preserved" }
     }
 

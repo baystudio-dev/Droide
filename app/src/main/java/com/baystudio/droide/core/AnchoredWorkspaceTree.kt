@@ -29,7 +29,7 @@ internal object AnchoredWorkspaceTree {
             while (pending.isNotEmpty()) {
                 context.ensureActive()
                 val parent = pending.removeFirst()
-                files.forEachChild(parent) { name ->
+                files.pinnedRead { files.forEachChild(parent) { name ->
                     context.ensureActive()
                     val relative = if (parent.isEmpty()) name else "$parent/$name"
                     if (excluded(relative)) result.opaque += relative else when (files.kind(relative)) {
@@ -46,7 +46,7 @@ internal object AnchoredWorkspaceTree {
                         else -> result.opaque += relative
                     }
                     if (result.opaque.size > MAX_EXCLUDED_ENTRIES) throw WorkspaceInventoryCapacityException("excluded entries", MAX_EXCLUDED_ENTRIES)
-                }
+                } }
             }
         }
         return result

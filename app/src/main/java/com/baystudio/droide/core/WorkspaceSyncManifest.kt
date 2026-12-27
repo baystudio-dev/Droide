@@ -7,12 +7,15 @@ internal object WorkspaceSyncManifest {
     private const val REGULAR_MODE = 420
     private const val EXECUTABLE_MODE = 493
 
+    /** Checked for every record of every synchronization, so without a regular expression. */
+    fun isHash(value: String): Boolean = value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
+
     data class Entry(
         val sha256: String,
         val mode: Int?,
     ) {
         init {
-            require(sha256.matches(Regex("[0-9a-f]{64}"))) { "Invalid sync-manifest hash" }
+            require(isHash(sha256)) { "Invalid sync-manifest hash" }
             require(mode == null || mode == REGULAR_MODE || mode == EXECUTABLE_MODE) {
                 "Invalid sync-manifest mode"
             }

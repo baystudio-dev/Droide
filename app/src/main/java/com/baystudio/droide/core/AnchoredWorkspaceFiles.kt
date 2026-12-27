@@ -226,9 +226,19 @@ internal class AnchoredWorkspaceFiles(private val root: File) : Closeable {
         } finally { if (descriptor < 0) NativeFilePublication.closeDescriptor(opened) }
     }
 
+    @Volatile private var pinned = false
+
+    /** For reads only: every entry comes from the open root, so its path is checked around [block], not per entry. */
+    fun <T> pinnedRead(block: () -> T): T {
+        check(!pinned) { "Workspace directory is already being read" }
+        identity.requireCurrent()
+        pinned = true
+        try { return block().also { identity.requireCurrent() } } finally { pinned = false }
+    }
+
     @Synchronized private fun borrow(): Int {
         check(descriptor >= 0) { "Workspace directory capability is closed" }
-        identity.requireCurrent()
+        if (!pinned) identity.requireCurrent()
         return native("duplicate root") { NativeFilePublication.duplicateDescriptor(descriptor) }.also(::requireDescriptor)
     }
 

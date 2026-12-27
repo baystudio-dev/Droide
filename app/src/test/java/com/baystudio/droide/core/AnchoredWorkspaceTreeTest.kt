@@ -38,6 +38,25 @@ class AnchoredWorkspaceTreeTest {
         assertEquals("project", File(root, "retained-directory/file").readText())
     }
 
+    @Test fun workspaceReplacedDuringTheScanIsRefusedAndOnlyThePinnedFolderWasRead() = fixture { root, outside ->
+        File(root, "a").writeText("project"); File(root, "b").writeText("project")
+        val read = mutableListOf<String>()
+        var replaced = false
+        val failure = runCatching {
+            AnchoredWorkspaceTree.snapshot(root, WorkspaceFileFingerprintCache(onHashRead = { path, bytes -> read += "$path:$bytes" }), EmptyCoroutineContext) {
+                if (!replaced) {
+                    replaced = true
+                    Files.move(root.toPath(), File(outside, "moved").toPath())
+                    root.mkdir(); File(root, "a").writeText("another workspace"); File(root, "b").writeText("another workspace")
+                }
+                false
+            }
+        }.exceptionOrNull()
+        assertTrue("$failure", failure is IllegalStateException && "moved or replaced" in failure.message.orEmpty())
+        assertEquals(2, read.size)
+        assertTrue("$read", read.all { it.endsWith(":${"project".length}") })
+    }
+
     @Test fun opaqueEntriesArePreservedAndDoNotExposeOutsideContent() = fixture { root, outside ->
         File(root, "source.kt").writeText("source")
         File(root, "node_modules").mkdir()

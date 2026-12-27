@@ -59,7 +59,7 @@ internal class LocalAgentWorkspaceMirror private constructor(
     suspend fun <T> withExecutionRead(action: suspend () -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {
             requireCurrent()
-            if (authority == null) legacyExecutionRead(action) else retainedRead { action() }
+            if (authority == null) legacyExecutionRead(action) else retained(LocalMirrorAuthorityBootstrap::requireLinkedExecution) { action() }
         }
     }
 
@@ -85,7 +85,7 @@ internal class LocalAgentWorkspaceMirror private constructor(
     suspend fun requireExecutionWriteAdmission(guard: WorkspaceMutationGuard) {
         guard.requireRoot(directory)
         requireCurrent()
-        authority?.let { LocalMirrorAuthorityBootstrap(source, directory).readLinkedExecutionState(guard, it) }
+        authority?.let { LocalMirrorAuthorityBootstrap(source, directory).requireLinkedExecution(guard, it) }
         requireCurrent()
         guard.requireRoot(directory)
     }
@@ -148,19 +148,24 @@ internal class LocalAgentWorkspaceMirror private constructor(
     }
 
     private suspend fun <T> retainedRead(action: suspend (MirrorMetadataAuthority.State) -> T): T =
-        withContext(Dispatchers.IO) {
-            WorkspaceFileMutationLocks.withCaptureRoot(directory) { guard ->
-                val store = checkNotNull(authority)
+        retained(LocalMirrorAuthorityBootstrap::readLinkedExecutionState, action)
+
+    private suspend fun <S, T> retained(
+        admit: suspend LocalMirrorAuthorityBootstrap.(WorkspaceMutationGuard, MirrorMetadataAuthority) -> S,
+        action: suspend (S) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        WorkspaceFileMutationLocks.withCaptureRoot(directory) { guard ->
+            val store = checkNotNull(authority)
+            sourceIdentity.requireCurrent()
+            directoryIdentity?.requireCurrent()
+            val state = LocalMirrorAuthorityBootstrap(source, directory).admit(guard, store)
+            action(state).also {
                 sourceIdentity.requireCurrent()
                 directoryIdentity?.requireCurrent()
-                val state = LocalMirrorAuthorityBootstrap(source, directory).readLinkedExecutionState(guard, store)
-                action(state).also {
-                    sourceIdentity.requireCurrent()
-                    directoryIdentity?.requireCurrent()
-                    guard.requireRoot(directory)
-                }
+                guard.requireRoot(directory)
             }
         }
+    }
 
     private fun readConflicts(): Set<String> {
         require(!Files.isSymbolicLink(conflictIndex.toPath())) { "Attachment conflict index cannot be a symlink" }

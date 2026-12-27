@@ -110,6 +110,8 @@ suites=(
     core.DeletedFolderCleanupTest
     core.StorageRenumberingTest
     core.WorkspaceAgentFolderPublicationTest
+    core.MirrorMetadataAuthorityTest
+    core.AnchoredWorkspaceTreeTest
     core.WorkspaceDirectoryEventsTest
     core.LocalMirrorRetainedIntegrationTest
     core.FileRepositoryDeleteStageSelectionTest
