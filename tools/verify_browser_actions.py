@@ -380,6 +380,20 @@ def main():
                 assert enter(p, select=' cat', text='')['ok'] and p.evaluate('model') == 'the'
                 assert enter(p, at='end', text=' dog')['ok'] and p.evaluate('model') == 'the dog'
                 cases.append('model_owned_editor_keeps_its_model_in_step'); p.close()
+                chip = '<span contenteditable="false">@alice</span>'; dot = '<img alt="" width="9" height="9" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">'
+                for body in (chip + ' hello', 'hello ' + chip, chip + ' hi ' + chip, '<p>' + chip + '</p><p>x</p>', dot + 'hello' + dot, chip):
+                    p = page('<div id="target" contenteditable="true">' + body + '</div>'); whole = lambda: p.evaluate('[target.textContent.trim(),target.querySelectorAll("img,[contenteditable=false]").length]')
+                    typed = enter(p, text='new'); assert typed['ok'] and typed['exact'] and whole() == ['new', 0], (body, typed, whole()); p.close()
+                    p = page('<div id="target" contenteditable="true">' + body + '</div>'); before = p.evaluate('target.textContent')
+                    assert enter(p, at='end', text='Z')['ok'] and enter(p, at='start', text='A')['ok']
+                    assert p.evaluate('target.innerText.trim().replace(/\\s+/g," ")') == 'A' + ' '.join(before.replace('@alicex', '@alice x').split()) + 'Z', (body, p.evaluate('target.innerHTML')); p.close()
+                p = page('<div id="target" contenteditable="true"><p id="first">one</p><p>two</p></div>')
+                assert enter(p, '#first', text='1')['ok'] and [x for x in p.evaluate('target.innerText').split('\n') if x] == ['1','two'], 'a paragraph named as the target is replaced alone'
+                p.close(); p = page('<div id="target" contenteditable="true">\n  <p>one</p>\n  <p>two</p>\n</div>')
+                laid = enter(p, at='end', text='!'); assert laid['field'] == {'length':8,'caret':8,'before':'one\ntwo!','after':''} and p.evaluate('target.children[1].textContent') == 'two!', laid
+                p.close(); p = page('<div id="target" contenteditable="true">' + chip + ' hello</div><script>target.addEventListener("beforeinput",e=>{e.preventDefault();target.lastChild.data=e.data})</script>')
+                kept = enter(p, text='new'); assert kept['ok'] and not kept['exact'], 'a mention the editor kept is not an exact replacement'
+                cases.append('mentions_and_images_at_the_edges_belong_to_the_field'); p.close()
                 # Draft ignores beforeinput, takes text from textInput and selections from cut, and breaks when the page is edited under it.
                 p = page('<div id="target" contenteditable="true"><p>one</p><p>two</p></div><script>window.log=[];'
                          'target.addEventListener("textInput",e=>{e.preventDefault();log.push(["text",e.data]);target.innerHTML="<p>"+e.data+"</p>"});'

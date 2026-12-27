@@ -20,12 +20,14 @@ internal object AgentBrowserText {
           const accepts=e=>!!e&&!e.matches('button,summary,a[href],select,video,audio,input:is([type=button],[type=submit],[type=reset],[type=image],'+
             '[type=checkbox],[type=radio],[type=file],[type=range],[type=color]),[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=option]');
           function host(e) {while(e.parentElement?.isContentEditable) e=e.parentElement;return e;}
+          /** Spaces that only lay out the source between blocks take no room on the page. */
+          function shown(n) {const r=document.createRange();r.selectNodeContents(n);return r.getClientRects().length>0;}
           /** Rendered text of an editor with the position of every text node and line break. */
           function map(root) {
             let text='',gap=false;const nodes=[];
             const flush=()=>{if(gap&&nodes.length) text+='\n';gap=false;};
             (function walk(n) {
-              if(n.nodeType===3) {if(n.nodeValue) {flush();nodes.push({n,at:text.length});text+=n.nodeValue;}return;}
+              if(n.nodeType===3) {if(n.nodeValue&&(/\S/.test(n.nodeValue)||shown(n))) {flush();nodes.push({n,at:text.length});text+=n.nodeValue;}return;}
               if(n.nodeType!==1||n!==root&&n.getAttribute('contenteditable')==='false') return;
               if(n.tagName==='BR') {
                 // A last <br> after text only ends its line; alone or after another one it holds a blank line open.
@@ -73,7 +75,7 @@ internal object AgentBrowserText {
           }
           /** Resolve where an edit applies: exact text, an edge, the caret or the whole field. */
           function range(e,at,find) {
-            const now=read(e),size=now.text.length,move=(start,end)=>({...now,start,end,moved:true});
+            const now=read(e),size=now.text.length,move=(start,end,edge)=>({...now,start,end,edge,moved:true});
             if(drawn(e)) return find||at==='start'||at==='end'?{code:'caret_unavailable',
               message:'This editor places its own caret. Click the text or use arrow keys, Home or End, then type with at=caret.'}:{...now,all:at==='all'};
             if(find) {
@@ -83,15 +85,25 @@ internal object AgentBrowserText {
               if(now.text.indexOf(find,i+1)>=0) return {code:'ambiguous_text',message:'That text occurs more than once. Include more of the surrounding text.'};
               return move(i,i+find.length);
             }
-            if(at==='all') return move(0,size);
-            if(at==='start') return move(0,0);
-            return at==='end'||now.start===null?move(size,size):now;
+            if(at==='all') return move(0,size,'all');
+            if(at==='start') return move(0,0,'start');
+            return at==='end'||now.start===null?move(size,size,'end'):now;
           }
           function select(e,r) {
             if(plain(e)) {try {e.setSelectionRange(r.start,r.end);return true;} catch(_) {return false;}}
             if(drawn(e)) return true;
-            const a=spot(r.m,e,r.start,r.start===r.end),b=spot(r.m,e,r.end,true);
-            selection(e).setBaseAndExtent(a[0],a[1],b[0],b[1]);return true;
+            let from=spot(r.m,e,r.start,r.start===r.end),to=spot(r.m,e,r.end,true);
+            const s=selection(e);
+            // Mentions and images have no text to count. The browser knows where the field really starts and ends.
+            if(r.edge&&host(e)===e&&active()===e&&document.execCommand('selectAll')&&s.rangeCount) {
+              const all=s.getRangeAt(0),own=document.createRange();own.setStart(...from);own.setEnd(...to);
+              if(e.contains(all.commonAncestorContainer)) {
+                if(all.compareBoundaryPoints(Range.START_TO_START,own)<0) from=[all.startContainer,all.startOffset];
+                if(all.compareBoundaryPoints(Range.END_TO_END,own)>0) to=[all.endContainer,all.endOffset];
+              }
+              if(r.edge==='start') to=from;else if(r.edge==='end') from=to;
+            }
+            s.setBaseAndExtent(...from,...to);return true;
           }
           /** Editors that own their document act on beforeinput or paste; the browser edits everything else. */
           function insert(e,text) {

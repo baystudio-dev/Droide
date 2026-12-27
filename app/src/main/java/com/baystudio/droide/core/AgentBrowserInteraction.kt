@@ -45,7 +45,7 @@ internal object AgentBrowserInteraction {
                 }
                 if(now===edit.text&&wanted!==now) return JSON.stringify({ok:false,dispatched:true,code:'text_not_accepted',
                   message:'The editor kept its previous text. Click inside it, then type without a target.',field:T.field(edit.el,seen)});
-                return JSON.stringify({ok:true,action:'type',target:D.ref(edit.el),method:'editor',accepted:true,exact:clean(now)===clean(wanted),
+                return JSON.stringify({ok:true,action:'type',target:D.ref(edit.el),method:'editor',accepted:true,exact:clean(now)===clean(wanted)&&!edit.kept?.some(n=>edit.el.contains(n)&&(n.tagName==='IMG'||n.textContent.trim())),
                   field:T.field(edit.el,seen),submitRequested:a.submit});
               }
               if(a.operation==='field_state') {
@@ -163,7 +163,8 @@ internal object AgentBrowserInteraction {
                 if(edit.all) return refused({code:'caret_unavailable',message:'Press Ctrl+A in this editor, then type with at=caret to replace everything.'});
                 if(edit.moved) T.select(el,edit);
                 // The editor learns its new selection from the page before the text is entered.
-                const now=T.read(field,el===field?edit.m:null);D.edit={el:field,text:now.text,start:now.start??now.text.length,end:now.end??now.text.length};
+                const now=T.read(field,el===field?edit.m:null);D.edit={el:field,text:now.text,start:now.start??now.text.length,end:now.end??now.text.length,
+                  kept:edit.edge==='all'?[...el.querySelectorAll('img,[contenteditable="false"]')]:[]};
                 return result({staged:true});
               } else return fail('not_typable','Target is not editable.');
               const accepted=el.value;
