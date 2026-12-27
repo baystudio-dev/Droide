@@ -365,6 +365,13 @@ def main():
                 assert enter(p, text='All new')['ok'] and p.evaluate('target.textContent') == 'All new'
                 assert enter(p, text='')['ok'] and p.evaluate('target.textContent') == '' and enter(p, text='again')['exact']
                 cases.append('rich_text_edits_across_nodes'); p.close()
+                p = page('<div id="target" contenteditable="true"></div><script>for(const c of "abc"){const e=document.createElement("p");e.textContent=c.repeat(110000)+" "+c;target.append(e)}</script>')
+                tail = lambda: p.evaluate('target.textContent.slice(-8)')
+                assert enter(p, at='end', text=' end')['exact'] and tail() == 'cc c end'
+                assert enter(p, '', text='!')['exact'] and tail() == 'c c end!'
+                assert enter(p, select='c end!', text='z')['exact'] and tail() == 'cccccc z'
+                assert enter(p, text='short')['exact'] and p.evaluate('target.textContent') == 'short'
+                cases.append('long_rich_text_is_edited_to_its_real_end'); p.close()
                 # The document lives in a model that learns its selection from selectionchange and handles beforeinput itself.
                 p = page('<div id="target" contenteditable="true"></div><script>window.model="teh cat";let at=[0,0];const draw=()=>{target.textContent=model};draw();'
                          'document.addEventListener("selectionchange",()=>{const s=getSelection();if(target.contains(s.anchorNode)&&s.anchorNode.nodeType===3)at=[Math.min(s.anchorOffset,s.focusOffset),Math.max(s.anchorOffset,s.focusOffset)]});'
@@ -389,7 +396,21 @@ def main():
                 assert call(p, 'click', '', x=640, y=45)['code'] == 'outside_viewport'
                 assert call(p, 'scroll', '', x=100, y=250, delta_y=130)['after']['y'] == 130 and p.evaluate('pane.scrollTop') == 130
                 assert call(p, 'scroll', '#pane', delta_y=-30)['after']['y'] == 100
-                cases.append('exact_points_and_scroll_distance'); p.close()
+                cases.append('exact_points_and_scroll_distance')
+                # Some WebViews report two clicks and no dblclick; the added event belongs where the taps were.
+                ref = call(p, 'double_click', '', x=40, y=30)['target']; assert call(p, 'double_watch', ref, start=True)['ok']
+                p.evaluate('void(target.ondblclick=e=>hit=[e.offsetX,e.offsetY])')
+                p.evaluate('for(let i=0;i<2;i++)target.dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:40,clientY:30}))')
+                assert call(p, 'double_watch', ref, start=False)['ok'] and p.evaluate('hit') == [40,30], p.evaluate('hit')
+                cases.append('a_double_click_lands_on_its_point'); p.close()
+                p = page('<style>body{margin:0}button,input{display:block;width:200px;height:50px;box-sizing:border-box}</style>'
+                         '<button id="target"><b>Keep</b></button><button id="other">Delete</button><input id="name" value="a"><input id="next" value="b">')
+                for operation in ('click', 'double_click', 'hold', 'hover', 'swipe', 'drag', 'scroll', 'key'):
+                    wrong = call(p, operation, x=40, y=70); assert wrong.get('code') == 'point_outside_target', (operation, wrong)
+                inside = call(p, 'click', x=40, y=20); assert inside['ok'] and inside['target'] == call(p, 'click')['target']
+                assert enter(p, '#name', text='x', x=40, y=170)['code'] == 'point_outside_target' and p.evaluate('[...document.querySelectorAll("input")].map(e=>e.value)') == ['a','b']
+                assert enter(p, '#name', text='x', x=40, y=120)['ok'] and p.evaluate('document.querySelector("#name").value') == 'x'
+                cases.append('a_point_never_leaves_its_named_target'); p.close()
                 p = page('<iframe id="frame" style="width:300px;height:120px;border:0" srcdoc="<body style=margin:0><textarea id=inner style=width:280px;height:100px>in</textarea>"></iframe>')
                 p.frame_locator('#frame').locator('#inner').wait_for()
                 box = p.locator('#frame').bounding_box(); p.touchscreen.tap(box['x']+150, box['y']+60)

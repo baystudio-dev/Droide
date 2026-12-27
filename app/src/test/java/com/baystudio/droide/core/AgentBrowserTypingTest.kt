@@ -144,6 +144,7 @@ class AgentBrowserTypingTest {
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), click.view.touches.map { it.action })
         assertEquals(40f, click.view.touches.first().x, .01f); assertEquals(160f, click.view.touches.first().y, .01f)
         assertEquals("40.0", click.asked.first().text("x"))
+        assertEquals("A point without a target stays that way", setOf(""), click.asked.filter { it.text("operation") == "click" }.map { it.text("target") }.toSet())
         assertNotNull(clicked["field"])
 
         val drag = page("drag" to point)
@@ -152,6 +153,14 @@ class AgentBrowserTypingTest {
         assertEquals(MotionEvent.ACTION_DOWN, down.action); assertEquals(MotionEvent.ACTION_MOVE, move.action)
         assertTrue(move.at - down.at >= 300)
         assertEquals(240f, drag.view.touches.last().y, .5f)
+    }
+
+    @Test fun aPointOffItsNamedTargetSendsNoInput() = runBlocking {
+        val page = page("click" to "{\"ok\":false,\"code\":\"point_outside_target\"}")
+        val result = page.actions.execute("click", "#safe", null, false, BrowserActionOptions(x = 40f, y = 160f))
+        assertEquals("point_outside_target", result.text("code"))
+        assertEquals("#safe", page.asked.single().text("target")); assertEquals("40.0", page.asked.single().text("x"))
+        assertTrue(page.view.touches.isEmpty())
     }
 
     @Test fun aDragFromAPointStillEndsOnItsElement() = runBlocking {

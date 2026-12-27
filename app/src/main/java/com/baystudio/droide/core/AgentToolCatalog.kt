@@ -416,7 +416,7 @@ internal object AgentToolCatalog {
                 put("repeat", buildJsonObject { put("type", "integer"); put("minimum", 1); put("maximum", 100); put("description", "key: number of presses, e.g. Backspace three times; default 1") })
                 for (axis in listOf("x", "y")) put(axis, buildJsonObject {
                     put("type", "number"); put("minimum", 0); put("maximum", 8192)
-                    put("description", "click/double_click/hold/hover/swipe/drag/scroll at this CSS pixel of the visible viewport instead of target, for canvas, maps or unlabelled controls. Give both.")
+                    put("description", "click/double_click/hold/hover/swipe/drag/scroll at this CSS pixel of the visible viewport instead of target, for canvas, maps or unlabelled controls. Give both. With target, the point must be on that element.")
                 })
                 put("files", buildJsonObject {
                     put("type", "array"); put("minItems", 1); put("maxItems", 10)

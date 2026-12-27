@@ -34,26 +34,35 @@ internal object AgentBrowserInteraction {
                 if(!edit?.el.isConnected||a.operation==='type_insert'&&T.active()!==edit.el)
                   return fail('target_changed','The editor was replaced or lost focus. Read the page again.');
                 if(a.operation==='type_insert') return JSON.stringify({ok:true,inserted:T.insert(edit.el,a.text)});
-                const seen=T.read(edit.el), now=seen.text, expected=clean(edit.text.slice(0,edit.start)+a.text+edit.text.slice(edit.end));
+                let seen=T.read(edit.el);
+                const now=seen.text, expected=clean(edit.text.slice(0,edit.start)+a.text+edit.text.slice(edit.end));
                 // Continue after the new text even when the editor redrew itself and lost its caret.
                 const caret=edit.start+a.text.length;
-                if(seen.m&&seen.start!==caret&&now.startsWith(edit.text.slice(0,edit.start)+a.text)) T.select(edit.el,{...seen,start:caret,end:caret});
+                if(seen.m&&seen.start!==caret&&now.startsWith(edit.text.slice(0,edit.start)+a.text)) {
+                  T.select(edit.el,{...seen,start:caret,end:caret});seen=T.read(edit.el,seen.m);
+                }
                 if(now===edit.text&&expected!==clean(now)) return JSON.stringify({ok:false,dispatched:true,code:'text_not_accepted',
-                  message:'The editor kept its previous text. Click inside it, then type without a target.',field:T.field(edit.el)});
+                  message:'The editor kept its previous text. Click inside it, then type without a target.',field:T.field(edit.el,seen)});
                 return JSON.stringify({ok:true,action:'type',target:D.ref(edit.el),method:'editor',accepted:true,exact:clean(now)===expected,
-                  field:T.field(edit.el),submitRequested:a.submit});
+                  field:T.field(edit.el,seen),submitRequested:a.submit});
               }
               if(a.operation==='field_state') {
-                const edit=D.edit, focused=T.active(), field=focused&&T.field(focused), now=edit?.el.isConnected?T.read(edit.el):null;
+                const edit=D.edit, focused=T.active(), now=edit?.el.isConnected?T.read(edit.el):null;
+                const field=focused&&T.field(focused,focused===edit?.el?now:null);
                 return JSON.stringify({ok:true,...(field?{field}:{}),...(edit?{focus_moved:focused!==edit.el,
                   changed:!now||now.text!==edit.text||now.start!==edit.start||now.end!==edit.end}:{})});
               }
               const typing=['type','key'].includes(a.operation), loose=typing&&!a.target&&!pointed;
               const way=stepped?(Math.abs(a.dy||0)>=Math.abs(a.dx||0)?(a.dy>0?'down':'up'):(a.dx>0?'right':'left')):a.text||'down';
-              const resolved=pointed?{el:D.hit((v?.offsetLeft||0)+a.x,(v?.offsetTop||0)+a.y),message:'Nothing is at that point.'}:
+              const front=pointed?D.hit((v?.offsetLeft||0)+a.x,(v?.offsetTop||0)+a.y):null;
+              const resolved=pointed&&!a.target?{el:front,message:'Nothing is at that point.'}:
                 loose?{el:T.active()||(a.operation==='key'?document.body:null),error:'no_focused_field',message:'No field has focus. Pass target or click a field first.'}:
                 ['scroll','swipe'].includes(a.operation)&&!a.target?{el:D.scrollSurface(way)}:D.resolve(a.target);
               if(!resolved.el) return fail(resolved.error||'target_not_found',resolved.message||'No scroll surface',resolved.retryable);
+              // Permission was given for the named target, so a point may only narrow it.
+              if(pointed&&a.target&&!D.contains(resolved.el,front)) return JSON.stringify({ok:false,code:'point_outside_target',
+                message:'x and y are not on this target. Pass the point without a target, or the target without a point.',
+                ...(front?{blocked_by:D.blocker(front,resolved.el)}:{})});
               const el=a.operation==='scroll'&&(a.target||pointed)?D.scrollSurface(way,resolved.el):resolved.el, tag=el.tagName, type=String(el.type||'').toLowerCase();
               const state=()=>typeof el.checked==='boolean'?el.checked:(D.attr(el,'aria-checked')==='true');
               const result=extra=>JSON.stringify({ok:true,action:a.operation,target:D.ref(el),...extra});
@@ -112,7 +121,7 @@ internal object AgentBrowserInteraction {
                   const at=a.at||(fresh?'end':'caret'), r=T.range(field,at,a.select);
                   if(r.code) return refused(r);
                   if((a.select||at!=='caret')&&!T.select(field,r)&&(a.select||a.at)) return refused({code:'caret_unavailable',message:'This field type hides its caret. Use type to replace its value.'});
-                  const now=T.read(field);D.edit={el:field,text:now.text,start:now.start,end:now.end};
+                  const now=T.read(field,r.m);D.edit={el:field,text:now.text,start:now.start,end:now.end};
                 }
                 return result({prepared:true,editing:!!D.edit,focused:T.accepts(T.active())});
               }
@@ -152,7 +161,7 @@ internal object AgentBrowserInteraction {
                 if(edit.all) return refused({code:'caret_unavailable',message:'Press Ctrl+A in this editor, then type with at=caret to replace everything.'});
                 if(edit.moved) T.select(el,edit);
                 // The editor learns its new selection from the page before the text is entered.
-                const now=T.read(field);D.edit={el:field,text:now.text,start:now.start??now.text.length,end:now.end??now.text.length};
+                const now=T.read(field,el===field?edit.m:null);D.edit={el:field,text:now.text,start:now.start??now.text.length,end:now.end??now.text.length};
                 return result({staged:true});
               } else return fail('not_typable','Target is not editable.');
               const accepted=el.value;
@@ -183,7 +192,7 @@ internal object AgentBrowserInteraction {
           if (!el) return JSON.stringify({ok:false,code:'target_changed'});
           if ($start) {
             const watch={clicks:0,doubled:false};
-            const listener=e=>{if(D.contains(el,e.composedPath()[0])) {if(e.type==='dblclick') watch.doubled=true;else watch.clicks++;}};
+            const listener=e=>{if(D.contains(el,e.composedPath()[0])) {if(e.type==='dblclick') watch.doubled=true;else {watch.clicks++;watch.clientX=e.clientX;watch.clientY=e.clientY;}}};
             const clear=()=>{window.removeEventListener('click',listener,true);window.removeEventListener('dblclick',listener,true);
               if(D.doubleTap===watch) delete D.doubleTap;clearTimeout(watch.timer);};
             D.doubleTap?.clear();Object.assign(watch,{id,clear});D.doubleTap=watch;
@@ -194,9 +203,7 @@ internal object AgentBrowserInteraction {
           w.clear();
           if(!w.doubled&&w.clicks===2&&el.isConnected&&!D.disabled(el)) {
             const g=D.geometry(el,false);if(!g.point) return JSON.stringify({ok:false,code:'target_changed',dispatched:true});
-            const v=window.visualViewport;
-            const x=(v?.offsetLeft||0)+g.point.x*(v?.width||innerWidth), y=(v?.offsetTop||0)+g.point.y*(v?.height||innerHeight);
-            el.dispatchEvent(new MouseEvent('dblclick',{detail:2,bubbles:true,cancelable:true,composed:true,view:window,clientX:x,clientY:y}));
+            el.dispatchEvent(new MouseEvent('dblclick',{detail:2,bubbles:true,cancelable:true,composed:true,view:window,clientX:w.clientX,clientY:w.clientY}));
             w.doubled=true;
           }
           return JSON.stringify({ok:w.doubled,action:'double_click',dispatched:true,clicks:w.clicks,dblclick:w.doubled});

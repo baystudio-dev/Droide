@@ -51,7 +51,7 @@ internal class AgentBrowserActions(
                 val result = run(op, pinned, atPoint)
                 if (result.ok()) {
                     if (!result.flag("prepared") || result["point"] == null) return result
-                    pinned = result.getValue("target").jsonPrimitive.content
+                    if (!atPoint || !options.hasPoint) pinned = result.getValue("target").jsonPrimitive.content
                     val point = AgentBrowserNativeInput.point(result)
                     if (previous == point || previous != null && checkHit(pinned, previous).ok()) return result
                     previous = point

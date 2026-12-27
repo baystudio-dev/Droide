@@ -1157,8 +1157,9 @@ object AgentTools {
             x = args["x"]?.let { requireNotNull(it.jsonPrimitive.floatOrNull) { "x must be a number" } },
             y = args["y"]?.let { requireNotNull(it.jsonPrimitive.floatOrNull) { "y must be a number" } },
             holdMs = args["hold_ms"]?.jsonPrimitive?.longOrNull ?: 0)
-        // Reviews and policy rules name the point when no element was given.
-        val place = target.ifBlank { if (actionOptions.hasPoint) "@${actionOptions.x},${actionOptions.y}" else "" }
+        // Policy rules name the element, which the page then holds the point to, or else the point itself.
+        val point = if (actionOptions.hasPoint) "@${actionOptions.x},${actionOptions.y}" else null
+        val place = target.ifBlank { point.orEmpty() }
         if (op == "drag") actionOptions.validateDrag()
         require(op != "check" || actionOptions.checked != null) { "check requires a boolean checked value" }
         val uploadPaths = if (op == "upload") BrowserUploadFiles.paths(args) else null
@@ -1189,7 +1190,7 @@ object AgentTools {
         fun browserReview(action: String, page: String) = BrowserApprovalContext(
             operation = op,
             url = page,
-            target = place.takeIf { it.isNotBlank() },
+            target = listOfNotNull(target.takeIf { it.isNotBlank() }, point).joinToString(" ").takeIf { it.isNotEmpty() },
             reason = when (action) {
                 "browser_local" -> "Access a development server on this device."
                 "browser_interact" -> when (op) {
@@ -1249,7 +1250,7 @@ object AgentTools {
         if (interactionResource != null && op != "upload") {
             reviewPermission("browser_interact", interactionResource,
                 BrowserInteractionAuthority.sessionResource(reviewIdentity.authorityKey, effectiveUrl, op, place, input, submit, dialogText,
-                    actionOptions.at, actionOptions.select))?.let { return it }
+                    actionOptions.at, actionOptions.select, point))?.let { return it }
         }
         reviewPermission("webfetch", readResource, BrowserSessionApprovalScope.browserReadGrantResource(readResource))?.let { return refreshBeforeInput() ?: it }
         if (loopback) reviewPermission("browser_local", effectiveUrl)?.let { return refreshBeforeInput() ?: it }

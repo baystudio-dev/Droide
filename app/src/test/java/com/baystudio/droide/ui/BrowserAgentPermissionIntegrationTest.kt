@@ -354,6 +354,23 @@ class BrowserAgentPermissionIntegrationTest {
             request.permissionScope, request.sessionGrantAction, request.sessionGrantResource))
     }
 
+    @Test fun aPointIsShownWithItsTargetAndCannotAvoidARuleForThatTarget() {
+        fun click() = caller.async {
+            AgentTools.execute("browser", buildJsonObject { put("operation", "click"); put("target", "#pay"); put("x", 40); put("y", 20) }, context)
+        }
+        val asked = click()
+        pumpUntil { context.approvals.pending.value != null }
+        assertEquals("#pay @40.0,20.0", context.approvals.pending.value!!.browserContext!!.target)
+        context.approvals.resolve(ApprovalResolution.DENY); pumpUntil { asked.isCompleted }
+        permissions.replacePolicy(PermissionPolicyDocument(rules = listOf(
+            PermRule("browser_interact", "${view.page}#click:#pay", PermEffect.DENY))))
+        val ruled = click()
+        pumpUntil { ruled.isCompleted || context.approvals.pending.value != null }
+        assertNull(context.approvals.pending.value)
+        assertTrue(runBlocking { ruled.await() }.startsWith("DENIED (policy): browser_interact"))
+        assertEquals(0, view.evaluations)
+    }
+
     @Test fun completeLongInteractionPolicyTargetIsDeniedBeforeAnyApproval() {
         view.page = "http://localhost:3000/" + "a".repeat(650)
         view.webViewClient.onPageStarted(view, view.page, null)

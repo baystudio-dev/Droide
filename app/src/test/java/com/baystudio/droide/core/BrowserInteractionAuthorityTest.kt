@@ -9,8 +9,8 @@ import org.junit.Test
 class BrowserInteractionAuthorityTest {
     private fun key(url: String = "https://example.test/page", target: String = "#submit",
         document: String = "renderer-a:1", operation: String = "click", text: String? = null,
-        submit: Boolean = false, dialogText: String? = null) =
-        BrowserInteractionAuthority.sessionResource(document, url, operation, target, text, submit, dialogText)
+        submit: Boolean = false, dialogText: String? = null, point: String? = null) =
+        BrowserInteractionAuthority.sessionResource(document, url, operation, target, text, submit, dialogText, point = point)
 
     @Test fun holdAndDoubleClickUseTheSameSiteAndTargetPolicyAsOtherPointerInput() {
         for (op in listOf("hold", "double_click")) {
@@ -51,6 +51,7 @@ class BrowserInteractionAuthorityTest {
         assertNotEquals(key(operation = "dialog_respond", text = "accept"), key(operation = "dialog_respond", text = "dismiss"))
         assertNotEquals(key(operation = "dialog_respond", text = "accept", dialogText = "first"),
             key(operation = "dialog_respond", text = "accept", dialogText = "second"))
+        assertEquals(3, setOf(key(), key(point = "@1.0,2.0"), key(point = "@2.0,1.0")).size)
         assertFalse(key(operation = "type", text = "private-input-fixture").contains("private-input-fixture"))
     }
 

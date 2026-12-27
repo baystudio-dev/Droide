@@ -22,10 +22,9 @@ internal object AgentBrowserText {
           function host(e) {while(e.parentElement?.isContentEditable) e=e.parentElement;return e;}
           /** Rendered text of an editor with the position of every text node. */
           function map(root) {
-            let text='',count=0,gap=false;const nodes=[];
+            let text='',gap=false;const nodes=[];
             const flush=()=>{if(gap&&text) text+='\n';gap=false;};
             (function walk(n) {
-              if(++count>20000||text.length>200000) return;
               if(n.nodeType===3) {if(n.nodeValue) {flush();nodes.push({n,at:text.length});text+=n.nodeValue;}return;}
               if(n.nodeType!==1||n!==root&&n.getAttribute('contenteditable')==='false') return;
               if(n.tagName==='BR') {if(n.nextSibling) {flush();text+='\n';} else if(!n.previousSibling) {flush();gap=true;} return;}
@@ -34,7 +33,7 @@ internal object AgentBrowserText {
               for(let c=n.firstChild;c;c=c.nextSibling) walk(c);
               gap=gap||line;
             })(root);
-            return {text:text.replace(/\u00a0/g,' '),nodes,complete:count<=20000&&text.length<=200000};
+            return {text:text.replace(/\u00a0/g,' '),nodes};
           }
           function spot(m,root,offset,end) {
             const hit=m.nodes.find(({n,at})=>end?offset<=at+n.length:offset<at+n.length)||m.nodes[m.nodes.length-1];
@@ -47,8 +46,8 @@ internal object AgentBrowserText {
             const r=document.createRange();r.setStart(node,at);
             const next=m.nodes.find(x=>r.comparePoint(x.n,0)>=0);return next?next.at:m.text.length;
           }
-          /** Current text and selection; form fields that hide their caret report a null start. */
-          function read(e) {
+          /** Current text and selection; form fields that hide their caret report a null start. [known] is a map of unchanged content. */
+          function read(e,known) {
             if(plain(e)) {
               let start=null,end=null;try {start=e.selectionStart;end=e.selectionEnd;} catch(_) {}
               return {text:e.value,start,end};
@@ -56,7 +55,7 @@ internal object AgentBrowserText {
             if(drawn(e)) {
               const c=e.editContext;return {text:c.text,start:Math.min(c.selectionStart,c.selectionEnd),end:Math.max(c.selectionStart,c.selectionEnd)};
             }
-            const m=map(e),c=e.editContext;
+            const m=known||map(e),c=e.editContext;
             if(c&&c.text===m.text) return {text:m.text,start:Math.min(c.selectionStart,c.selectionEnd),end:Math.max(c.selectionStart,c.selectionEnd),m};
             const s=selection(e),r=s?.rangeCount?s.getRangeAt(0):null;
             if(!r||!e.contains(r.startContainer)||!e.contains(r.endContainer)) return {text:m.text,start:null,end:null,m};
@@ -108,10 +107,10 @@ internal object AgentBrowserText {
             return text?document.execCommand('insertText',false,text):document.execCommand('delete');
           }
           /** The text next to the caret, so an edit can be checked without a screenshot. */
-          function field(e) {
+          function field(e,known) {
             if(!plain(e)&&!rich(e)||['checkbox','radio','file','button','submit','reset','image','hidden'].includes(e.type)) return null;
-            const now=read(e);
             if(secret(e)) return {private:true};
+            const now=known||read(e);
             const start=now.start??now.text.length,end=now.end??start;
             return {length:now.text.length,...(now.start===null?{}:{caret:end}),before:now.text.slice(Math.max(0,start-200),start),
               ...(end>start?{selected:now.text.slice(start,Math.min(end,start+200))}:{}),after:now.text.slice(end,end+200)};
