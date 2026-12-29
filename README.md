@@ -119,7 +119,7 @@ Use the [issue tracker](https://github.com/baystudio-dev/Droide/issues) for bugs
 
 Droide is free and open source. If Droide helps you code on Android, consider supporting its development and maintenance with a voluntary donation. Every contribution is appreciated!
 
-[Buy us some pizza and coffee on SociaBuzz](https://sociabuzz.com/ndknbayy/tribe)
+[Support the Droide Development Fund](https://droide.rekacipta.biz.id/fund/)
 
 ## License and services
 
