@@ -59,6 +59,16 @@ class MirrorRetainedArchiveTest {
         finally { assertTrue(PathSecurity.deleteTreeNoFollow(f.root)) }
     }
 
+    // Android 10 reports the app folder through /data/user/0, a system link.
+    @Test fun folderArchiveWorksThroughALinkedAppFolder() = fixture {
+        val linked = root.resolveSibling("${root.name}-linked"); Files.createSymbolicLink(linked.toPath(), root.parentFile!!.toPath())
+        try {
+            val opened = MirrorRetainedRecovery(source, linked.resolve("${root.name}/working"))
+            val folder = opened.list().items.single { it.role == MirrorRetainedRecovery.Role.ORIGINAL }
+            assertEquals(opened.archive(folder, repository, "linked.tar", cache) {}, source.resolve("linked.tar").length())
+        } finally { Files.delete(linked.toPath()) }
+    }
+
     @Test fun folderArchiveIncludesOpaqueBytesHiddenContentsEmptyFoldersAndLinks() = fixture {
         val original = retainedBytes(); val metadata = authority.load()
         val bytes = archive()

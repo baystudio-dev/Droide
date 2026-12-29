@@ -229,7 +229,7 @@ internal class MirrorRetainedRecovery(private val source: File, private val work
                     val rootIdentity = anchor.directoryKey()
                     val folderIdentity = anchor.directoryKey(selected)
                     val permit = object : ExportCapturePermit {
-                        override val root = parent
+                        override val root = parent.canonicalFile
                         override val scope = ExportScope(selected)
                         override val stabilityAssumptions = listOf("Directory identity and contents are checked during capture. External processes may continue writing.")
                         override fun validate() {

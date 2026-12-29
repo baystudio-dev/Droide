@@ -56,6 +56,8 @@ class SafMirror(private val context: Context, treeUri: String, private val local
     private val json = Json { ignoreUnknownKeys = true }
     private val query = SafDocumentsTreeQuery(context, uri)
     private val ownedStorage = SafOperationStorage()
+    // Android 10 reports filesDir through /data/user/0, a system link; the evidence checks refuse links.
+    private val filesDir = context.applicationContext.filesDir.canonicalFile
 
     private data class OwnedAdmission(var journal: SafOperationJournal?, var legacy: SafLegacyAdmission,
         val baseline: Map<String, String>, val directory: File, val initiallyPending: Boolean,
@@ -65,11 +67,11 @@ class SafMirror(private val context: Context, treeUri: String, private val local
     /** Strict reads precede even private staging/bootstrap. Legacy evidence is never recovered or cleared. */
     private fun admitOwned(paths: List<String>, checkCancelled: () -> Unit, cancellationJob: Job?): OwnedAdmission {
         checkPendingActivation(paths.takeUnless { it == listOf("") })
-        val parent = File(context.applicationContext.filesDir, "saf-owned-operations")
+        val parent = File(filesDir, "saf-owned-operations")
         val key = (uri.toString() + "\u0000" + localRoot.absoluteFile.toPath().normalize()).toByteArray(Charsets.UTF_8).safDigest(checkCancelled)
         val directory = File(parent, key)
         ownedStorage.requireRealAncestors(directory)
-        val reader = SafLegacyEvidence(context.applicationContext.filesDir, localRoot, uri.toString(), ownedStorage)
+        val reader = SafLegacyEvidence(filesDir, localRoot, uri.toString(), ownedStorage)
         val journal: SafOperationJournal?
         val legacy: SafLegacyAdmission
         var initiallyPending = false
@@ -125,11 +127,11 @@ class SafMirror(private val context: Context, treeUri: String, private val local
     internal fun requireExportReadable(relativeScope: String) {
         val paths = listOf(relativeScope)
         checkPendingActivation(paths.takeUnless { relativeScope.isEmpty() })
-        val parent = File(context.applicationContext.filesDir, "saf-owned-operations")
+        val parent = File(filesDir, "saf-owned-operations")
         val key = (uri.toString() + "\u0000" + localRoot.absoluteFile.toPath().normalize()).toByteArray(Charsets.UTF_8).safDigest()
         val directory = File(parent, key)
         ownedStorage.requireRealAncestors(directory)
-        val reader = SafLegacyEvidence(context.applicationContext.filesDir, localRoot, uri.toString(), ownedStorage)
+        val reader = SafLegacyEvidence(filesDir, localRoot, uri.toString(), ownedStorage)
         val legacy = if (ownedStorage.attributes(directory) == null) reader.inspect() else {
             val journal = SafOperationJournal.open(localRoot, uri.toString(), directory, ownedStorage)
             val admission = journal.inspectExportReadOnly()
@@ -229,7 +231,7 @@ class SafMirror(private val context: Context, treeUri: String, private val local
                     val visible = publisher.admitBeforeEffects(journal.recoverAll(poll), poll)
                     val trusted = publisher.trusted(poll)
                     check(trusted.entries == admission.baseline)
-                    val reader = SafLegacyEvidence(context.applicationContext.filesDir, localRoot, uri.toString(), ownedStorage)
+                    val reader = SafLegacyEvidence(filesDir, localRoot, uri.toString(), ownedStorage)
                     val fresh = if (visible == null) reader.inspect(poll)
                         else reader.inspectOwned(SafLegacyOwnedManifest(visible, trusted.entries), poll)
                     check(fresh.baselineEntries == admission.baseline)
