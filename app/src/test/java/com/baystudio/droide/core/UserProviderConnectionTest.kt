@@ -84,6 +84,45 @@ class UserProviderConnectionTest {
         }
     }
 
+    @Test(timeout = 15000) fun listingSavedModelsSendsNoRequestUntilTheUserAsksForATest() = runBlocking {
+        val calls = AtomicInteger()
+        val server = server { calls.incrementAndGet(); respond(it, """{"choices":[{"message":{"content":"OK"}}]}""") }
+        try {
+            val backend = ProviderConnectionBackend(app)
+            val saved = backend.saveCustomProvider(definition(server).copy(models = listOf("one", "two"))).getOrThrow()
+            assertTrue(backend.models(saved.id).isFailure)
+            assertEquals(0, calls.get())
+            backend.connect(saved.id, "none").getOrThrow()
+            assertEquals(2, calls.get())
+            repeat(3) { assertEquals(listOf("one", "two"), backend.models(saved.id).getOrThrow().models) }
+            // A new process holds no live certificates; the saved list restores them without a request.
+            ProviderModelCertificationRegistry.revoke(saved.id)
+            val restarted = ProviderConnectionBackend(app)
+            val revision = restarted.revision.value
+            assertEquals(listOf("one", "two"), restarted.models(saved.id).getOrThrow().models)
+            assertTrue(ProviderModelCertificationRegistry.isCertified(saved.provider(), "two"))
+            assertEquals(revision + 1, restarted.revision.value)
+            restarted.models(saved.id).getOrThrow()
+            assertEquals(revision + 1, restarted.revision.value)
+            assertEquals(2, calls.get())
+            restarted.revalidate(saved.id).getOrThrow()
+            assertEquals(4, calls.get())
+        } finally { server.stop(0) }
+    }
+
+    @Test(timeout = 15000) fun pickerStillReadsTheLiveCatalogOfAProviderWithoutSavedModels() = runBlocking {
+        val calls = AtomicInteger()
+        val server = server { calls.incrementAndGet(); respond(it, """{"data":[{"id":"fixture-model"}]}""") }
+        try {
+            val backend = ProviderConnectionBackend(app)
+            val saved = backend.saveCustomProvider(definition(server)).getOrThrow()
+            backend.connect(saved.id, "none").getOrThrow()
+            assertFalse(backend.listsSavedModels(saved.id))
+            assertEquals(listOf("fixture-model"), backend.models(saved.id).getOrThrow().models)
+            assertEquals(2, calls.get())
+        } finally { server.stop(0) }
+    }
+
     @Test(timeout = 15000) fun failedManualModelNeverCommitsPartialConnection() = runBlocking {
         val count = AtomicInteger()
         val server = server {

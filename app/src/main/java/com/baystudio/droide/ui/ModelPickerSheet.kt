@@ -43,6 +43,7 @@ fun ModelPickerSheet(
     var loading by remember(providerId) { mutableStateOf(true) }
     var error by remember(providerId) { mutableStateOf<String?>(null) }
     var retryNonce by remember(providerId) { mutableIntStateOf(0) }
+    var testedNonce by remember(providerId) { mutableIntStateOf(0) }
     val dismissals = LocalWorkspaceNoticeDismissals.current
     val snapshot = remember(providerId, backendRevision) { connectionBackend.snapshot(providerId) }
     val connected = provider != null && snapshot.status == ProviderConnectionBackend.Status.CONNECTED
@@ -62,7 +63,9 @@ fun ModelPickerSheet(
             error = "Connect ${selectedProvider.name} first."
             return@LaunchedEffect
         }
-        val result = connectionBackend.revalidate(providerId)
+        val requested = retryNonce != testedNonce
+        testedNonce = retryNonce
+        val result = if (requested) connectionBackend.revalidate(providerId) else connectionBackend.models(providerId)
         loading = false
         result.onSuccess {
             dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, providerId))

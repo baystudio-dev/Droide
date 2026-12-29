@@ -181,7 +181,15 @@ class ProviderConnectionBackend(context: Context) {
 
     internal suspend fun refreshFreeModels(): Result<Connected> = revalidate(OpenRouterFree.ID, refresh = true)
 
-    private suspend fun revalidate(providerId: String, refresh: Boolean): Result<Connected> {
+    /** Models for a picker. IDs the user typed are listed as saved: testing them sends a paid request per model. */
+    suspend fun models(providerId: String): Result<Connected> =
+        if (listsSavedModels(providerId)) revalidate(providerId, refresh = false, probe = false) else revalidate(providerId)
+
+    /** True when the models come from the saved settings, so listing them needs no network. */
+    fun listsSavedModels(providerId: String): Boolean =
+        providerId.startsWith("user.") && ProviderRegistry.findById(providerId)?.configuredModels?.isNotEmpty() == true
+
+    private suspend fun revalidate(providerId: String, refresh: Boolean, probe: Boolean = true): Result<Connected> {
         val provider = runCatching { provider(providerId) }.getOrElse { return Result.failure(it) }
         return lockFor(provider.id).withLock {
             if (ProviderRegistry.findById(provider.id) != provider) return@withLock Result.failure(
@@ -198,6 +206,12 @@ class ProviderConnectionBackend(context: Context) {
             val secret = if (method.storesSecret) secrets.get(provider.id) else ""
             if (method.storesSecret && secret.isBlank()) {
                 return@withLock Result.failure(IllegalStateException("Stored provider credential is missing"))
+            }
+            if (!probe && provider.configuredModels.isNotEmpty()) {
+                val restored = provider.configuredModels.any { !ProviderModelCertificationRegistry.isCertified(provider, it) }
+                val saved = ProviderModelCertificationRegistry.certify(provider, provider.configuredModels)
+                if (restored) bumpRevision()
+                return@withLock Result.success(Connected(snapshot(provider.id), saved))
             }
             val models = validateOnly(provider, method, secret, refresh).getOrElse { failure ->
                 if (ProviderModelCertificationRegistry.revoke(provider.id)) bumpRevision()

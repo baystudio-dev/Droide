@@ -71,6 +71,7 @@ fun AgentModelPickerMenu(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var retryNonce by remember { mutableIntStateOf(0) }
+    var testedNonce by remember { mutableIntStateOf(0) }
     val dismissals = LocalWorkspaceNoticeDismissals.current
     var localJob by remember { mutableStateOf<Job?>(null) }
 
@@ -122,7 +123,9 @@ fun AgentModelPickerMenu(
             return@LaunchedEffect
         }
         loading = true
-        val result = connectionBackend.revalidate(selectedProvider.id)
+        val requested = retryNonce != testedNonce
+        testedNonce = retryNonce
+        val result = if (requested) connectionBackend.revalidate(selectedProvider.id) else connectionBackend.models(selectedProvider.id)
         loading = false
         result.onSuccess {
             dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, selectedProvider.id))
@@ -393,6 +396,7 @@ fun AgentModelPickerSheet(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var retryNonce by remember { mutableIntStateOf(0) }
+    var testedNonce by remember { mutableIntStateOf(0) }
     val dismissals = LocalWorkspaceNoticeDismissals.current
 
     val allProviders = remember(catalogRevision, userRevision) { ProviderRegistry.all }
@@ -429,7 +433,9 @@ fun AgentModelPickerSheet(
             return@LaunchedEffect
         }
         loading = true
-        val result = connectionBackend.revalidate(selectedProvider.id)
+        val requested = retryNonce != testedNonce
+        testedNonce = retryNonce
+        val result = if (requested) connectionBackend.revalidate(selectedProvider.id) else connectionBackend.models(selectedProvider.id)
         loading = false
         result.onSuccess {
             dismissals?.clear(noticeSlot(PROVIDER_MODELS_NOTICE, selectedProvider.id))
