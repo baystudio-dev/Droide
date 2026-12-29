@@ -51,9 +51,11 @@ jobs:
           frameworks="$RUNNER_TEMP/robolectric"
           typescript="$RUNNER_TEMP/host-typescript"
           mkdir -p "$frameworks" "$typescript"
+          # A stalled transfer is dropped after a minute and retried instead of using up the job.
+          fetch() { curl --fail --silent --show-error --location --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 "$@"; }
           for version in 10-robolectric-5803371-i7 11-robolectric-6757853-i7 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
             jar="android-all-instrumented-$version.jar"
-            curl --fail --silent --show-error --location --retry 3 -o "$frameworks/$jar" \
+            fetch -o "$frameworks/$jar" \
               "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar"
           done
           cd "$frameworks"
@@ -64,7 +66,7 @@ jobs:
           33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f  android-all-instrumented-15-robolectric-12650502-i7.jar
           HASHES
           cd "$typescript"
-          curl --fail --silent --show-error --location --retry 3 -o typescript.tgz \
+          fetch -o typescript.tgz \
             https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz
           echo '10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3  typescript.tgz' | sha256sum --check
           tar -xzf typescript.tgz
