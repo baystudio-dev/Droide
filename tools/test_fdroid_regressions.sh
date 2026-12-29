@@ -46,6 +46,12 @@ suites=(
     core.FileRepositoryDiscoveryStatusTest
     core.WorkspaceSearchMatcherBudgetTest
     core.AgentBrowserTypingTest
+    core.AgentQuestionsTest
+    core.AcpElicitationConnectionTest
+    core.ChangingWorkspaceFileSyncTest
+    ui.AgentQuestionPanelTest
+    ui.AgentCommandCardTest
+    ui.AgentChatScrollWorkflowTest
     core.BrowserNativeInputTest
     core.BrowserTransfersTest
     ui.BrowserDownloadPromptTest
@@ -70,6 +76,13 @@ suites=(
     core.AgentStepFeedbackTest
     core.Android11ProcessSessionTest
     core.ExternalIdeWorkingCopyTest
+    core.AcpChatFilesTest
+    core.AcpChatFilesHostTest
+    core.AcpTurnMediaTest
+    core.ProviderReconnectTest
+    core.AgentOutputLimitContinuationTest
+    core.ChatProjectFileTest
+    core.AgentMediaToolsTest
     core.SkillManagementTest
     core.SkillToolOperationsTest
     ui.SkillManagementWorkflowTest
@@ -89,6 +102,9 @@ suites=(
     core.GitSpecialFilesTest
     core.ProfessionalSmartTypingTest
     core.SyntaxRulesTest
+    core.ShellYamlHighlightingTest
+    core.GrammarLinesTest
+    core.ThemeCodeColorsTest
     core.JsxHighlightingTest
     core.EditorCodePaletteR65Test
     core.DroideSyntaxSemanticEngineTest
@@ -122,7 +138,10 @@ suites=(
     core.RootfsTarCompatibilityTest
     core.ProjectCopyRetirementTest
     core.SafOwnedRuntimeRegressionTest
+    core.SafLinkedAppDataTest
     core.storage.SharedWorkspaceStoreTest
+    core.storage.StorageAccessControllerTest
+    ui.SharedProjectSettingsTest
     core.ProjectPermanentDeletionTest
     core.UbuntuRuntimeFilesystemTest
 )
