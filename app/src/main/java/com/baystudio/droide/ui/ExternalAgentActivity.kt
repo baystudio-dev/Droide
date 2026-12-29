@@ -52,9 +52,10 @@ internal data class ExternalAgentActivity(
         return copy(phase = nextPhase, tools = next)
     }
 
-    fun presentation(approval: Boolean = false): AgentActivityPresentation {
+    fun presentation(approval: Boolean = false, input: Boolean = false): AgentActivityPresentation {
         if (finished) return AgentActivityPresentation(phase)
         if (approval) return AgentActivityPresentation(AgentActivityKind.APPROVAL)
+        if (input) return AgentActivityPresentation(AgentActivityKind.INPUT)
         if (incomplete) return AgentActivityPresentation(AgentActivityKind.WORKING, "Additional tool details omitted")
         if (phase == AgentActivityKind.CONNECTING) return AgentActivityPresentation(phase, connection)
         if (phase != AgentActivityKind.TOOL) return AgentActivityPresentation(phase)

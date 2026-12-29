@@ -388,12 +388,33 @@ internal object AgentToolCatalog {
                 put("repair_id", buildJsonObject { put("type", "string"); put("description", "Rollback id returned by a prior repair_config operation") })
                 put("input", buildJsonObject { put("type", "string"); put("description", "Legacy JSON bridge: {\"tool\":\"name\",\"arguments\":{...}}") })
             }, listOf("server")))
-        add(tool("question", "Ask user",
+        add(tool("question", "Ask the user about a decision that is theirs. Put related questions in one call. They can pick, write their own answer, or skip.",
             buildJsonObject {
-                put("header", buildJsonObject { put("type", "string") })
-                put("question", buildJsonObject { put("type", "string") })
-                put("options", buildJsonObject { put("type", "array"); put("items", buildJsonObject { put("type", "string") }) })
-            }, listOf("header", "question")))
+                put("questions", buildJsonObject {
+                    put("type", "array")
+                    put("items", buildJsonObject {
+                        put("type", "object")
+                        put("properties", buildJsonObject {
+                            put("question", buildJsonObject { put("type", "string") })
+                            put("detail", buildJsonObject { put("type", "string"); put("description", "Why it matters, in a sentence or two") })
+                            put("options", buildJsonObject {
+                                put("type", "array")
+                                put("description", "2 to 5 choices. Omit for free text; never add an own-answer choice.")
+                                put("items", buildJsonObject {
+                                    put("type", "object")
+                                    put("properties", buildJsonObject {
+                                        put("label", buildJsonObject { put("type", "string") })
+                                        put("description", buildJsonObject { put("type", "string"); put("description", "What choosing it means") })
+                                    })
+                                    put("required", buildJsonArray { add("label") })
+                                })
+                            })
+                            put("multiple", buildJsonObject { put("type", "boolean"); put("description", "Allow more than one choice") })
+                        })
+                        put("required", buildJsonArray { add("question") })
+                    })
+                })
+            }, listOf("questions")))
         add(tool("browser", "Interactive on-device browser for required JavaScript content, authorized interaction, visual verification, or local web UI testing. Prefer web(search/open/find/links) for ordinary research and source reading. Reuse the current page; avoid repeated screenshots, reloads and polling.",
             buildJsonObject {
                 put("operation", buildJsonObject {

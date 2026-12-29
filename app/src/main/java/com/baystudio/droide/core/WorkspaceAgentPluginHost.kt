@@ -44,6 +44,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 private const val PUBLICATION_PROGRESS_INTERVAL_NANOS = 100_000_000L
@@ -187,6 +188,7 @@ class WorkspaceAgentPluginHost internal constructor(
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private val sessions = ConcurrentHashMap<String, LiveSession>()
     private val sessionOwners = ConcurrentHashMap<String, WorkspaceAgentSessionLifetime>()
+    internal val questions = ExternalAgentQuestions()
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val hostClosed = CompletableDeferred<Unit>()
     private val workspaceOwnerKey = projectRoot.canonicalPath
@@ -808,7 +810,7 @@ class WorkspaceAgentPluginHost internal constructor(
         try {
             check(!closed.get()) { "CLI workspace host closed during startup" }
             val boot = WorkspaceAgentSessionBootstrap.start(
-                spec, projectRoot, files, processHost, approvals, permissions, scope, resumeSessionId, onEvent, workspaceIo, lifetime,
+                spec, projectRoot, files, processHost, approvals, permissions, scope, resumeSessionId, onEvent, workspaceIo, lifetime, questions,
             )
             currentCoroutineContext().ensureActive()
             scope.ensureActive()
@@ -1398,6 +1400,7 @@ internal class AcpNdjsonConnection(
     maxInboundRetainedChars: Long = 8_000_000L,
     private val maxInboundIdChars: Int = 512,
     maxInboundRetainedRequests: Int = MAX_INBOUND_REQUESTS,
+    private val elicit: (suspend (String, List<AgentQuestionField>) -> ExternalAgentQuestions.Reply)? = null,
 ) : Closeable {
     private data class InboundCall(val method: String, val job: Job)
 
@@ -1494,7 +1497,7 @@ internal class AcpNdjsonConnection(
                                     titleDelivery.observe(reportedSessionId, update)
                                     if (sessionId != null && reportedSessionId == sessionId) updateListener?.invoke(update)
                                 }
-                            }
+                            } else if (method == "\$/cancel_request") withdraw(params["requestId"])
                         } else {
                             // Earlier dispatch already requires a primitive ID. Bound it
                             // before escaping a scalar into the cancellation lookup key.
@@ -1745,31 +1748,36 @@ internal class AcpNdjsonConnection(
         }
         terminal.cancelActive()
         val calls = inbound.entries.toList()
-        for ((key, call) in calls) {
-            if (!inbound.remove(key, call)) continue
-            call.job.cancel()
-            val id = runCatching { json.parseToJsonElement(key) }.getOrNull() ?: continue
-            if (call.method == "session/request_permission") {
-                send(buildJsonObject {
-                    put("jsonrpc", "2.0")
-                    put("id", id)
-                    put("result", buildJsonObject {
-                        put("outcome", buildJsonObject { put("outcome", "cancelled") })
-                    })
-                })
-            } else {
-                send(buildJsonObject {
-                    put("jsonrpc", "2.0")
-                    put("id", id)
-                    put("error", buildJsonObject { put("code", -32800); put("message", "ACP request cancelled") })
-                })
-            }
-        }
+        for ((key, call) in calls) retireInbound(key, call)
         send(buildJsonObject {
             put("jsonrpc", "2.0"); put("method", "session/cancel")
             put("params", buildJsonObject { put("sessionId", expectedSessionId) })
         }, beforeWrite = {
             if (expectedEpoch != null && authorityEpoch.get() != stoppedEpoch) throw CancellationException("ACP turn already ended")
+        })
+    }
+
+    /** The agent no longer waits for this answer, so its question or approval must leave the screen. */
+    private suspend fun withdraw(requestId: JsonElement?) {
+        val key = (requestId as? JsonPrimitive)?.toString() ?: return
+        val call = inbound[key]?.takeIf { it.method == AcpElicitation.METHOD || it.method == "session/request_permission" } ?: return
+        retireInbound(key, call)
+    }
+
+    private suspend fun retireInbound(key: String, call: InboundCall) {
+        if (!inbound.remove(key, call)) return
+        call.job.cancel()
+        val id = runCatching { json.parseToJsonElement(key) }.getOrNull() ?: return
+        val result = when (call.method) {
+            "session/request_permission" -> buildJsonObject { put("outcome", buildJsonObject { put("outcome", "cancelled") }) }
+            AcpElicitation.METHOD -> AcpElicitation.response(ExternalAgentQuestions.Reply.Cancel)
+            else -> null
+        }
+        send(buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            if (result != null) put("result", result)
+            else put("error", buildJsonObject { put("code", -32800); put("message", "ACP request cancelled") })
         })
     }
 
@@ -1784,8 +1792,9 @@ internal class AcpNdjsonConnection(
         }
         try {
             requireReceivedAuthority()
-            validateSession(params)
+            if (method != AcpElicitation.METHOD || "sessionId" in params) validateSession(params)
             val result = when (method) {
+                AcpElicitation.METHOD -> handleElicitation(params)
                 "session/request_permission" -> handlePermission(params, receivedEpoch)
                 "fs/read_text_file" -> { handleRead(id, params); return }
                 "fs/write_text_file" -> handleWrite(params, receivedEpoch)
@@ -1804,7 +1813,7 @@ internal class AcpNdjsonConnection(
             try {
                 send(buildJsonObject {
                     put("jsonrpc", "2.0"); put("id", id)
-                    put("error", buildJsonObject { put("code", -32603); put("message", boundedDiagnosticText(failure.message ?: "ACP client request failed", 2_000)) })
+                    put("error", buildJsonObject { put("code", if (failure is AcpInvalidParamsException) -32602 else -32603); put("message", boundedDiagnosticText(failure.message ?: "ACP client request failed", 2_000)) })
                 })
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (transportError: Exception) {
@@ -1821,6 +1830,17 @@ internal class AcpNdjsonConnection(
         val supplied = params["sessionId"]?.jsonPrimitive?.contentOrNull
             ?: error("ACP client request is missing required sessionId")
         require(supplied == expected) { "ACP request targeted a different session" }
+    }
+
+    /** A question may outlive its turn. It ends with an answer, Stop, a withdrawal, or its connection. */
+    private suspend fun handleElicitation(params: JsonObject): JsonObject {
+        val ask = elicit ?: throw AcpInvalidParamsException("Droide did not advertise elicitation")
+        if ("sessionId" !in params) {
+            val request = (params["requestId"] as? JsonPrimitive)?.longOrNull
+            if (request == null || !pending.containsKey(request)) throw AcpInvalidParamsException("Elicitation belongs to no open session or request")
+        }
+        val form = AcpElicitation.parse(params)
+        return AcpElicitation.response(ask(form.message, form.fields))
     }
 
     private suspend fun handlePermission(params: JsonObject, receivedEpoch: Long): JsonObject {

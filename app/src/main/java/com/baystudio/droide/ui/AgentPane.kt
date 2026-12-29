@@ -124,7 +124,12 @@ fun AgentPane(
     val selectedPlugin = pluginAvailability.firstOrNull { it.spec.id == agentBackendId }
     val selectedExternalSpec = WorkspaceAgentPluginCatalog.entries.firstOrNull { it.id == agentBackendId }
     val externalState = externalController[agentBackendId]
-    val displayedQuestion = pendingQuestion.takeUnless { usingExternalAgent }
+    val externalQuestions = agentPlugins?.questions
+    val externalPending = externalQuestions?.pending?.collectAsState()?.value.orEmpty().firstOrNull { it.agentId == agentBackendId }
+    val openQuestion = remember(agent, externalQuestions, pendingQuestion, externalPending, usingExternalAgent) {
+        if (!usingExternalAgent) pendingQuestion?.let { AgentQuestionView.of(it, agent.questions) }
+        else externalPending?.let { AgentQuestionView.of(it, selectedExternalSpec?.displayName ?: it.agentId, checkNotNull(externalQuestions)) }
+    }
     val workspaceSync = agentPlugins?.workspaceSyncState
     val conversationKey = AgentChatConversationKey(agentBackendId, if (usingExternalAgent) externalState.historyId ?: externalState.sessionId else agent.currentSessionId)
     val noticeOwner = conversationKey.noticeOwner
@@ -152,7 +157,6 @@ fun AgentPane(
     fun setTaskHidden(hidden: Boolean) {
         if (hidden) taskDismissals.dismiss(taskSlot, "hidden") else taskDismissals.clear(taskSlot)
     }
-    var customAnswer by rememberSaveable(pendingQuestion?.id) { mutableStateOf("") }
     val placeholderSessionTitle = stringResource(R.string.ui_agent_session_placeholder_title)
     val newSessionTitle = stringResource(R.string.ui_new_agent_session)
     var sessionTitle by remember(agent.currentSessionId) { mutableStateOf(placeholderSessionTitle) }
@@ -519,6 +523,11 @@ fun AgentPane(
         else if (composerFocused) landscapeComposerImeSession = true
     }
     val landscapeImeTyping = physicalLandscape && imeVisible && landscapeComposerImeSession
+    // A question that arrives mid-sentence waits as one row instead of taking the keyboard away.
+    val questionPanel = openQuestion?.let { question ->
+        remember(uiState, question.key) { uiState.questionPanel(question.key, question.fields, collapsed = composerFocused && imeVisible) }
+    }
+    val questionOpen = questionPanel?.collapsed == false
     val shouldApplyAgentImeInset = !physicalLandscape || landscapeImeTyping
     val agentImeInsetModifier =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && shouldApplyAgentImeInset) Modifier.imePadding() else Modifier
@@ -540,7 +549,8 @@ fun AgentPane(
         val logoSize = if (compactControls) 15.dp else 16.dp
         val statusDetailMaxHeight = (maxHeight * .16f).coerceAtMost(112.dp)
         val taskDockMaxHeight = maxHeight * if (denseComposer) .10f else .13f
-        val interactionDockMaxHeight = maxHeight * if (denseComposer) .16f else .20f
+        val questionWide = maxWidth >= 600.dp && maxHeight < 560.dp
+        val questionMaxHeight = if (landscapeImeTyping) maxHeight else maxHeight * if (denseComposer) .84f else .72f
 
         val workspaceFilesControl: @Composable () -> Unit = {
             if (usingExternalAgent && workspaceSync != null && agentPlugins != null && selectedExternalSpec != null) {
@@ -649,7 +659,6 @@ fun AgentPane(
                                     input = ""
                                     uiState.discardMediaDraft()
                                 }
-                                customAnswer = ""
                                 taskCollapsed = false
                                 if (conversationKey.sessionId == null) setTaskHidden(false)
                             },
@@ -796,6 +805,7 @@ fun AgentPane(
                         ExternalAgentLiveStream(selectedPlugin?.spec?.displayName ?: "Agent", externalState, "external:$externalRunId",
                             showDetails = showStreamDetails, onToggleDetails = { showStreamDetails = !showStreamDetails },
                             waitingForApproval = pendingApproval?.provenance?.let { !it.isSubagent && it.sessionId.isNotBlank() && it.sessionId == externalState.sessionId } == true,
+                            waitingForInput = externalPending != null,
                             renderTranscript = false)
                     }
                     if (lifecycleTail) {
@@ -831,20 +841,16 @@ fun AgentPane(
             }
 
             AgentTaskDock(displayedTodos, taskDockMaxHeight, denseComposer,
-                taskCollapsed, taskHidden, displayedQuestion != null || pendingApproval != null || landscapeImeTyping,
+                taskCollapsed, taskHidden, questionOpen || pendingApproval != null || landscapeImeTyping,
                 onCollapsedChange = { taskCollapsed = it }, onHiddenChange = ::setTaskHidden)
 
-            displayedQuestion?.let { question ->
-                InteractionDock(title = question.header.ifBlank { "Question" }, maxHeight = interactionDockMaxHeight) {
-                    Text(question.question, style = MaterialTheme.typography.bodySmall)
-                    question.options.forEach { option ->
-                        OutlinedButton(onClick = { agent.questions.answer(question.id, option) }, Modifier.fillMaxWidth()) { Text(option) }
-                    }
-                    OutlinedTextField(customAnswer, { customAnswer = it.take(1_000) }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.ui_custom_answer)) }, singleLine = true)
-                    Button(onClick = { agent.questions.answer(question.id, customAnswer.ifBlank { "—" }) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_send_answer)) }
-                }
+            if (openQuestion != null && questionPanel != null) {
+                if (questionOpen) AgentQuestionPanel(openQuestion, questionPanel, questionMaxHeight, questionWide,
+                    onTextFocus = { focused -> composerFocused = focused; onComposerFocusChanged(focused) })
+                else AgentQuestionWaitingRow(openQuestion, { questionPanel.collapsed = false }, Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
             }
 
+            if (!questionOpen) {
             HorizontalDivider(color = DroideColors.Border)
             Column(Modifier.fillMaxWidth().background(DroideColors.Surface).padding(composerOuterPadding)) {
                 if (!usingExternalAgent) PreferenceReadFailureRow("Provider preferences", preferenceRead.state.failed, preferenceRead::retry)
@@ -1236,6 +1242,7 @@ fun AgentPane(
                     }
                 }
             }
+            }
         }
     }
 
@@ -1361,18 +1368,6 @@ internal fun AgentTranscriptItem(message: AgentMessage, showStreamDetails: Boole
         Spacer(Modifier.height(5.dp))
         AgentMarkdownContent(message.content, Modifier.fillMaxWidth())
         AgentMessageMedia(message.media, workDir)
-    }
-}
-
-@Composable
-private fun InteractionDock(title: String, maxHeight: Dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).background(DroideColors.Surface).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp)) {
-        Surface(Modifier.fillMaxWidth(), color = DroideColors.Background, border = BorderStroke(1.dp, DroideColors.BorderStrong), shape = MaterialTheme.shapes.small) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DroideColors.Muted)
-                content()
-            }
-        }
     }
 }
 

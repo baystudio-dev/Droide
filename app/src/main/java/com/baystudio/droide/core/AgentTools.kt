@@ -1070,18 +1070,11 @@ object AgentTools {
             )
             "question" -> {
                 gate("question", "*", c)?.let { return it }
-                val header = args["header"]?.jsonPrimitive?.contentOrNull ?: "Choose"
-                val q = args["question"]?.jsonPrimitive?.contentOrNull ?: req(args, "question")
-                val opts = args["options"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                val fields = AgentQuestionTool.fields(args)
                 c.onProgress(AgentToolProgress(detail = "Waiting for user answer"))
-                val ans = c.questions.ask(
-                    header,
-                    q,
-                    opts.ifEmpty { listOf("Yes", "No") },
-                    provenance = c.provenance,
-                )
+                val answer = c.questions.askAll(args["header"]?.jsonPrimitive?.contentOrNull ?: "Choose", fields, provenance = c.provenance)
                 c.onProgress(AgentToolProgress(detail = "User answered"))
-                "User answered: $ans"
+                AgentQuestionTool.result(fields, answer)
             }
             "browser" -> executeBrowser(args, c, reboundDocument)
             "artifact" -> {

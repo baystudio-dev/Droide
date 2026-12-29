@@ -22,12 +22,13 @@ internal fun ExternalAgentLiveStream(
     showDetails: Boolean = false,
     onToggleDetails: () -> Unit = {},
     waitingForApproval: Boolean = false,
+    waitingForInput: Boolean = false,
     modifier: Modifier = Modifier,
     renderTranscript: Boolean = true,
 ) {
     // Only rendered inputs, including the selected transcript branch. Visibility
     // of the disclosure itself is intentionally excluded from this stream key.
-    val activity = state.progress.presentation(waitingForApproval)
+    val activity = state.progress.presentation(waitingForApproval, waitingForInput)
     val transcriptKey = if (!renderTranscript) null else if (state.streamParts.isNotEmpty())
         state.streamParts else listOf(state.liveText, streamId, state.progress.finished)
     val disclosureMotion = rememberAgentDisclosureMotion(listOf(name, state.liveThought, activity, transcriptKey))

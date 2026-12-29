@@ -26,6 +26,10 @@ Stopping a CLI, closing Droide or losing the process while project files are bei
 
 A file that is still being written, such as the log of a running server, no longer stops a connection or a synchronization. It waits for a later synchronization, the other files continue, and Droide names the files that are waiting.
 
+## Questions from a CLI
+
+A CLI can ask for a decision while it works. Droide advertises form elicitation from the Agent Client Protocol, and any CLI or adapter that sends `elicitation/create` gets the same question panel as the built-in agent. The panel shows one question at a time with its options, a field for your own answer, and the required fields of the request. **Skip** declines the request. Stopping the turn, closing the connection or a withdrawal by the CLI closes the question. Fields the CLI marks as secret are hidden while you type and are not kept in the chat. Requests that open a web address instead of a form are not advertised.
+
 Folders follow the CLI as well. After a CLI renames, moves or deletes a folder, Droide applies the file changes and then removes the old project folder if nothing is left in it. An old folder that still holds something stays, for example `.env`, `node_modules` or a file edited in the project meanwhile. Empty folders created by the CLI appear in Explorer, and a new project file in a folder the CLI removed earlier is copied to the CLI again. When changes need approval, folders are listed in the same request as the files.
 
 Open **Files → Earlier CLI copies** to recover unpublished work. Select a copy and choose **Save working copy as TAR** to save its contents under a new project filename. The same dialog lists file versions retained during synchronization. You can export the resulting archive from Explorer.

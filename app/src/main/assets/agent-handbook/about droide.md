@@ -283,19 +283,21 @@ External CLI versions and dependencies come from the current Extensions catalog.
 **Use the built-in agent**
 1. Open the Agent panel with the header's agent control or **Settings → AI & Agents → Open Agent**.
 2. Choose **Droide Agent** in the backend selector.
-3. Open the model/provider controls. Connect the intended provider through **Providers & Models** or the connection flow, then choose an available model.
-4. Select the offered mode and, if supported by that model/provider, reasoning setting. **Default/Auto** uses the applicable provider behavior; unsupported settings should not be presented as active.
-5. Describe the task and attach relevant context with the offered controls. Submit with **Send**.
-6. Review requested permissions and inspect tool results, changes, and final status. Use the stop action to cancel ongoing work when needed.
+3. Open the model/provider controls, connect a provider through **Providers & Models** or the connection flow, then choose an available model.
+4. Select the offered mode and, if supported by that model/provider, reasoning setting. **Default/Auto** uses the applicable provider behavior; never present unsupported settings as active.
+5. Describe the task, attach relevant context and tap **Send**.
+6. Review permission requests, tool results, changes and final status. **Stop** cancels ongoing work.
 
-**Custom providers:** in Providers & Models, open **Manage providers → Add custom provider**. Enter a unique ID, name, API base URL and supported protocol; **Save & connect**, enter the key if required, validate and choose a model. Definitions apply across projects; keys remain in encrypted app storage. Blank Model IDs uses discovery; manual IDs send short tests that may be billed, only on connect or retry. Meta is listed directly and uses the Meta Model API. Use the edit icon to change/remove custom definitions. Endpoint changes require reconnection. This menu configures the built-in agent, not an external CLI's accounts.
+**Custom providers:** in Providers & Models, open **Manage providers → Add custom provider**. Enter a unique ID, name, API base URL and supported protocol; **Save & connect**, enter the key if required, validate and choose a model. Definitions apply across projects; keys remain in encrypted app storage. Blank Model IDs uses discovery; manual IDs send short tests that may be billed, only on connect or retry. Meta is listed directly and uses the Meta Model API. The edit icon changes or removes definitions. Endpoint changes require reconnection. This menu configures the built-in agent, not a CLI's accounts.
 
-Provider credentials, GitHub sign-in, and an external CLI's login are separate. Remote providers may charge for usage under their own plans. Local GGUF import and certification are exposed in Settings. Agent activation has a separate compatibility check; a 4K window is rejected as too small for the required Agent instructions/tools. Inspect the current activation diagnostic rather than equating certified import, a running local server and an available Agent backend. Do not infer a depleted balance from a generic rate-limit or quota message.
+Provider credentials, GitHub sign-in, and an external CLI's login are separate. Remote providers may charge for usage. Local GGUF import and certification are in Settings. Agent activation has its own compatibility check; a 4K window is too small for the Agent instructions/tools. Read the activation diagnostic; a certified import or a running local server is not yet an available Agent backend. Do not infer a depleted balance from a generic rate-limit or quota message.
 
-For 9Router setup, use `nine_router`. For external CLI setup, permission and file review, and session controls, see `agent_workflow`. For provider and context errors, see `troubleshooting_agent`.
+See `nine_router` for 9Router setup, `agent_workflow` for external CLI setup, permission and file review and session controls, and `troubleshooting_agent` for provider and context errors.
+
+**Questions:** the `question` tool and CLIs using ACP form elicitation ask in one panel above the keyboard: pick options, write an answer or tap **Skip**. Folding it keeps the question open.
 
 **Project rules and notes (built-in agent)**
-Requests include the root `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`. Ask the agent to remember something: after edit approval it writes a short line to `.droide/memory.md`, which later conversations in this project read. Ask it to show, change or delete notes.
+Requests include the root `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`. Ask the agent to remember something: after edit approval it adds a line to `.droide/memory.md`, which later conversations in this project read. Ask it to show, change or delete notes.
 
 ## 8. Web preview, Git, and connected accounts
 

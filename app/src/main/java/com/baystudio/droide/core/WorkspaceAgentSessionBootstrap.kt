@@ -55,6 +55,7 @@ internal object WorkspaceAgentSessionBootstrap {
         onEvent: (WorkspaceAgentEvent) -> Unit,
         workspaceIo: AgentWorkspaceIo,
         lifetime: WorkspaceAgentSessionLifetime = WorkspaceAgentSessionLifetime(scope),
+        questions: ExternalAgentQuestions? = null,
     ): WorkspaceAgentBootstrapResult {
         val executables = WorkspaceMcpServers.startupExecutables(projectRoot, processHost, spec.command)
         val executable = executables[spec.command]
@@ -71,7 +72,8 @@ internal object WorkspaceAgentSessionBootstrap {
                 mapper = processHost.recoverBeforeTransportStart(mapper.remoteRoot)
                 ownedHost.start(argv)
             }
-            val rpc = AcpNdjsonConnection(process, files, mapper, ownedHost, approvals, permissions, lifetime.scope, workspaceIo)
+            val rpc = AcpNdjsonConnection(process, files, mapper, ownedHost, approvals, permissions, lifetime.scope, workspaceIo,
+                elicit = questions?.let { open -> { message, fields -> open.ask(spec.id, message, fields) } })
             lifetime.rpc = rpc
             onEvent(WorkspaceAgentEvent.Status("Connecting to ${spec.displayName}…", connecting = true))
             val init = rpc.request(
@@ -81,6 +83,7 @@ internal object WorkspaceAgentSessionBootstrap {
                     put("clientCapabilities", buildJsonObject {
                         put("fs", buildJsonObject { put("readTextFile", true); put("writeTextFile", true) })
                         put("terminal", true)
+                        if (questions != null) put("elicitation", AcpElicitation.capability)
                     })
                     put("clientInfo", buildJsonObject { put("name", "Droide"); put("version", BuildConfig.VERSION_NAME) })
                 },

@@ -80,6 +80,7 @@ class AgentWorkspaceUiState internal constructor(
     internal val submissionError = mutableStateOf<String?>(null)
     internal val externalTranscriptCache = ExternalTranscriptCache()
     private val chatPositions = linkedMapOf<AgentChatConversationKey, AgentChatPosition>()
+    private val questionPanels = linkedMapOf<String, AgentQuestionPanelState>()
 
     init {
         if (exitDraftStore != null) exitDraftLoadJob = scope.launch {
@@ -100,6 +101,14 @@ class AgentWorkspaceUiState internal constructor(
             }
             finally { exitDraftLoading.value = false }
         }
+    }
+
+    /** The same question keeps its panel; another one, even under a reused number, starts empty. */
+    internal fun questionPanel(key: String, fields: List<com.baystudio.droide.core.AgentQuestionField>, collapsed: Boolean): AgentQuestionPanelState {
+        questionPanels[key]?.takeIf { it.fields === fields }?.let { return it }
+        questionPanels.remove(key)
+        if (questionPanels.size >= 8) questionPanels.remove(questionPanels.keys.first())
+        return AgentQuestionPanelState(fields, collapsed).also { questionPanels[key] = it }
     }
 
     private suspend fun loadComposer(archive: com.baystudio.droide.core.ExitDraftStore) {
