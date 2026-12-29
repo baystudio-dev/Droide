@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -34,7 +33,6 @@ internal fun SettingsOfficialLinkLogo(link: SettingsOfficialLink) = Box(Modifier
         platform != null -> Image(painterResource(platform), null, Modifier.size(30.dp), colorFilter = ColorFilter.tint(
             if (MaterialTheme.colorScheme.surface.luminance() > .5f) Color.Black else Color.White))
         link == SettingsOfficialLink.SUPPORT -> Icon(Icons.Default.Email, null)
-        link == SettingsOfficialLink.SOCIABUZZ -> Icon(Icons.Default.Favorite, null)
         // The launcher drawable keeps a wide safe margin around the mark.
         else -> Image(painterResource(R.drawable.ic_droide_foreground), null, Modifier.requiredSize(64.dp))
     }

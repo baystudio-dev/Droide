@@ -265,31 +265,57 @@ class SettingsOfficialLinksWorkflowR74Test {
 
     @Test
     @Config(qualifiers = "in-rID-w360dp-h640dp-mdpi")
-    fun donationSearchOpensBothMethodsAndSociaBuzzRequiresItsOwnTap() {
+    fun theFirstSettingsEntryOpensTheDonationPageAndKeepsQrisInTheApp() {
         size.value = 360.dp to 640.dp
         mount(category = null)
-        compose.onNodeWithText("Cari pengaturan").performTextInput("donasi")
-        compose.onNodeWithText("About & Legal").performClick()
-        compose.onNodeWithText("Dukung Droide").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Kode QRIS untuk Baystudio, Konter").assertExists()
-        compose.onNodeWithText("NMID ID1026536955861").assertExists()
-        compose.onNodeWithText("Simpan QRIS ke galeri").assertHasClickAction()
-        compose.runOnIdle { assertTrue(launched.isEmpty()) }
-        compose.onNodeWithText(SettingsOfficialLink.SOCIABUZZ.title).performScrollTo().performClick()
+        val card = compose.onNodeWithText("Dukung Droide").assertIsDisplayed().assertHasClickAction()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).fetchSemanticsNode().boundsInRoot
+        val firstCategory = compose.onNodeWithText(SettingsCategory.EDITOR.title).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("The card comes before every category", card.bottom <= firstCategory.top)
+        compose.runOnIdle { assertTrue("Nothing opens without a tap", launched.isEmpty()) }
+        compose.onNodeWithText("Dukung Droide").performClick()
         compose.runOnIdle {
             val intent = launched.single()
             assertEquals(Intent.ACTION_VIEW, intent.action)
-            assertEquals("https://sociabuzz.com/ndknbayy/tribe", intent.dataString)
+            assertEquals("https://droide.rekacipta.biz.id/fund/", intent.dataString)
             assertNull(intent.extras)
         }
-        compose.onNodeWithContentDescription("Kembali").performClick()
-        compose.onNodeWithText("Dukung Droide").assertHasClickAction()
+        compose.onNodeWithText("QRIS").performClick()
+        compose.onNodeWithContentDescription("Kode QRIS untuk Baystudio, Konter").assertExists()
+        compose.onNodeWithText("NMID ID1026536955861").assertExists()
+        compose.onNodeWithText("Simpan QRIS ke galeri").assertHasClickAction()
+        compose.onNodeWithText("Tutup").performClick()
+        compose.onNodeWithText("NMID ID1026536955861").assertDoesNotExist()
+        compose.runOnIdle { assertEquals("QRIS needs no browser", 1, launched.size); assertEquals(0, closes) }
+    }
+
+    @Test
+    @Config(qualifiers = "in-rID-w360dp-h640dp-mdpi")
+    fun searchingForADonationShowsOnlyTheCard() {
+        size.value = 360.dp to 640.dp
+        mount(category = null)
+        compose.onNodeWithText("Cari pengaturan").performTextInput("donasi")
+        compose.onNodeWithText("Dukung Droide").assertIsDisplayed()
+        compose.onNodeWithText("About & Legal").assertDoesNotExist()
+        compose.onNodeWithText("Pengaturan tidak ditemukan").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Cari pengaturan").performTextReplacement("word wrap")
+        compose.onNodeWithText("Dukung Droide").assertDoesNotExist()
+        compose.onNodeWithText(SettingsCategory.EDITOR.title).assertIsDisplayed()
+    }
+
+    @Test fun theDonationCardFitsTheNarrowColumnOfAWideScreen() {
+        mount(category = null)
+        val title = compose.onNodeWithText("Support Droide").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val qris = compose.onNodeWithText("QRIS").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val editor = compose.onAllNodesWithText(SettingsCategory.EDITOR.title)[0].fetchSemanticsNode().boundsInRoot
+        assertTrue("QRIS moves below the text: $title $qris", qris.top > title.top)
+        assertTrue("Everything stays inside the column: $qris $editor", qris.right <= editor.right)
     }
 
     @Test fun galleryExportRequiresATapAndReportsCompletionInsideSettings() {
         val gallery = Robolectric.setupContentProvider(SettingsDonationGalleryTest.Gallery::class.java, MediaStore.AUTHORITY)
-        mount()
-        compose.onNodeWithText("Support Droide").performScrollTo().performClick()
+        mount(category = null)
+        compose.onNodeWithText("QRIS").performClick()
         compose.onNodeWithText("Save QRIS to gallery").performScrollTo().assertIsEnabled()
         assertEquals(0, gallery.published)
         compose.onNodeWithText("Save QRIS to gallery").performClick()
@@ -301,9 +327,10 @@ class SettingsOfficialLinksWorkflowR74Test {
     }
 
     @Test fun donationQrRendersTheIssuersOriginalModulesAndWhiteMargin() {
-        size.value = 360.dp to 640.dp
-        mount()
-        compose.onNodeWithText("Support Droide").performScrollTo().performClick()
+        compose.setContent {
+            view = LocalView.current
+            DroideTheme { Box(Modifier.size(360.dp, 640.dp)) { DonationQrCard() } }
+        }
         val nmid = compose.onNodeWithText("NMID ID1026536955861").assertIsDisplayed().fetchSemanticsNode()
         assertEquals(nmid.size.height.toFloat(), nmid.boundsInRoot.height, 1f)
         val bounds = compose.onNodeWithContentDescription("QRIS code for Baystudio, Konter")

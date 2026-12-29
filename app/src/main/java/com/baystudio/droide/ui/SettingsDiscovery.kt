@@ -184,7 +184,6 @@ internal object SettingsDiscovery {
                 "Brand Asset Terms provider and project logo usage", "Search libraries",
                 "Official links website", "Source repository GitHub", "How Droide works technology",
                 "BayStudio on GitHub", "Bluesky", "Instagram", "Discord community",
-                "Support Droide donate donation QRIS SociaBuzz", "Dukung Droide donasi sukarela QRIS SociaBuzz",
                 "Support & contact", "Report a bug", "Email BayStudio support supportbaystudio@gmail.com",
             ),
         ),
@@ -197,7 +196,15 @@ internal object SettingsDiscovery {
     /** Every query term must occur in one title, description or control phrase, in any order. Category titles
      * also participate. A blank query matches all known categories; unknown keys never match. */
     fun matches(categoryKey: String, query: String): Boolean {
-        val phrases = searchablePhrases[categoryKey] ?: return false
+        return matches(searchablePhrases[categoryKey] ?: return false, query)
+    }
+
+    /** The donation card is not a settings category, but a search must still find it. */
+    fun matchesDonation(query: String): Boolean = matches(donationPhrases, query)
+    private val donationPhrases = listOf("Support Droide donate donation fund QRIS PayPal SociaBuzz",
+        "Dukung Droide donasi sukarela dana QRIS PayPal SociaBuzz").map(::normalize)
+
+    private fun matches(phrases: List<String>, query: String): Boolean {
         val terms = normalize(query).split(' ').filter { it.isNotEmpty() }
         return phrases.any { text -> terms.all { text.contains(it) } }
     }

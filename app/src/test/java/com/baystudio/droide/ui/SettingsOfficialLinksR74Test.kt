@@ -16,7 +16,7 @@ class SettingsOfficialLinksR74Test {
         SettingsOfficialLink.DISCORD to "https://discord.gg/jw3B5mFv6",
         SettingsOfficialLink.REPORT_BUG to "https://droide.rekacipta.biz.id/report-bug.html",
         SettingsOfficialLink.SUPPORT to "mailto:supportbaystudio@gmail.com",
-        SettingsOfficialLink.SOCIABUZZ to "https://sociabuzz.com/ndknbayy/tribe",
+        SettingsOfficialLink.DONATE to "https://droide.rekacipta.biz.id/fund/",
         SettingsOfficialLink.PRIVACY to "https://droide.rekacipta.biz.id/privacy.html",
         SettingsOfficialLink.TERMS to "https://droide.rekacipta.biz.id/terms.html",
     )
@@ -33,7 +33,7 @@ class SettingsOfficialLinksR74Test {
             assertNull(uri.userInfo)
             assertNull(uri.fragment)
             assertEquals(-1, uri.port)
-            if (!link.isEmail) assertTrue(uri.host in setOf("droide.rekacipta.biz.id", "github.com", "bsky.app", "instagram.com", "discord.gg", "sociabuzz.com"))
+            if (!link.isEmail) assertTrue(uri.host in setOf("droide.rekacipta.biz.id", "github.com", "bsky.app", "instagram.com", "discord.gg"))
             assertTrue(SettingsOfficialLinks.isAllowedTarget(link.url))
         }
         assertEquals(listOf(SettingsOfficialLink.SUPPORT), SettingsOfficialLink.entries.filter { it.isEmail })
@@ -41,7 +41,7 @@ class SettingsOfficialLinksR74Test {
 
     @Test fun arbitraryOrDangerousTargetsNeverPassTheExactAllowlist() {
         listOf("", "javascript:alert(1)", "intent://droide", "file:///data/private", "content://droide/private",
-            "https://sociabuzz.com/other/tribe", "https://sociabuzz.com/ndknbayy",
+            "https://droide.rekacipta.biz.id/fund", "https://droide.rekacipta.biz.id/fund/other", "https://sociabuzz.com/ndknbayy/tribe",
             "http://droide.rekacipta.biz.id/", "https://example.com/", "mailto:attacker@example.com",
             "https://droide.rekacipta.biz.id.evil.test/privacy.html", "https://droide.rekacipta.biz.id@evil.test/",
             "https://evil.test@droide.rekacipta.biz.id/", "https://droide.rekacipta.biz.id:443/",
@@ -152,9 +152,19 @@ class SettingsOfficialLinksR74Test {
 
     @Test fun aboutSearchIncludesAllNewLinkAndContactLabels() {
         (SettingsOfficialLinks.about + SettingsOfficialLinks.support).forEach { assertTrue(it.title, SettingsDiscovery.matches("ABOUT", it.title)) }
-        listOf("donasi QRIS", "donation", "SociaBuzz", "Dukung Droide", "official website", "supportbaystudio@gmail.com", "GitHub", "Discord", "Privacy", "Terms of Service", "app-specific notice").forEach {
+        listOf("official website", "supportbaystudio@gmail.com", "GitHub", "Discord", "Privacy", "Terms of Service", "app-specific notice").forEach {
             assertTrue(it, SettingsDiscovery.matches("ABOUT", it))
         }
+    }
+
+    @Test fun donationSearchFindsTheCardAndNoCategory() {
+        listOf("donasi", "donate", "donasi QRIS", "SociaBuzz", "PayPal", "Dukung Droide", "support droide", "fund").forEach { query ->
+            assertTrue(query, SettingsDiscovery.matchesDonation(query))
+        }
+        listOf("donasi", "QRIS", "SociaBuzz").forEach { query ->
+            assertTrue(query, SettingsDiscovery.entries.keys.none { SettingsDiscovery.matches(it, query) })
+        }
+        listOf("theme", "word wrap", "terminal").forEach { assertFalse(it, SettingsDiscovery.matchesDonation(it)) }
     }
 
     @Test fun searchDoesNotRetainFalseMissingPolicyOrTermsClaims() {

@@ -11,7 +11,7 @@ internal enum class SettingsOfficialLink(val title: String, val url: String) {
     DISCORD("Discord community", "https://discord.gg/jw3B5mFv6"),
     REPORT_BUG("Report a bug", "https://droide.rekacipta.biz.id/report-bug.html"),
     SUPPORT("Email BayStudio support", "mailto:supportbaystudio@gmail.com"),
-    SOCIABUZZ("SociaBuzz · Bayyy", "https://sociabuzz.com/ndknbayy/tribe"),
+    DONATE("Droide Development Fund", "https://droide.rekacipta.biz.id/fund/"),
     PRIVACY("Open website Privacy Policy", "https://droide.rekacipta.biz.id/privacy.html"),
     TERMS("Open website Terms of Service", "https://droide.rekacipta.biz.id/terms.html");
 

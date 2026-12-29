@@ -130,8 +130,10 @@ internal fun SettingsDirectory(
     categories: List<SettingsCategory>, selected: SettingsCategory?, wide: Boolean,
     scope: SettingsScope, onScope: (SettingsScope) -> Unit, query: String, onQuery: (String) -> Unit,
     state: LazyListState, onSelect: (SettingsCategory) -> Unit, modifier: Modifier = Modifier,
+    onDonate: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val showDonation = query.isBlank() || SettingsDiscovery.matchesDonation(query)
     BoxWithConstraints(modifier) {
         val headerLimit = maxHeight * .55f
         Column(Modifier.fillMaxSize()) {
@@ -145,7 +147,10 @@ internal fun SettingsDirectory(
                 }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), state = state, contentPadding = PaddingValues(bottom = 16.dp)) {
-                if (categories.isEmpty()) item("empty") {
+                if (showDonation) item("donate") {
+                    DonationCard(wide, onDonate, Modifier.padding(start = if (wide) 8.dp else 16.dp, end = if (wide) 8.dp else 16.dp, top = 14.dp))
+                }
+                if (categories.isEmpty() && !showDonation) item("empty") {
                     Column(Modifier.padding(18.dp)) {
                         Text(stringResource(R.string.settings_no_results), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.settings_try_search), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)

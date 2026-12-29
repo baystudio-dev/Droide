@@ -8,7 +8,9 @@
     <string name="settings_no_results">No matching settings</string>
     <string name="settings_try_search">Try a different search.</string>
     <string name="settings_donate_title">Support Droide</string>
-    <string name="settings_donate_description">Donate voluntarily through QRIS or SociaBuzz.</string>
+    <string name="settings_donate_description">Free and open source. Donations fund its development.</string>
+    <string name="settings_donate_open">Open the donation page</string>
+    <string name="settings_qris_close">Close</string>
     <string name="settings_qris_title" translatable="false">QRIS</string>
     <string name="settings_qris_merchant" translatable="false">Baystudio, Konter</string>
     <string name="settings_qris_nmid" translatable="false">NMID ID1026536955861</string>

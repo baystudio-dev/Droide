@@ -8,7 +8,9 @@
     <string name="settings_no_results">Pengaturan tidak ditemukan</string>
     <string name="settings_try_search">Coba kata kunci lain.</string>
     <string name="settings_donate_title">Dukung Droide</string>
-    <string name="settings_donate_description">Donasi sukarela melalui QRIS atau SociaBuzz.</string>
+    <string name="settings_donate_description">Gratis dan open source. Donasi membiayai pengembangannya.</string>
+    <string name="settings_donate_open">Buka halaman donasi</string>
+    <string name="settings_qris_close">Tutup</string>
     <string name="settings_qris_image">Kode QRIS untuk %1$s</string>
     <string name="settings_qris_instructions">Pindai kode atau pilih gambarnya dari galeri lewat aplikasi pembayaran. Pastikan penerimanya %1$s, lalu masukkan nominal.</string>
     <string name="settings_qris_save">Simpan QRIS ke galeri</string>
