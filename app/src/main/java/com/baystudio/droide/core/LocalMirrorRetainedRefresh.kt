@@ -19,6 +19,7 @@ internal class LocalMirrorRetainedRefresh(
     private val blocked = linkedSetOf<String>()
     private val conflicts = linkedSetOf<String>()
     private val notices = linkedSetOf<String>()
+    private val changing = linkedSetOf<String>()
     var sourceCoverageNotice: String? = null
         private set
     var workingCoverageNotice: String? = null
@@ -77,6 +78,7 @@ internal class LocalMirrorRetainedRefresh(
                     else notice("Unpublished CLI edit preserved: $path")
                     continue
                 }
+                path in copy.directories && changingInside(path) -> continue
                 path in copy.directories -> MirrorWorkingCopyMutations.directoryNode(File(working, path), context)
                 hasHistory(history, path) -> { pendingDeletion(path); continue }
                 else -> MirrorMetadataAuthority.Node.absent
@@ -99,6 +101,7 @@ internal class LocalMirrorRetainedRefresh(
             context.ensureActive()
             if (under(path, removedRoots) || protected(path) || !absent(canonical, path) || !hasHistory(remainingHistory, path)) continue
             removedRoots += path
+            if (changingInside(path)) continue
             removals += MirrorMetadataAuthority.Proposal(path, "delete",
                 MirrorWorkingCopyMutations.directoryNode(File(working, path), context), MirrorMetadataAuthority.Node.absent)
         }
@@ -121,15 +124,17 @@ internal class LocalMirrorRetainedRefresh(
                 notice("CLI manifest preserved; synchronization uses host metadata")
             }
         }
+        AnchoredWorkspaceTree.changingNotice(changing)?.let(::notice)
         return notices.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
     private suspend fun snapshot(root: File): AnchoredWorkspaceTree.Snapshot {
-        val result = AnchoredWorkspaceTree.snapshot(root, fingerprints, currentCoroutineContext()) {
-            !AgentWorkspacePathPolicy.visible(it) || protected(it)
+        val result = AnchoredWorkspaceTree.snapshot(root, fingerprints, currentCoroutineContext(), postponeChanging = true) {
+            !AgentWorkspacePathPolicy.visible(it) || protected(it) || it in changing
         }
-        if (root == source) sourceCoverageNotice = AgentWorkspacePathPolicy.coverageNotice(result.opaque, "Project")
-        else workingCoverageNotice = AgentWorkspacePathPolicy.coverageNotice(result.opaque, "CLI workspace")
+        changing += result.changing
+        if (root == source) sourceCoverageNotice = AgentWorkspacePathPolicy.coverageNotice(result.excluded(changing), "Project")
+        else workingCoverageNotice = AgentWorkspacePathPolicy.coverageNotice(result.excluded(changing), "CLI workspace")
         return result
     }
 
@@ -218,6 +223,8 @@ internal class LocalMirrorRetainedRefresh(
         path in history || history.ceiling("$path/")?.startsWith("$path/") == true
 
     private fun protected(path: String) = blocked.any { it == path || it.startsWith("$path/") || path.startsWith("$it/") }
+
+    private fun changingInside(directory: String) = changing.any { it.startsWith("$directory/") }
 
     private fun under(path: String, roots: Set<String>): Boolean {
         var ancestor = path

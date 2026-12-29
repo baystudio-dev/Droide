@@ -10,6 +10,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** A program is still writing this file, so its bytes have no single version yet. */
+internal class WorkspaceFileChangingException(val size: Long, message: String) : IllegalStateException(message)
+
 /** Reuse fingerprints only under the mirror mutex with unchanged identity, metadata and mode. Recent timestamps
  * or missing ctime require hashing; cache entries never authorize merges or writes. */
 internal class WorkspaceFileFingerprintCache(
@@ -79,18 +82,16 @@ internal class WorkspaceFileFingerprintCache(
                 context.ensureActive()
                 val count = input.read(buffer)
                 if (count < 0) break
-                check(count.toLong() <= before.stamp.size - total) {
-                    "Workspace file grew during inspection; pending changes were preserved"
-                }
+                if (count.toLong() > before.stamp.size - total) throw WorkspaceFileChangingException(before.stamp.size,
+                    "Workspace file grew during inspection; pending changes were preserved")
                 total += count
                 digest.update(buffer, 0, count)
                 onHashRead(key, count)
             }
         }
         context.ensureActive()
-        check(total == before.stamp.size && before.stamp == observe().stamp) {
-            "Workspace file changed during inspection; pending changes were preserved"
-        }
+        if (total != before.stamp.size || before.stamp != observe().stamp) throw WorkspaceFileChangingException(before.stamp.size,
+            "Workspace file changed during inspection; pending changes were preserved")
         val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
         // The decision uses the time BEFORE hashing, not the finish time. In particular,
         // a long hash must not turn a same-timestamp concurrent edit into a cache hit.

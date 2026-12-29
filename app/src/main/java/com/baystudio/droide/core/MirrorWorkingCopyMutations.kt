@@ -326,7 +326,10 @@ internal class MirrorWorkingCopyMutations(
         try { copyVerified(canonical, intent.path, prepared, intent.id, preparedRoot, intent.proposed, context) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
-            if (node(canonical, source, intent.path, context) == intent.proposed) throw failure
+            // The source may change once more during this check, which only confirms that it has to wait.
+            val unchanged = try { node(canonical, source, intent.path, context) == intent.proposed }
+                catch (_: WorkspaceFileChangingException) { false }
+            if (unchanged) throw failure
             discardStaged(prepared, intent)
             return false
         }

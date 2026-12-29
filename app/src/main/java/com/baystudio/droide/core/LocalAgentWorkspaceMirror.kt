@@ -101,7 +101,7 @@ internal class LocalAgentWorkspaceMirror private constructor(
 
     suspend fun inventory(): Map<String, String> = mutex.withLock {
         workingCoverageNotice = null
-        if (authority != null) return@withLock retainedRead { workingInventory().mapValues { it.value.sha256 } }
+        if (authority != null) return@withLock retainedRead { state -> workingInventory(state).mapValues { it.value.sha256 } }
         sourceIdentity.requireCurrent()
         directoryIdentity?.requireCurrent()
         workingInventory().mapValues { it.value.sha256 }
@@ -110,18 +110,27 @@ internal class LocalAgentWorkspaceMirror private constructor(
     suspend fun inventoryEntries(): Map<String, WorkspaceSyncManifest.Entry> = mutex.withLock {
         workingCoverageNotice = null
         folderChanges = AgentWorkspaceFolderChanges.NONE
-        if (authority != null) return@withLock retainedRead { workingInventory(it.directoryHistory) }
+        if (authority != null) return@withLock retainedRead { state ->
+            workingInventory(state) { folderChanges = AgentWorkspaceFolderChanges.between(state.directoryHistory, it) }
+        }
         requireCurrent()
         workingInventory()
     }
 
-    private suspend fun workingInventory(agreedFolders: Set<String>? = null): Map<String, WorkspaceSyncManifest.Entry> = withContext(Dispatchers.IO) {
-        val inventory = AnchoredWorkspaceTree.snapshot(directory, fingerprints, currentCoroutineContext())
-        if (agreedFolders != null) folderChanges = AgentWorkspaceFolderChanges.between(agreedFolders, inventory)
-        workingCoverageNotice = AgentWorkspacePathPolicy.coverageNotice(inventory.opaque, "CLI workspace")
-        inventory.files.mapValues { (_, value) ->
+    private suspend fun workingInventory(
+        agreed: MirrorMetadataAuthority.State? = null,
+        observed: (AnchoredWorkspaceTree.Snapshot) -> Unit = {},
+    ): Map<String, WorkspaceSyncManifest.Entry> = withContext(Dispatchers.IO) {
+        val inventory = AnchoredWorkspaceTree.snapshot(directory, fingerprints, currentCoroutineContext(), postponeChanging = agreed != null)
+        observed(inventory)
+        workingCoverageNotice = listOfNotNull(AnchoredWorkspaceTree.changingNotice(inventory.changing),
+            AgentWorkspacePathPolicy.coverageNotice(inventory.excluded(), "CLI workspace")).joinToString("\n").ifEmpty { null }
+        val entries = inventory.files.mapValuesTo(linkedMapOf()) { (_, value) ->
             WorkspaceSyncManifest.Entry(value.sha256, if (value.executable) 493 else 420)
         }
+        // A missing row would read as a CLI deletion; a file still being written keeps its agreed version for now.
+        for (path in inventory.changing) agreed?.baseline?.get(path)?.let { entries[path] = it }
+        entries
     }
 
     suspend fun preserveAttachmentConflict(relative: String): Unit = mutex.withLock {
@@ -514,7 +523,7 @@ internal class LocalAgentWorkspaceMirror private constructor(
     private fun snapshot(root: File, protected: Set<String>, context: CoroutineContext): Tree {
         fun excluded(relative: String) = !AgentWorkspacePathPolicy.visible(relative) ||
             protected.any { relative == it || relative.startsWith("$it/") }
-        val anchored = AnchoredWorkspaceTree.snapshot(root, fingerprints, context, ::excluded)
+        val anchored = AnchoredWorkspaceTree.snapshot(root, fingerprints, context, excluded = ::excluded)
         if (root == source) sourceCoverageNotice = AgentWorkspacePathPolicy.coverageNotice(anchored.opaque, "Project")
         else workingCoverageNotice = AgentWorkspacePathPolicy.coverageNotice(anchored.opaque, "CLI workspace")
         return Tree(anchored.files.mapValuesTo(linkedMapOf()) { (_, value) ->
