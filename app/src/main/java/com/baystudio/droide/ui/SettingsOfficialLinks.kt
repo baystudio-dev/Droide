@@ -18,14 +18,11 @@ internal enum class SettingsOfficialLink(val title: String, val url: String) {
     val isEmail: Boolean get() = this == SUPPORT
     val targetLabel: String get() = if (isEmail) url.removePrefix("mailto:") else url
     val actionLabel: String get() = if (isEmail) "Compose an email to BayStudio support" else "Open link outside Droide"
-    val availabilityNote: String? get() = if (this == INSTAGRAM) {
-        "Linked by the official website; destination availability has not been verified."
-    } else null
 
     val unavailableMessage: String get() = if (isEmail) {
         "Could not open an email app. Use the address shown here in your email app."
     } else {
-        "Could not open this link. Use the address shown here in a browser."
+        "Could not open this link. Copy the address to open it in a browser."
     }
 }
 

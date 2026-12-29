@@ -78,3 +78,5 @@ On a device, verify launcher/app drawer/app-info icons, circle and squircle
 masks where available, themed icons on/off, light/dark wallpaper themes, status
 bar and notification shade for all four notification paths. Check small-icon
 legibility at actual size. Launchers may cache the previous icon until refreshed.
+
+The marks of the platforms under **About & Legal > Official links** are described in [link-logos.md](link-logos.md).

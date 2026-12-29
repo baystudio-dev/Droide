@@ -14,6 +14,19 @@ Pinned source locations and asset hashes are recorded in the source archive at
 `third_party/cli-brand-logos/manifest.json`. These marks identify their respective
 products and publishers; trademark rights remain with their owners.
 
+## Official links
+
+About & Legal shows the marks of GitHub, Bluesky, Instagram and Discord as links to the project's own pages there. Their shapes are
+unchanged, and they appear in plain white or plain black only.
+
+- GitHub Invertocat: from https://brand.github.com/ , whose terms allow it as a button that links to a GitHub profile or project.
+- Bluesky butterfly: black and white variant from https://bsky.social/about/support/icons . The Bluesky Trademark Policy allows it as an icon that links to the owner's profile.
+- Discord symbol: from https://discord.com/branding , which offers the logo in color, black or white.
+- Instagram glyph: from Simple Icons 16.42.0 (https://simpleicons.org/, CC0 1.0), based on https://www.meta.com/brand/resources/instagram/ .
+
+GitHub, Bluesky, Instagram and Discord are trademarks of their owners. CC0 and the downloads grant no trademark license. Droide is not
+affiliated with, sponsored or endorsed by these companies. Source files and hashes are recorded in `docs/branding/link-logos.md`.
+
 ## llama.cpp / Llama.app
 
 Source: https://github.com/ggml-org/llama.brand . The repository's CC BY-NC 4.0 license is supplemented by ggml-org's permission to redistribute and recolor the mark, including commercially, for identifying llama.cpp / Llama.app. The full upstream terms are reproduced below without changing their wording. Attribution: ggml-org/llama.brand.

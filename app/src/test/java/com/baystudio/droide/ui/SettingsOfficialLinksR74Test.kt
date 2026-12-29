@@ -98,11 +98,6 @@ class SettingsOfficialLinksR74Test {
         }
     }
 
-    @Test fun instagramIsTheOnlyUnverifiedDestinationDisclosure() {
-        assertEquals(listOf(SettingsOfficialLink.INSTAGRAM), SettingsOfficialLink.entries.filter { it.availabilityNote != null })
-        assertTrue(SettingsOfficialLink.INSTAGRAM.availabilityNote!!.contains("has not been verified"))
-    }
-
     @Test fun labelsDoNotAssertOrganizationLicenseOrDownloadAvailability() {
         assertEquals("BayStudio on GitHub", SettingsOfficialLink.GITHUB.title)
         assertEquals("Source repository", SettingsOfficialLink.SOURCE.title)
@@ -144,7 +139,7 @@ class SettingsOfficialLinksR74Test {
     }
 
     @Test fun failuresHaveActionablePublicAddressFallbackWithoutExceptionText() {
-        SettingsOfficialLink.entries.forEach { assertTrue(it.unavailableMessage.contains("address shown here")) }
+        SettingsOfficialLink.entries.forEach { assertTrue(it.unavailableMessage.contains(if (it.isEmail) "address shown here" else "Copy the address")) }
         assertTrue(SettingsOfficialLink.SUPPORT.unavailableMessage.contains("email app"))
         assertTrue(SettingsOfficialLink.WEBSITE.unavailableMessage.contains("browser"))
     }

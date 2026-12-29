@@ -180,7 +180,8 @@ class SettingsOfficialLinksWorkflowR74Test {
     }
 
     private fun clickLinkAboveSnackbar(link: SettingsOfficialLink) {
-        // The snackbar overlaps the row center; use its exposed top edge for a real touch.
+        // The snackbar covers the lowest rows. Scroll past the link, then touch its exposed top edge.
+        compose.onNodeWithText(SettingsOfficialLink.SUPPORT.title).performScrollTo()
         compose.onNodeWithText(link.title).performScrollTo().assertIsDisplayed()
             .performTouchInput { click(Offset(center.x, 8f)) }
     }
@@ -230,12 +231,23 @@ class SettingsOfficialLinksWorkflowR74Test {
         compose.runOnIdle { assertEquals("unchanged", clipboard.primaryClip!!.getItemAt(0).text.toString()); assertEquals(1, closes); assertEquals(1, launched.size) }
     }
 
-    @Test fun longTargetsRemainScrollableAndClickableAtLargeFontScale() {
+    @Test fun webLinksShowTheirNameAndPlatformWithoutAnAddress() {
+        mount()
+        SettingsOfficialLinks.about.forEach { link ->
+            compose.onNodeWithText(link.title).performScrollTo().assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithText(link.url, substring = true).assertDoesNotExist()
+        }
+        compose.onNodeWithText("http", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("supportbaystudio@gmail.com").performScrollTo().assertIsDisplayed()
+        SettingsOfficialLinks.about.forEach { compose.onNodeWithText(it.title).performScrollTo().performClick() }
+        compose.runOnIdle { assertEquals(SettingsOfficialLinks.about.map { it.url }, launched.map { it.dataString }) }
+    }
+
+    @Test fun officialLinksRemainScrollableAndClickableAtLargeFontScale() {
         size.value = 360.dp to 640.dp
         mount(fontScale = 2f)
         listOf(SettingsOfficialLink.SOURCE, SettingsOfficialLink.INSTAGRAM, SettingsOfficialLink.SUPPORT).forEach { link ->
-            compose.onNodeWithText(link.targetLabel).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(link.title).performScrollTo().assertHasClickAction().performClick()
+            compose.onNodeWithText(link.title).performScrollTo().assertIsDisplayed().assertHasClickAction().performClick()
         }
         compose.onNodeWithText("Privacy").performScrollTo().performClick()
         compose.onNodeWithText(SettingsOfficialLink.PRIVACY.title).performScrollTo().assertIsDisplayed().performClick()

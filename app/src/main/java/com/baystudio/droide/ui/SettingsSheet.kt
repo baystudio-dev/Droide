@@ -145,7 +145,7 @@ fun SettingsScreen(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) { false }
-                    snackbar.showSnackbar(if (copied) "Address copied" else "Could not copy the address. You can read it in Settings.")
+                    snackbar.showSnackbar(if (copied) "Address copied" else "Could not copy the address: ${link.targetLabel}")
                 }
             })
     }
@@ -984,13 +984,10 @@ private fun WebsiteLegalPage(
 private fun OfficialLinkRow(link: SettingsOfficialLink, onOpen: (SettingsOfficialLink) -> Unit) {
     ListItem(
         headlineContent = { Text(link.title) },
-        supportingContent = {
-            Column {
-                Text(link.targetLabel)
-                link.availabilityNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        trailingContent = { Icon(if (link.isEmail) Icons.Default.Email else Icons.Default.OpenInNew, contentDescription = null) },
+        // A web link shows its name and platform only. The email address stays readable for other mail apps.
+        supportingContent = if (link.isEmail) ({ Text(link.targetLabel) }) else null,
+        leadingContent = { SettingsOfficialLinkLogo(link) },
+        trailingContent = { Icon(Icons.Default.OpenInNew, contentDescription = null) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClickLabel = link.actionLabel) { onOpen(link) },
