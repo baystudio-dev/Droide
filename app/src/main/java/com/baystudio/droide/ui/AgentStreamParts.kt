@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import com.baystudio.droide.core.AgentCommandSessions
 import com.baystudio.droide.core.AgentStreamPart
 import com.baystudio.droide.core.AgentStreamPartKind
 import com.baystudio.droide.core.AgentTextPresentation
@@ -39,6 +40,7 @@ import com.baystudio.droide.core.AgentToolEvidenceState
 import com.baystudio.droide.core.AgentWebSources
 import com.baystudio.droide.core.AgentToolResultSemantics
 import com.baystudio.droide.core.AgentService
+import com.baystudio.droide.core.BackgroundCommandManager
 import com.baystudio.droide.core.ProviderRegistry
 import com.baystudio.droide.core.TokenUsage
 import com.baystudio.droide.core.UsageAuthority
@@ -71,7 +73,8 @@ internal fun AgentStreamRunHeader(
     val elapsed = if (state.startedAtMs > 0L) ((state.endedAtMs ?: clock) - state.startedAtMs).coerceAtLeast(0L) else 0L
     // Project rendered inputs, not unrelated transcript data or the ticking clock.
     val activity = nativeAgentActivity(state, waitingForApproval, waitingForInput)
-    val toolSummary = remember(state.parts) {
+    val outcomes = LocalAgentCommandOutcomes.current
+    val toolSummary = remember(state.parts, outcomes) {
         var count = 0
         var succeeded = 0
         var started = 0
@@ -79,7 +82,7 @@ internal fun AgentStreamRunHeader(
         state.parts.forEach { part ->
             if (part.kind == AgentStreamPartKind.TOOL) {
                 count++
-                when (toolUiState(part)) {
+                when (toolUiState(part, outcomes)) {
                     ToolUiState.SUCCEEDED -> succeeded++
                     ToolUiState.STARTED -> started++
                     ToolUiState.FAILED, ToolUiState.DENIED, ToolUiState.UNAVAILABLE -> failed++
@@ -406,9 +409,13 @@ private fun AgentLiveToolPart(part: AgentStreamPart, showDetails: Boolean, modif
     }
     val activityPath = inputPath ?: changes.singleOrNull()?.path?.takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
     val primary = streamPrimaryToolDetail(tool, part.input, activityPath, inputPreview)
-    val uiState = toolUiState(part)
+    val outcomes = LocalAgentCommandOutcomes.current
+    val uiState = remember(part, outcomes) { toolUiState(part, outcomes) }
     val canExpand = part.input.isNotBlank() || visibleOutput.isNotBlank() || part.detail.isNotBlank() || changes.isNotEmpty()
-    val resultSummary = streamResultSummary(part, visibleOutput, uiState)
+    // The recorded detail of a command that was still running then says nothing about how it failed.
+    val lateFailure = if (uiState == ToolUiState.FAILED && toolUiState(part) == ToolUiState.STARTED)
+        outcomes?.get(AgentCommandSessions.leftRunning(part.output))?.let(::commandFailure) else null
+    val resultSummary = lateFailure ?: streamResultSummary(part, visibleOutput, uiState)
     val stateTint = toolUiTint(uiState)
 
     Surface(
@@ -468,7 +475,7 @@ private fun AgentLiveToolPart(part: AgentStreamPart, showDetails: Boolean, modif
                     }.padding(start = 36.dp, end = 8.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    if (showDetails) StreamDetailRow("STATE", toolUiStateDetail(uiState, part.detail))
+                    if (showDetails) StreamDetailRow("STATE", lateFailure ?: toolUiStateDetail(uiState, part.detail))
                     if (showDetails && part.input.isNotBlank()) {
                         Text("INPUT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = DroideColors.Muted)
                         Surface(color = DroideColors.Background, border = BorderStroke(1.dp, DroideColors.Border), shape = MaterialTheme.shapes.extraSmall) {
@@ -526,7 +533,25 @@ private fun streamStateLabel(state: AgentStreamPartState): String = when (state)
 }
 
 internal enum class ToolUiState {
-    PREPARING, RUNNING, WAITING_APPROVAL, WAITING_INPUT, STARTED, SUCCEEDED, FAILED, DENIED, UNAVAILABLE, STOPPED,
+    PREPARING, RUNNING, WAITING_APPROVAL, WAITING_INPUT, STARTED, SUCCEEDED, FAILED, DENIED, UNAVAILABLE, STOPPED, UNRECORDED,
+}
+
+/** Commands of the open agent chat by session ID. Null where a transcript has no live command manager. */
+internal val LocalAgentCommandOutcomes = compositionLocalOf<Map<String, BackgroundCommandManager.Outcome>?> { null }
+
+/** A command can outlive its tool call. The saved result keeps saying "started", so ask how the command ended. */
+internal fun toolUiState(part: AgentStreamPart, outcomes: Map<String, BackgroundCommandManager.Outcome>?): ToolUiState {
+    val recorded = toolUiState(part)
+    if (recorded != ToolUiState.STARTED || outcomes == null) return recorded
+    val command = AgentCommandSessions.leftRunning(part.output) ?: return recorded
+    return when (outcomes[command]?.state) {
+        BackgroundCommandManager.State.RUNNING -> ToolUiState.STARTED
+        BackgroundCommandManager.State.EXITED -> ToolUiState.SUCCEEDED
+        BackgroundCommandManager.State.FAILED, BackgroundCommandManager.State.TIMED_OUT -> ToolUiState.FAILED
+        BackgroundCommandManager.State.KILLED -> ToolUiState.STOPPED
+        // Commands end with their workspace. One from an earlier app session is not running any more.
+        null -> ToolUiState.UNRECORDED
+    }
 }
 
 internal fun toolUiState(part: AgentStreamPart): ToolUiState {
@@ -565,6 +590,7 @@ internal fun toolUiStateLabel(state: ToolUiState): String = when (state) {
     ToolUiState.DENIED -> "Denied"
     ToolUiState.UNAVAILABLE -> "Unavailable"
     ToolUiState.STOPPED -> "Stopped"
+    ToolUiState.UNRECORDED -> "Started"
 }
 
 private fun toolUiStateDetail(state: ToolUiState, rawDetail: String): String = when (state) {
@@ -574,6 +600,7 @@ private fun toolUiStateDetail(state: ToolUiState, rawDetail: String): String = w
     ToolUiState.DENIED -> "Denied · execution did not start"
     ToolUiState.UNAVAILABLE -> "Unavailable"
     ToolUiState.STOPPED -> "Stopped before completion"
+    ToolUiState.UNRECORDED -> RESULT_NOT_RECORDED
     else -> rawDetail.ifBlank { toolUiStateLabel(state) }
 }
 
@@ -582,7 +609,7 @@ private fun toolUiTint(state: ToolUiState): Color = when (state) {
     ToolUiState.STARTED, ToolUiState.WAITING_APPROVAL, ToolUiState.DENIED, ToolUiState.UNAVAILABLE -> DroideColors.Warning
     ToolUiState.SUCCEEDED -> DroideColors.Success
     ToolUiState.FAILED -> DroideColors.Error
-    ToolUiState.PREPARING, ToolUiState.STOPPED -> DroideColors.Muted
+    ToolUiState.PREPARING, ToolUiState.STOPPED, ToolUiState.UNRECORDED -> DroideColors.Muted
 }
 
 @Composable
@@ -612,8 +639,15 @@ private fun AgentToolStateGlyphContent(state: ToolUiState, motionEnabled: Boolea
         ToolUiState.DENIED -> Icon(Icons.Default.Block, null, Modifier.size(14.dp), tint = DroideColors.Warning)
         ToolUiState.UNAVAILABLE -> Icon(Icons.Default.WarningAmber, null, Modifier.size(14.dp), tint = DroideColors.Warning)
         ToolUiState.STOPPED -> Icon(Icons.Default.Cancel, null, Modifier.size(14.dp), tint = DroideColors.Muted)
+        ToolUiState.UNRECORDED -> Icon(Icons.Default.History, null, Modifier.size(14.dp), tint = DroideColors.Muted)
     }
 }
+
+private const val RESULT_NOT_RECORDED = "Result not recorded"
+
+private fun commandFailure(outcome: BackgroundCommandManager.Outcome): String =
+    if (outcome.state == BackgroundCommandManager.State.TIMED_OUT) "Time limit reached"
+    else "Exit code ${outcome.exitCode ?: "unknown"}"
 
 private fun streamResultSummary(part: AgentStreamPart, visibleOutput: String, uiState: ToolUiState): String {
     if (uiState == ToolUiState.STARTED) return "Running"
@@ -621,6 +655,7 @@ private fun streamResultSummary(part: AgentStreamPart, visibleOutput: String, ui
     if (uiState == ToolUiState.UNAVAILABLE) return "Required tool unavailable"
     if (uiState == ToolUiState.FAILED) return part.detail.ifBlank { visibleOutput.lineSequence().firstOrNull()?.take(240).orEmpty() }
     if (uiState == ToolUiState.STOPPED) return "Cancelled before completion"
+    if (uiState == ToolUiState.UNRECORDED) return RESULT_NOT_RECORDED
     if (visibleOutput.isBlank()) return ""
     val lines = visibleOutput.count { it == '\n' } + 1
     val suffix = if (part.output.length >= AgentService.MAX_STREAM_TOOL_OUTPUT_CHARS) " · live tail capped" else ""

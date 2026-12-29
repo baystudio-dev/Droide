@@ -198,6 +198,8 @@ internal object AgentToolResultSemantics {
             (metadata["result_id"] as? JsonPrimitive)?.isString == true
     }
 
+    fun producerText(raw: String): String = stripDiskNotice(stripAnnotation(raw).trimStart())
+
     private fun stripDiskNotice(text: String): String {
         if (!text.startsWith("[DROIDE_DISK_STATE ")) return text
         val closing = "\n[/DROIDE_DISK_STATE]\n"

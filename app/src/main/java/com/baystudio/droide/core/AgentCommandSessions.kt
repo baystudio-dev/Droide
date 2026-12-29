@@ -15,6 +15,12 @@ internal object AgentCommandSessions {
 
     fun usesAgentEnvelope(tool: String): Boolean = tool in commandTools
 
+    private val leftRunning = Regex("""^(?:COMMAND_SESSION|BACKGROUND_JOB_STARTED) id=(bg-[0-9a-f-]+) state=running\b""")
+
+    /** The command a tool result left running. Only Droide's own first line counts, never program output. */
+    fun leftRunning(output: String): String? =
+        leftRunning.find(AgentToolResultSemantics.producerText(output))?.groupValues?.get(1)
+
     /** Recognition only, never permission or execution authority. DENY is checked by the caller. */
     fun isQuietObservation(tool: String, args: JsonObject?, job: BackgroundCommandManager.Snapshot?): Boolean {
         if (tool != "write_stdin" || args == null || job == null || job.state != BackgroundCommandManager.State.RUNNING) return false

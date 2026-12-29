@@ -14,6 +14,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
@@ -34,6 +35,12 @@ class BackgroundCommandManager private constructor(
 
     init { require(heartbeatIntervalMs in 20..30_000) }
     enum class State { RUNNING, EXITED, FAILED, TIMED_OUT, KILLED }
+
+    /** What the chat shows for a command whose tool call returned before the command ended. */
+    data class Outcome(val state: State, val exitCode: Int?)
+
+    private val _outcomes = MutableStateFlow<Map<String, Outcome>>(emptyMap())
+    val outcomes: StateFlow<Map<String, Outcome>> = _outcomes
 
     data class Snapshot(
         val id: String,
@@ -268,6 +275,7 @@ class BackgroundCommandManager private constructor(
                 "Background job history is full"
             }
             entries[id] = entry
+            publishOutcomeLocked(entry)
         }
         val launched = scope.launch(start = CoroutineStart.LAZY) {
             var executionStarted = false
@@ -626,7 +634,20 @@ class BackgroundCommandManager private constructor(
         workspaceNotice = workspaceNotice,
     )
 
-    private fun Entry.changed() { changes.value += 1 }
+    private fun Entry.changed() {
+        changes.value += 1
+        if (state != State.RUNNING) publishOutcomeLocked(this)
+    }
+
+    // Output never publishes. Only a start and an end do, so a chatty command costs the chat nothing.
+    private fun publishOutcomeLocked(entry: Entry) {
+        val outcome = Outcome(entry.state, entry.exitCode)
+        val known = _outcomes.value
+        if (known[entry.id] == outcome) return
+        val older = if (entry.id in known || known.size < MAX_OUTCOMES) known else
+            known - known.entries.first { it.value.state != State.RUNNING }.key
+        _outcomes.value = older + (entry.id to outcome)
+    }
 
     private fun boundedOutput(text: String): String {
         val tail = text.takeLast(MAX_LIVE_OUTPUT_CHARS)
@@ -657,5 +678,6 @@ class BackgroundCommandManager private constructor(
         const val MAX_LIVE_OUTPUT_CHARS = 20_000
         const val MAX_JOBS = 32
         const val MAX_RUNNING_JOBS = 8
+        const val MAX_OUTCOMES = 256
     }
 }

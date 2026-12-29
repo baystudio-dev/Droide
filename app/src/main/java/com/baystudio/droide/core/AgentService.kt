@@ -132,6 +132,7 @@ class AgentService(
     private val backgroundCommands = BackgroundCommandManager(terminal, onCommandFinished = {
         documentAuthority?.reconcileAfterExternalCommand()
     })
+    val commandOutcomes: StateFlow<Map<String, BackgroundCommandManager.Outcome>> get() = backgroundCommands.outcomes
     private val webResearch = AgentWebResearch(workDir)
     private val liveVersions = AgentLiveVersions()
     private val editProblems = AgentEditProblems(lsp, workDir.canonicalFile)

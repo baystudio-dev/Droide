@@ -82,6 +82,7 @@ fun AgentPane(
     val streamState by agent.streamState.collectAsState()
     val localLlamaState by localLlamaModels.state.collectAsState()
     val parallelAgents by agent.subagentDashboard.collectAsState()
+    val commandOutcomes by agent.commandOutcomes.collectAsState()
     val pendingInputs by agent.pendingInputs.collectAsState()
     val streamParts = streamState.parts
     val baseCount = streamState.chatBaseCount(busy, messages.size)
@@ -703,6 +704,7 @@ fun AgentPane(
                 }
                 CompositionLocalProvider(
                     LocalNewAgentReply provides entranceEnabled,
+                    LocalAgentCommandOutcomes provides if (usingExternalAgent) null else commandOutcomes,
                     LocalAgentDisclosureStarted provides chatViewport::beginDisclosure,
                     LocalAgentDisclosureMotion provides chatViewport::disclosureMotion,
                 ) {
