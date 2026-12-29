@@ -22,6 +22,7 @@ object DeclarativeThemeRegistry {
         "editor.selectionBackground", "editor.lineHighlightBackground",
         "editorIndentGuide.background", "editorIndentGuide.background1",
         "editorIndentGuide.activeBackground", "editorIndentGuide.activeBackground1",
+        "editorBracketHighlight.foreground1", "editorBracketHighlight.foreground2", "editorBracketHighlight.foreground3",
         "terminal.background", "terminal.foreground", "terminalCursor.foreground",
         "terminal.ansiBlack", "terminal.ansiRed", "terminal.ansiGreen", "terminal.ansiYellow",
         "terminal.ansiBlue", "terminal.ansiMagenta", "terminal.ansiCyan", "terminal.ansiWhite",
@@ -92,11 +93,12 @@ object DeclarativeThemeRegistry {
 
     private fun parse(extensionId: String, contribution: DroideThemeContribution,
                       assets: ThemeAssetSource): DroideTheme? {
-        val (colors, visuals) = runCatching { loadThemeObject(contribution.path, linkedSetOf(), assets) }.getOrNull() ?: return null
+        val (colors, visuals, code) = runCatching { loadThemeObject(contribution.path, linkedSetOf(), assets) }.getOrNull() ?: return null
         val lightTheme = contribution.uiTheme in setOf("vs", "hc-light")
         val background = colors.color("editor.background")
             ?: if (lightTheme) "#FFFFFF" else "#0D1117"
         val foreground = colors.color("editor.foreground")
+            ?: code.foreground?.let { "#%06X".format(it and 0xFFFFFF) }
             ?: if (lightTheme) "#24292F" else "#E6EDF3"
         if (!validColor(background) || !validColor(foreground)) return null
         val propagated = THEME_COLOR_KEYS.mapNotNull { key -> colors.color(key)?.let { key to it } }.toMap()
@@ -106,11 +108,14 @@ object DeclarativeThemeRegistry {
             foreground = foreground,
             colors = propagated,
             visuals = visuals,
+            code = code.kinds(),
         )
     }
 
+    private data class Loaded(val colors: JsonObject, val visuals: ThemeVisuals?, val code: ThemeCodeColors)
+
     private fun loadThemeObject(path: String, seen: MutableSet<String>,
-                                assets: ThemeAssetSource): Pair<JsonObject, ThemeVisuals?> {
+                                assets: ThemeAssetSource): Loaded {
         require(seen.size < 32 && seen.add(path)) { "Invalid theme include graph" }
         val current = assets.document(path, MAX_THEME_BYTES)
         val include = (current["include"] as? JsonPrimitive)?.contentOrNull
@@ -118,12 +123,13 @@ object DeclarativeThemeRegistry {
             val resolved = DeclarativeVsixParser.resolveRelativeBundlePath(path, include)
             loadThemeObject(resolved, seen, assets)
         } else null
-        val baseColors = parent?.first.orEmpty()
+        val baseColors = parent?.colors.orEmpty()
         val ownColors = current["colors"] as? JsonObject ?: JsonObject(emptyMap())
         val merged = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(baseColors.size + ownColors.size)
         merged.putAll(baseColors)
         merged.putAll(ownColors)
-        return JsonObject(merged) to ThemeVisualParser.parse(assets, path, current, parent?.second)
+        return Loaded(JsonObject(merged), ThemeVisualParser.parse(assets, path, current, parent?.visuals),
+            (parent?.code ?: ThemeCodeColors.NONE) + ThemeCodeColors.parse(current))
     }
 
     private fun JsonObject.color(key: String): String? {

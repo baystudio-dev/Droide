@@ -26,6 +26,7 @@ data class DroideTheme(
      
     val colors: Map<String, String> = emptyMap(),
     @Transient val visuals: ThemeVisuals? = null,
+    @Transient internal val code: Map<DroideHighlightKind, Int> = emptyMap(),
 )
 
  
@@ -291,12 +292,13 @@ class ThemeManager(workDir: File) {
         val ansi = ansiKeys.mapIndexed { index, key -> colorOr(ansiDefaults[index], key) }
         val terminal = DroideTerminalPalette(terminalBackground, terminalForeground, terminalCursor, ansi)
 
-        val editor = EditorCodePalette.create(editorBackground, editorForeground, primary) { key -> optional(key) }
+        val editor = EditorCodePalette.create(editorBackground, editorForeground, primary, { key -> optional(key) }, theme.code)
 
         val fingerprint = buildString {
             append(theme.name).append('|').append(dark).append('|')
             append(theme.background).append('|').append(theme.foreground)
             theme.colors.toSortedMap().forEach { (k, v) -> append('|').append(k).append('=').append(v) }
+            theme.code.forEach { (k, v) -> append('|').append(k).append('=').append(v) }
         }.hashCode().toUInt().toString(16)
 
         return DroideThemeSnapshot(theme.name, fingerprint, dark, colorScheme, ui, terminal, editor,
@@ -426,7 +428,8 @@ internal fun readWorkspaceColorTheme(file: File, assets: ThemeAssetSource): Droi
     if ("name" !in document || ("iconDefinitions" in document && file.name.endsWith(ICON_SUFFIX, true))) {
         return@runCatching null
     }
-    decodeWorkspaceColorTheme(document).copy(visuals = ThemeVisualParser.parse(assets, file.name, document))
+    decodeWorkspaceColorTheme(document).copy(visuals = ThemeVisualParser.parse(assets, file.name, document),
+        code = ThemeCodeColors.parse(document).kinds())
 }.getOrNull()
 
 internal fun decodeWorkspaceColorTheme(document: kotlinx.serialization.json.JsonObject): DroideTheme {

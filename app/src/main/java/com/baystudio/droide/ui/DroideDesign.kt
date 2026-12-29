@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.baystudio.droide.core.DroideHighlightKind
 import com.baystudio.droide.core.DroideUiPalette
 
  
@@ -38,8 +39,13 @@ private val DefaultDroidePalette = DroideUiPalette(
 object DroideColors {
     private var active by mutableStateOf(DefaultDroidePalette)
 
-    internal fun install(palette: DroideUiPalette) {
+    /** Code colors of the current theme, empty when it leaves them to Droide. */
+    internal var code by mutableStateOf<Map<DroideHighlightKind, Int>>(emptyMap())
+        private set
+
+    internal fun install(palette: DroideUiPalette, code: Map<DroideHighlightKind, Int> = emptyMap()) {
         if (active != palette) active = palette
+        if (this.code != code) this.code = code
     }
 
     val Background: Color get() = active.background

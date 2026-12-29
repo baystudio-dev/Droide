@@ -16,7 +16,9 @@ Local document analysis uses the current unsaved editor buffer. It is read-only,
 
 ## Code colors
 
-The editor, code in chat and diffs share one set of colors, taken from VS Code's default dark and light themes. Each theme in Droide chooses the background and text color; a code color with too little contrast on that background is adjusted. Themes cannot set individual code colors, and `tokenColors` in an imported theme are not used.
+The editor, code in chat and diffs share one set of colors, taken from VS Code's default dark and light themes. Each theme in Droide chooses the background and text color; a code color with too little contrast on that background is adjusted.
+
+An imported VS Code theme or a project theme with `tokenColors` brings its own code colors. Droide applies them by kind of token, such as comment, string, keyword or function, and uses the most specific matching rule. Text the theme does not mention keeps the theme's text color. `editorBracketHighlight.foreground1` to `3` set the bracket colors. Rules for a scope Droide does not distinguish, and `tokenColors` that name a separate `.tmTheme` file, are not used. Such a theme falls back to the shared colors when none of its rules apply.
 
 A running language server refines the colors. Parameters, for example, get their own color only from its results.
 

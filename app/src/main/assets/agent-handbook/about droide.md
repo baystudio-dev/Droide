@@ -692,7 +692,7 @@ All nine external agents support publisher updates through Extensions. Each inst
 **While the built-in agent works**
 After an edit, a language server that already runs reports new errors to the agent; none is started for this. When a command left running ends, the agent learns it with its next tool result; it does not resume by itself after its answer. A busy provider is retried up to five times within one minute; Stop ends the wait. Exhausted credit or quota is not retried.
 
-**Themes by request:** `theme` (built-in) and `droide_theme` (external) check the active color/file-icon theme, apply themes, create, edit or delete project themes and install a `.json`/`.zip` from a visible project path, with edit permission. Built-in Droide themes are read-only and never deleted; customize a copy under a new name. Extension themes stay in Extensions. Skill `droide-theme-creator` covers colors and artwork.
+**Themes by request:** `theme` (built-in) and `droide_theme` (external) check the active color/file-icon theme, apply themes, create, edit or delete project themes and install a `.json`/`.zip` from a visible project path, with edit permission. Built-in Droide themes are read-only and never deleted; customize a copy under a new name. Extension themes stay in Extensions. `tokenColors` in a theme set its code colors. Skill `droide-theme-creator` covers colors and artwork.
 
 ## 25. Workspace ownership and execution
 

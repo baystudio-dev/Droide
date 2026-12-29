@@ -11,6 +11,8 @@ data class DroideEditorPalette(
     val indentGuide: Int,
     val activeIndentGuide: Int,
     private val syntax: Map<DroideHighlightKind, Int>,
+    /** Code colors that the theme itself defines, empty when Droide chose them. */
+    val code: Map<DroideHighlightKind, Int> = emptyMap(),
 ) {
     /** Names, operators and separators have no color of their own. */
     fun color(kind: DroideHighlightKind): Int = syntax[kind] ?: foreground
@@ -23,6 +25,7 @@ internal object EditorCodePalette {
         foreground: Int,
         primary: Int,
         explicitColor: (String) -> Int? = { null },
+        code: Map<DroideHighlightKind, Int> = emptyMap(),
     ): DroideEditorPalette {
         val math = ThemeContrastPolicy
         val dark = math.luminance(background) < 0.42
@@ -30,6 +33,9 @@ internal object EditorCodePalette {
             keys.firstNotNullOfOrNull(explicitColor) ?: fallback
         // Correct defaults against the actual editor surface; retain existing explicit theme overrides.
         val syntax = (if (dark) DARK else LIGHT).mapValues { (_, color) -> math.ensureTextContrast(background, color, 4.5) }
+        val bracketKeys = mapOf(DroideHighlightKind.BRACKET_1 to "editorBracketHighlight.foreground1",
+            DroideHighlightKind.BRACKET_2 to "editorBracketHighlight.foreground2", DroideHighlightKind.BRACKET_3 to "editorBracketHighlight.foreground3")
+        val brackets = bracketKeys.mapValues { (kind, key) -> explicitOr(syntax.getValue(kind), key) }
         return DroideEditorPalette(
             isDark = dark,
             background = background,
@@ -40,7 +46,9 @@ internal object EditorCodePalette {
             currentLine = explicitOr(math.withAlpha(foreground, if (dark) 0x0D else 0x0A), "editor.lineHighlightBackground"),
             indentGuide = explicitOr(math.mix(background, foreground, if (dark) 0.17 else 0.14), "editorIndentGuide.background1", "editorIndentGuide.background"),
             activeIndentGuide = explicitOr(math.mix(background, foreground, if (dark) 0.36 else 0.30), "editorIndentGuide.activeBackground1", "editorIndentGuide.activeBackground"),
-            syntax = syntax,
+            // A theme with its own code colors decides all of them; what it leaves out is plain text.
+            syntax = code.ifEmpty { syntax } + brackets,
+            code = code,
         )
     }
 

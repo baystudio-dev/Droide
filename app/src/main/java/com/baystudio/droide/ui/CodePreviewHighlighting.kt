@@ -138,11 +138,13 @@ internal fun rememberCodePreviewSpans(documents: List<CodePreviewDocument>): Lis
 internal fun rememberCodePreviewPalette(background: Color): DroideEditorPalette {
     val foreground = DroideColors.Text
     val primary = DroideColors.Primary
-    return remember(background, foreground, primary) { codePreviewPalette(background, foreground, primary) }
+    val code = DroideColors.code
+    return remember(background, foreground, primary, code) { codePreviewPalette(background, foreground, primary, code) }
 }
 
-private fun codePreviewPalette(background: Color, foreground: Color, primary: Color): DroideEditorPalette =
-    EditorCodePalette.create(background.toArgb(), foreground.toArgb(), primary.toArgb())
+private fun codePreviewPalette(background: Color, foreground: Color, primary: Color, code: Map<DroideHighlightKind, Int>): DroideEditorPalette =
+    EditorCodePalette.create(background.toArgb(), foreground.toArgb(), primary.toArgb(),
+        code = code.mapValues { (_, color) -> ThemeContrastPolicy.ensureTextContrast(background.toArgb(), color, 3.0) })
 
 internal fun colorizeCodePreview(code: String, spans: List<CodePreviewSpan>, palette: DroideEditorPalette): AnnotatedString =
     if (spans.isEmpty()) AnnotatedString(code) else buildAnnotatedString {
@@ -171,7 +173,7 @@ internal fun rememberHighlightedCode(code: String, language: String, background:
 /** Synchronous adapter for non-composable callers; UI consumers use the cancellable worker above. */
 internal fun highlightedCode(code: String, language: String): AnnotatedString = colorizeCodePreview(
     code, tokenizeCodePreview(code, codeFenceLanguage(language)),
-    codePreviewPalette(DroideColors.Background, DroideColors.Text, DroideColors.Primary),
+    codePreviewPalette(DroideColors.Background, DroideColors.Text, DroideColors.Primary, DroideColors.code),
 )
 
 /** Keep syntax legible on both added/removed line backgrounds without coloring the diff marker. */

@@ -365,7 +365,7 @@ internal fun IdeScreen(
     var recoveryAdmission by remember(recoveryStore, workspaceKey) { mutableStateOf<EditorWorkspaceState.RecoveryAdmission?>(null) }
     val themeSnapshot = rememberWorkbenchTheme(themes, themeTick)
     SideEffect {
-        DroideColors.install(themeSnapshot.ui)
+        DroideColors.install(themeSnapshot.ui, themeSnapshot.editor.code)
         TerminalThemeAuthority.installDefaults(themeSnapshot.terminal)
     }
     val toolHealthRead = rememberPreferenceReadRecovery(Pair(workspaceKey, uiStarted), Unit) {

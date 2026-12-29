@@ -138,9 +138,16 @@ internal object BundledAgentSkills {
             descriptionForeground (muted text), errorForeground, editorWarning.foreground, testing.iconPassed,
             symbolIcon.classForeground, button.background, button.foreground, button.border,
             button.hoverBackground, terminal.background, terminal.foreground, terminalCursor.foreground and the
-            16 terminal.ansi* colors (ansiBlack ... ansiBrightWhite). Syntax colors follow the editor
-            background, text and accent; tokenColors are not used. Droide raises low text contrast itself,
+            16 terminal.ansi* colors (ansiBlack ... ansiBrightWhite). Droide raises low text contrast itself,
             but still choose readable pairs (4.5:1 text, 3:1 muted).
+
+            Code colors: without "tokenColors" Droide picks readable ones. To set them, add a VS Code
+            "tokenColors" list beside "colors": [{"scope":["keyword.control","storage.type"],
+            "settings":{"foreground":"#C792EA"}}]. Cover at least comment, string, constant.numeric,
+            constant.language, keyword.control, storage.type, entity.name.function, entity.name.type,
+            variable.parameter, entity.name.tag, entity.other.attribute-name and
+            support.type.property-name: anything left out becomes plain text. Bracket pairs use
+            editorBracketHighlight.foreground1, 2 and 3 in "colors".
 
             Wallpaper: "droide":{"background":{"image":"art/ocean-mural.webp","panels":["explorer","chat"],
             "opacity":0.18,"fit":"cover","animation":"fade","durationMs":320}}. Panels are editor, explorer,
