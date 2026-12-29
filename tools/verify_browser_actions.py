@@ -409,6 +409,12 @@ def main():
                     refused = enter(p, text=text); assert refused.get('code') == 'text_not_accepted', (text, refused)
                 assert enter(p, text='foo bar')['ok'], 'text that is already there needs no change'
                 cases.append('refused_text_is_not_reported_as_typed'); p.close()
+                p = page('<div id="target" contenteditable="true">abc</div><script>window.saved="abc";target.addEventListener("input",()=>held=target.textContent);'
+                         'var held=null;document.addEventListener("selectionchange",()=>{if(held!==null){saved=held;held=null}})</script>')
+                assert call(p, 'key', at='start')['ok']; p.wait_for_timeout(60); p.keyboard.press('Delete'); p.wait_for_timeout(60)
+                call(p, 'field_state', ''); assert [p.evaluate('saved'), p.evaluate('target.textContent')] == ['abc','bc']
+                call(p, 'field_state', '', text='Delete'); assert p.evaluate('saved') == 'bc'
+                cases.append('a_forward_delete_reaches_editors_that_wait_for_a_selection'); p.close()
                 rows = lambda: p.evaluate('target.innerText').replace('\n\n', '\n').rstrip('\n').split('\n')
                 for blank in ('<div>first</div><div><br></div>', 'first<br><br>', '<p>first</p><p><span><br></span></p>'):
                     p = page('<style>p{margin:0}</style><div id="target" contenteditable="true">' + blank + '</div>')

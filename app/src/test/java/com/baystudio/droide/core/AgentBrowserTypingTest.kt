@@ -68,6 +68,16 @@ class AgentBrowserTypingTest {
         assertNull(result["editing"])
     }
 
+    @Test fun onlyAForwardDeleteAsksTheEditorToCommit() = runBlocking {
+        for ((stroke, told) in listOf("Delete" to "Delete", "Backspace" to "Backspace", null to "")) {
+            val page = page(typing, "click" to pane, "verify_point" to pane, "field_state" to """{"ok":true}""")
+            page.actions.execute(if (stroke == null) "click" else "key", "#name", null, false, BrowserActionOptions(keyStroke = stroke))
+            assertEquals(told, page.asked.last { it.text("operation") == "field_state" }.text("text"))
+        }
+        val script = AgentBrowserInteraction.script("field_state", "", "Delete", false)
+        assertTrue(script.contains("new Event('selectionchange')"))
+    }
+
     @Test fun typingWithoutATargetUsesTheKeyboardOnce() = runBlocking {
         val page = page(typing, "field_state" to """{"ok":true,"changed":true}""")
         val result = page.actions.execute("type", "", "Ab 7", false, BrowserActionOptions())

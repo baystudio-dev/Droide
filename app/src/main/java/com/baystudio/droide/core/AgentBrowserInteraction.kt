@@ -49,6 +49,8 @@ internal object AgentBrowserInteraction {
                   field:T.field(edit.el,seen),submitRequested:a.submit});
               }
               if(a.operation==='field_state') {
+                // Slate on Android keeps a forward delete to itself until the next selection event.
+                if(/delete$/i.test(a.text)&&D.edit?.el.isConnected&&T.rich(D.edit.el)) document.dispatchEvent(new Event('selectionchange'));
                 const edit=D.edit, focused=T.active(), now=edit?.el.isConnected?T.read(edit.el):null;
                 const field=focused&&T.field(focused,focused===edit?.el?now:null);
                 return JSON.stringify({ok:true,...(field?{field}:{}),...(edit?{focus_moved:focused!==edit.el,

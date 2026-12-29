@@ -34,7 +34,7 @@ internal class AgentBrowserActions(
         val direction = if (operation == "swipe" && options.hasOffset) options.offsetDirection else text
         require(operation != "swipe" || direction in setOf("up", "down", "left", "right")) { "swipe requires up/down/left/right or an offset" }
         suspend fun run(op: String, selector: String, atPoint: Boolean = op == operation || op == "verify_point") = evaluateResult(
-            AgentBrowserInteraction.script(op, selector, direction, submit, options.checked, options.optionIndex, options.at, options.select,
+            AgentBrowserInteraction.script(op, selector, if (op == "field_state") options.keyStroke else direction, submit, options.checked, options.optionIndex, options.at, options.select,
                 options.x.takeIf { atPoint }, options.y.takeIf { atPoint },
                 options.deltaX.takeIf { op == "scroll" }, options.deltaY.takeIf { op == "scroll" }))
         // Focus and text state follow the input. A page that moved on keeps the plain acknowledgment.
