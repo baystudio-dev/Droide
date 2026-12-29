@@ -60,7 +60,7 @@ class AgentReusableWorkflowTest {
         } } finally { PathSecurity.deleteTreeNoFollow(root) }
     }
 
-    @Test(timeout = 30_000) fun truncatedProviderCallIsNotExecutedOrAutomaticallyRetried() = runBlocking {
+    @Test(timeout = 30_000) fun truncatedProviderCallIsNeverExecutedAndRequestedAgainAtMostTwice() = runBlocking {
         val root = Files.createTempDirectory("workflow-truncated-").toFile()
         try { withProviderStreamFixture(ProviderWireProtocol.OPENAI_CHAT_COMPLETIONS) { fixture ->
             val agent = AgentService(FileRepository(root), AgentWorkflowTerminal(), GitManager(root),
@@ -69,7 +69,7 @@ class AgentReusableWorkflowTest {
             try {
                 runBlocking { agent.chat("Create partial.txt", fixture.config, maxTurns = 3) }
                 assertFalse(root.resolve("partial.txt").exists())
-                assertEquals(1, fixture.requests.size)
+                assertEquals(3, fixture.requests.size)
                 assertTrue(AgentSessionResults.page(agent.messages.value).entries.isEmpty())
                 assertFalse(agent.busy.value)
             } finally { agent.shutdown() }

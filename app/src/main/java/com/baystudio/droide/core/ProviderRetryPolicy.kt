@@ -10,8 +10,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.*
 
-/** Only retries an explicit non-2xx HTTP response before streaming emits anything. Never retries network
- * ambiguity, partially streamed output or Agent tool execution. */
+/** Only retries an explicit non-2xx HTTP response before streaming emits anything. Never retries partially
+ * streamed output or Agent tool execution. A lost connection belongs to ProviderReconnects. */
 internal object ProviderRetryPolicy {
     const val MAX_RETRIES = 5
     const val MAX_TOTAL_WAIT_MS = 60_000L

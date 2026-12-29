@@ -140,6 +140,8 @@ internal class ProviderStreamFixture(val protocol: ProviderWireProtocol, authReq
     var ignoreExpectedClientDisconnect = false
     var partial = false
     var forceBufferedResponse = false
+    /** Request numbers whose connection closes before the announced body is complete. */
+    var cut: (Int) -> Boolean = { false }
     var secret = PROVIDER_STREAM_SECRET
     var error = """{"code":503,"type":"overloaded_error","message":"Overloaded; echo $PROVIDER_STREAM_SECRET"}"""
     var response: ((Int, JsonObject, Boolean) -> String)? = null
@@ -164,6 +166,11 @@ internal class ProviderStreamFixture(val protocol: ProviderWireProtocol, authReq
                 } else bufferedError()
                 val bytes = wire.toByteArray(Charsets.UTF_8)
                 exchange.responseHeaders.set("Content-Type", if (streaming && !forceBufferedResponse) "text/event-stream" else "application/json")
+                if (cut(requests.size)) {
+                    exchange.sendResponseHeaders(200, bytes.size + 4_096L)
+                    exchange.responseBody.apply { write(bytes); flush() }
+                    return@createContext
+                }
                 exchange.sendResponseHeaders(200, bytes.size.toLong())
                 exchange.responseBody.use { it.write(bytes) }
             } catch (failure: Throwable) {

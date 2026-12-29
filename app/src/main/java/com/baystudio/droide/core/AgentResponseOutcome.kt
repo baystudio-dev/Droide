@@ -5,16 +5,31 @@ import kotlinx.serialization.json.*
 /** Public response admission, separate from transport success and recorded provider usage. No retries,
  * model-window guesses, private reasoning publication or command lifetime limits. */
 internal object AgentResponseOutcome {
+    const val MAX_OUTPUT_CONTINUATIONS = 2
+    /** Answers cut at the output limit in a row. A finished step or new user input starts over. */
+    class Continuations { var used = 0 }
+    private const val CONTINUE_PREFIX = "[Output limit reached; automatic note from Droide]"
+
+    /** A user turn, because some providers only accept an answer after one. */
+    val continueAfterOutputLimit = buildJsonObject {
+        put("role", "user")
+        put("content", "$CONTINUE_PREFIX\nYour last response was cut off at its output token limit. Nothing from an unfinished tool call ran. " +
+            "Do not apologize, recap or repeat text already shown. Think briefly, continue from the cut, and split large files or answers into smaller parts.")
+    }
+    fun isContinuationNote(content: String): Boolean = content.startsWith(CONTINUE_PREFIX)
+    fun outputLimitAgain() = Failure("The model reached its output limit again after $MAX_OUTPUT_CONTINUATIONS automatic continuations (finish: length). " +
+        "Any visible text was preserved. Lower the reasoning level, choose a model with a larger output limit, or ask for a smaller part.", Kind.OUTPUT_LIMIT)
+
     internal enum class Kind { COMPLETE, TOOL_TURN, EMPTY, OUTPUT_LIMIT, CONTEXT_LIMIT, PAUSED, BLOCKED, INVALID }
     internal data class Decision(val kind: Kind, val publicText: String, val diagnostic: String) {
         val accepted: Boolean get() = kind == Kind.COMPLETE || kind == Kind.TOOL_TURN
     }
-    internal class Failure(message: String) : IllegalStateException(message)
+    internal class Failure(message: String, val kind: Kind) : IllegalStateException(message)
 
     /** The same explanation for a stream that stopped before a usable answer or tool turn. */
-    fun unfinished(finishReason: String) = Failure(evaluate(buildJsonObject {
+    fun unfinished(finishReason: String) = evaluate(buildJsonObject {
         put("message", buildJsonObject { put("role", "assistant"); put("content", "") }); put("finish_reason", finishReason)
-    }).diagnostic)
+    }).let { Failure(it.diagnostic, it.kind) }
 
     fun evaluate(choice: JsonObject): Decision {
         val message = choice["message"] as? JsonObject

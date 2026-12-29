@@ -154,19 +154,18 @@ class ProviderTransportSchemaTest {
         }
     }
 
-    @Test(timeout = 30_000) fun anAmbiguousDisconnectNeverResendsTheGenerationPost() {
+    @Test(timeout = 30_000) fun anAmbiguousDisconnectNeverResendsAStreamedGenerationByItself() {
         ProviderWireProtocol.entries.forEach { protocol ->
-            listOf(false, true).forEach { streaming ->
-                withFixture(protocol) { fixture ->
-                    fixture.disconnectWithoutResponse = true
-                    val failure = assertThrows(LlmProviderStreamException::class.java) {
-                        runBlocking { withTimeout(3_000) { send(fixture, request(JsonArray(emptyList())), streaming) } }
-                    }
-                    assertEquals(ProviderStreamFailureKind.UNKNOWN, failure.kind)
-                    assertNull(failure.httpStatus)
-                    assertNull(failure.logicalStatus)
-                    assertEquals("No transport replay after request was received", 1, fixture.requests.size)
+            withFixture(protocol) { fixture ->
+                fixture.disconnectWithoutResponse = true
+                val failure = assertThrows(LlmProviderStreamException::class.java) {
+                    runBlocking { withTimeout(3_000) { send(fixture, request(JsonArray(emptyList())), streaming = true) } }
                 }
+                assertEquals(ProviderStreamFailureKind.UNKNOWN, failure.kind)
+                assertNull(failure.httpStatus)
+                assertNull(failure.logicalStatus)
+                assertEquals("The agent step decides about a replay", ProviderConnectionLoss.INTERRUPTED, failure.connectionLoss)
+                assertEquals("No transport replay after request was received", 1, fixture.requests.size)
             }
         }
     }

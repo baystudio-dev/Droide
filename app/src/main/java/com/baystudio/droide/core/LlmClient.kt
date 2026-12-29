@@ -23,8 +23,8 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
         .readTimeout(AgentTimeoutPolicy.RESPONSE_IDLE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         .writeTimeout(AgentTimeoutPolicy.RESPONSE_IDLE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
-        // Generation POSTs must not be silently replayed after an ambiguous disconnect.
-        // Explicit transient HTTP responses are handled only by ProviderRetryPolicy.
+        // Generation POSTs must not be silently replayed after an ambiguous disconnect: the caller first has to
+        // discard partial output (ProviderReconnects). Transient HTTP responses belong to ProviderRetryPolicy.
         .retryOnConnectionFailure(false)
         .addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
@@ -66,11 +66,12 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
     private suspend fun <T> Call.withProviderResponse(request: Request, secret: String, providerId: String = "", block: suspend (Response, ProviderFailureProgress) -> T): T {
         var httpStatus: Int? = null
         val progress = ProviderFailureProgress(providerId, json)
+        val connection = ProviderConnectionWatch()
         val secrets = ProviderFailure.requestSecrets(request::header) + secret
         return try {
             withCancellableResponse { response ->
                 httpStatus = response.code
-                block(response, progress)
+                block(connection.watch(response), progress)
             }
         } catch (failure: ProviderErrorPayloadException) {
             if (progress.isCallbackFailure(failure)) throw failure
@@ -80,18 +81,21 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
             // context-overflow gates. Parser/unknown-event errors can include raw input.
             if (failure is CancellationException || failure is LlmHttpException || progress.isCallbackFailure(failure)) throw failure
             if (failure is AgentResponseOutcome.Failure) throw LlmProviderStreamException(ProviderStreamFailureKind.UNKNOWN,
-                null, httpStatus, "", failure.message.orEmpty(), progress.snapshot(secrets))
+                null, httpStatus, "", failure.message.orEmpty(), progress.snapshot(secrets),
+                outputLimitReached = failure.kind == AgentResponseOutcome.Kind.OUTPUT_LIMIT)
             // kotlinx JSON diagnostics may already have clipped the input and a
             // credential into an unmatchable prefix. Never relay their raw context.
             if (failure is SerializationException) throw ProviderStreamFailure.fromUnsafeMessage(
                 "Provider returned malformed JSON.", emptyList(), httpStatus, progress.snapshot(secrets),
             )
+            val loss = connection.loss(failure, responded = httpStatus != null,
+                loopback = request.url.host in setOf("127.0.0.1", "localhost", "::1"))
             if (httpStatus == null && failure is java.io.IOException) {
                 throw LlmProviderStreamException(ProviderStreamFailureKind.UNKNOWN, null, null, "",
-                    ProviderFailure.message(failure, secrets), progress.snapshot(secrets))
+                    ProviderFailure.message(failure, secrets), progress.snapshot(secrets), loss)
             }
             val message = ProviderFailure.message(failure, secrets)
-            throw ProviderStreamFailure.fromUnsafeMessage(message, secrets, httpStatus, progress.snapshot(secrets))
+            throw ProviderStreamFailure.fromUnsafeMessage(message, secrets, httpStatus, progress.snapshot(secrets), loss)
         }
     }
 
@@ -182,7 +186,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
                     }
                 }
             }
-            if (retry) ProviderRetryPolicy.beforeStreamingEvents({}) { execute() } else execute()
+            if (retry) ProviderReconnects.retrying { ProviderRetryPolicy.beforeStreamingEvents({}) { execute() } } else execute()
         }
 
     suspend fun chatCompletionsStream(
@@ -272,7 +276,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
                     try {
                         val lines = ProviderLineReader(requireNotNull(response.body?.source()) { "Empty provider stream response" })
                         val idle = ProviderStreamIdleGuard(ProviderStreamPolicy.idleTimeoutMillis(provider))
-                        val first = lines.readLine(idle) ?: error("Empty provider stream response")
+                        val first = lines.readLine(idle) ?: throw ProviderStreamEndedException("Empty provider stream response")
                         var done = false
                         val emittedToolNames = mutableMapOf<Int, String>()
                         suspend fun accept(payload: String) {
@@ -352,7 +356,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
             
 
             val streamIdle = ProviderStreamIdleGuard(ProviderStreamPolicy.idleTimeoutMillis(provider))
-            val firstLine = lines.readLine(streamIdle) ?: throw IllegalStateException("Empty provider stream response")
+            val firstLine = lines.readLine(streamIdle) ?: throw ProviderStreamEndedException("Empty provider stream response")
             var streamedChars = firstLine.length
             check(streamedChars <= MAX_RESPONSE_CHARS) { "LLM streamed response is too large" }
             val eventStream = isEventStream(firstLine, response.header("Content-Type"))
@@ -383,6 +387,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
                     false
                 }
             }
+            if (!accumulator.finished) throw ProviderStreamEndedException("Provider stream ended before a finish reason")
             LlmStreamResult(ChatReasoningContinuation.capture(
                 completedStreamResponse(accumulator.completedResponse()), provider, modelId, json), LlmStreamMode.NATIVE)
         }
@@ -412,7 +417,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
             }
             val lines = ProviderLineReader(response.body?.source() ?: throw IllegalStateException("Empty OpenAI Responses response"))
             val streamIdle = ProviderStreamIdleGuard(ProviderStreamPolicy.idleTimeoutMillis(provider))
-            val firstLine = lines.readLine(streamIdle) ?: throw IllegalStateException("Empty OpenAI Responses response")
+            val firstLine = lines.readLine(streamIdle) ?: throw ProviderStreamEndedException("Empty OpenAI Responses response")
             var streamedChars = firstLine.length + 1
             if (streamedChars > MAX_RESPONSE_CHARS) throw IllegalStateException("LLM streamed response is too large")
             val eventStream = firstLine.startsWith("event:") || firstLine.startsWith("data:") ||
@@ -474,7 +479,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
             }
             val lines = ProviderLineReader(response.body?.source() ?: throw IllegalStateException("Empty provider stream response"))
             val streamIdle = ProviderStreamIdleGuard(ProviderStreamPolicy.idleTimeoutMillis(provider))
-            val firstLine = lines.readLine(streamIdle) ?: throw IllegalStateException("Empty provider stream response")
+            val firstLine = lines.readLine(streamIdle) ?: throw ProviderStreamEndedException("Empty provider stream response")
             var streamedChars = firstLine.length
             check(streamedChars <= MAX_RESPONSE_CHARS) { "LLM streamed response is too large" }
             val eventStream = isEventStream(firstLine, response.header("Content-Type"))
@@ -505,7 +510,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
                 if (type == "message_stop") stopped = true
                 stopped
             }
-            check(stopped) { "Anthropic stream ended before message_stop" }
+            if (!stopped) throw ProviderStreamEndedException("Anthropic stream ended before message_stop")
             LlmStreamResult(ProviderResponseCompletion.anthropic(accumulator.completedResponse(), json), LlmStreamMode.NATIVE)
         }
     }
@@ -536,7 +541,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
             }
             val lines = ProviderLineReader(response.body?.source() ?: throw IllegalStateException("Empty provider stream response"))
             val streamIdle = ProviderStreamIdleGuard(ProviderStreamPolicy.idleTimeoutMillis(provider))
-            val firstLine = lines.readLine(streamIdle) ?: throw IllegalStateException("Empty provider stream response")
+            val firstLine = lines.readLine(streamIdle) ?: throw ProviderStreamEndedException("Empty provider stream response")
             var streamedChars = firstLine.length
             check(streamedChars <= MAX_RESPONSE_CHARS) { "LLM streamed response is too large" }
             val eventStream = isEventStream(firstLine, response.header("Content-Type"))
@@ -576,7 +581,7 @@ class LlmClient(private val providerConfiguration: ProviderRegistry.ConfiguredSn
                 accumulator.accept(payload).forEach { progress.emit(it, onEvent) }
                 false
             }
-            val reason = terminal ?: throw IllegalStateException("Google stream ended before finishReason or prompt block")
+            val reason = terminal ?: throw ProviderStreamEndedException("Google stream ended before finishReason or prompt block")
             LlmStreamResult(completedGoogleStreamResponse(accumulator.completedResponse(), reason), LlmStreamMode.NATIVE)
         }
     }

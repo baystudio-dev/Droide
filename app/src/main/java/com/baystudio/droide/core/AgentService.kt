@@ -245,6 +245,7 @@ class AgentService(
         PENDING_MEDIA_RETAINED,
     }
     @Volatile internal var publicationBoundaryProbe: (suspend (PublicationBoundary) -> Unit)? = null
+    @Volatile internal var reconnectWait: suspend (Long) -> Unit = { delay(it) }
     @Volatile private var loadingSessionGeneration: Long? = null
     @Volatile private var mediaRecoveryClosed = false
     private var loadingPreviousInputs: List<AgentPendingInput>? = null
@@ -1013,7 +1014,8 @@ class AgentService(
             var activeConfig = config
             var modelStepsInSegment = 0
             var turn = 0
-            while (true) {
+            val outputLimit = AgentResponseOutcome.Continuations()
+            steps@ while (true) {
                 exitFence.requireOpen()
                 currentCoroutineContext().ensureActive()
                 ensureRunCurrent(generation, runSessionId)
@@ -1030,6 +1032,7 @@ class AgentService(
                 )?.let { promotedConfig ->
                     activeConfig = promotedConfig
                     modelStepsInSegment = 0
+                    outputLimit.used = 0
                     // Steering/queued work supplies fresh task intent, even when the run began with "hi".
                     greetingOnly = false
                 }
@@ -1045,6 +1048,8 @@ class AgentService(
 
                 var preflightCompacted = false
                 var overflowRecovered = false
+                val reconnects = ProviderReconnects()
+                var lostPartial: ProviderFailureSnapshot? = null
                 var reqJson: JsonObject
                 var resp: String
                 var ownedTurn: OwnedServiceTurn? = null
@@ -1406,42 +1411,17 @@ class AgentService(
                         // Accounting is independent of whether this run may still publish UI/history.
                         requestAccounting.failure(t)?.let { stepAccounting = it }
                         if (requestAccounting.isCallbackFailure(t)) throw t
-                        val failureSnapshot = (t as? LlmProviderStreamException)?.publicSnapshot
+                        (t as? LlmProviderStreamException)?.publicSnapshot?.takeIf { it.publicText.isNotBlank() }?.let { lostPartial = it }
+                        val failureSnapshot = (t as? LlmProviderStreamException)?.publicSnapshot?.let { lostPartial ?: it }
+                            ?: lostPartial.takeIf { streamPart(textPartId) == null }
                         val overflow = t is LlmRequestTooLargeException || (t is LlmHttpException && t.isContextOverflow())
+                        if (awaitReconnect(owner, turn, reconnects, t) { stopped ->
+                                keepPartialText(owner, turn, failureSnapshot, publicPresentationId, stopped)
+                            }) continue
                         if (!overflow || overflowRecovered) {
-                            // Public partial text must survive persistence and the next user-directed continuation
-                            // in this same session.
-                            val partial = synchronized(admissionLock) {
-                                if (!isRunCurrent(generation, runSessionId)) null else {
-                                    val part = if (failureSnapshot != null) {
-                                        // Full emitted-order snapshot is already credential-redacted.
-                                        // Replace, never append to the possibly truncated live preview.
-                                        AgentStreamPart(id = textPartId, step = turn,
-                                            kind = AgentStreamPartKind.TEXT, state = AgentStreamPartState.RUNNING,
-                                            text = failureSnapshot.publicText.take(MAX_ASSISTANT_CHARS),
-                                            textPresentation = AgentTextPresentation.RESPONSE, presentationId = publicPresentationId)
-                                    } else streamPart(textPartId)
-                                    InterruptedAgentStream.snapshot(part, t is CancellationException, generation)
-                                        ?.takeIf { candidate -> _messages.value.none { it.streamPart?.id == candidate.message.streamPart?.id } }
-                                }
-                            }
-                            if (partial != null || failureSnapshot != null) try {
-                                withRunPublication(owner) {
-                                    // An empty safe snapshot also replaces an unsafe live preview.
-                                    if (failureSnapshot != null) removeStreamPart(textPartId)
-                                    if (partial != null) _messages.value = _messages.value + partial.message
-                                }
-                                if (partial != null) {
-                                    appendOwnedHistory(owner, partial.apiEntry)
-                                    stampTypedPublishedTail(owner)
-                                }
-                                withRunPublication(owner) { removeStreamPart(textPartId) }
-                            } catch (obsolete: CancellationException) {
-                                if (isRunCurrent(generation, runSessionId)) throw obsolete
-                                // Revocation during append must not replace the originating failure.
-                                if (obsolete !== t) t.addSuppressed(obsolete)
-                            }
-                            throw t
+                            settleUnfinished(owner, turn, t, failureSnapshot, stepAccounting, publicPresentationId,
+                                outputLimit, !finalStep && !greetingOnly, uiHistory)
+                            continue@steps
                         }
                         val retryId = "retry:$turn:context"
                         val compactId = "compaction:$turn:overflow"
@@ -1555,13 +1535,6 @@ class AgentService(
                 // Restore the donor contract: authority is the exact successful request,
                 // not a later mode/catalog or a canonically equivalent alias.
                 val requestToolNames = AgentToolRequestPolicy.snapshot(reqJson)
-                val stepPromptTokens = stepAccounting.prompt
-                val stepCompletionTokens = stepAccounting.completion
-                val stepTotalTokens = stepAccounting.total
-                val stepReasoningTokens = stepAccounting.reasoning
-                val stepCacheReadTokens = stepAccounting.cacheRead
-                val stepCacheWriteTokens = stepAccounting.cacheWrite
-                val stepCostUsd = stepAccounting.costUsd
                 val root = json.parseToJsonElement(resp) as? JsonObject
                     ?: throw IllegalStateException("Provider returned non-object JSON")
                 val choices = root["choices"] as? JsonArray
@@ -1571,22 +1544,7 @@ class AgentService(
                 val msg = choice["message"] as? JsonObject
                     ?: throw IllegalStateException("Provider response is missing message")
                 val finishReason = (choice["finish_reason"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                withRunPublication(owner) {
-                    updateStreamPart(stepId) {
-                        it.copy(
-                            finishReason = finishReason,
-                            promptTokens = stepPromptTokens,
-                            completionTokens = stepCompletionTokens,
-                            totalTokens = stepTotalTokens,
-                            reasoningTokens = stepReasoningTokens,
-                            cacheReadTokens = stepCacheReadTokens,
-                            cacheWriteTokens = stepCacheWriteTokens,
-                            costUsd = stepCostUsd,
-                            tokenUsageAuthority = stepAccounting.tokenAuthority,
-                            costAuthority = stepAccounting.costAuthority,
-                        )
-                    }
-                }
+                recordStepUsage(owner, turn, stepAccounting, finishReason)
                 val fullPublicContent = (msg["content"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 var content = fullPublicContent.take(MAX_ASSISTANT_CHARS)
                 // Bound UI text separately from the complete provider continuation.
@@ -1599,23 +1557,13 @@ class AgentService(
                 if (!outcome.accepted) {
                     // Usage was already recorded. Preserve only public partial text, never
                     // incomplete tool calls or provider-private reasoning/signatures.
-                    val publicPartial = outcome.publicText.ifBlank {
-                        streamPart("text:$turn")?.takeIf { it.kind == AgentStreamPartKind.TEXT }?.text.orEmpty()
-                    }.take(MAX_ASSISTANT_CHARS)
-                    if (publicPartial.isNotBlank()) {
-                        val part = AgentStreamPart(id = "text:$turn", step = turn,
-                            kind = AgentStreamPartKind.TEXT, state = AgentStreamPartState.RUNNING,
-                            text = publicPartial, finishReason = finishReason,
-                            textPresentation = AgentTextPresentation.RESPONSE, presentationId = publicPresentationId)
-                        InterruptedAgentStream.snapshot(part, cancelled = false, runId = generation)?.let { partial ->
-                            withRunPublication(owner) { _messages.value = _messages.value + partial.message }
-                            appendOwnedHistory(owner, partial.apiEntry)
-                            stampTypedPublishedTail(owner)
-                            withRunPublication(owner) { removeStreamPart("text:$turn") }
-                        }
-                    }
-                    throw AgentResponseOutcome.Failure(outcome.diagnostic)
+                    val publicPartial = outcome.publicText.ifBlank { streamPart("text:$turn")?.text.orEmpty() }
+                    settleUnfinished(owner, turn, AgentResponseOutcome.Failure(outcome.diagnostic, outcome.kind),
+                        ProviderFailureSnapshot(publicPartial, stepAccounting), stepAccounting, publicPresentationId,
+                        outputLimit, !finalStep && !greetingOnly, uiHistory)
+                    continue
                 }
+                outputLimit.used = 0
                 require(toolCalls.isEmpty() || finishReason in setOf("tool_calls", "function_call")) {
                     "Provider returned tools without a completed tool turn (finish reason: ${finishReason.ifBlank { "missing" }}). No tool was executed."
                 }
@@ -2342,6 +2290,137 @@ class AgentService(
         } finally { exitRegistration.close() }
         } finally { exportWriter.close() }
     }
+    /** Public partial text must survive persistence and the next user-directed continuation in this same session. */
+    private suspend fun keepPartialText(owner: RunPublicationOwner, turn: Int, safe: ProviderFailureSnapshot?,
+        presentationId: String, cause: Throwable) {
+        val textPartId = "text:$turn"
+        val partial = synchronized(admissionLock) {
+            if (!isRunCurrent(owner.generation, owner.sessionId)) null else {
+                val part = if (safe != null) {
+                    // Full emitted-order snapshot is already credential-redacted.
+                    // Replace, never append to the possibly truncated live preview.
+                    AgentStreamPart(id = textPartId, step = turn,
+                        kind = AgentStreamPartKind.TEXT, state = AgentStreamPartState.RUNNING,
+                        text = safe.publicText.take(MAX_ASSISTANT_CHARS),
+                        textPresentation = AgentTextPresentation.RESPONSE, presentationId = presentationId)
+                } else streamPart(textPartId)
+                InterruptedAgentStream.snapshot(part, cause is CancellationException, owner.generation)
+                    ?.takeIf { candidate -> _messages.value.none { it.streamPart?.id == candidate.message.streamPart?.id } }
+            }
+        }
+        if (partial == null && safe == null) return
+        try {
+            withRunPublication(owner) {
+                // An empty safe snapshot also replaces an unsafe live preview.
+                if (safe != null) removeStreamPart(textPartId)
+                if (partial != null) _messages.value = _messages.value + partial.message
+            }
+            if (partial != null) {
+                appendOwnedHistory(owner, partial.apiEntry)
+                stampTypedPublishedTail(owner)
+            }
+            withRunPublication(owner) { removeStreamPart(textPartId) }
+        } catch (obsolete: CancellationException) {
+            if (isRunCurrent(owner.generation, owner.sessionId)) throw obsolete
+            // Revocation during append must not replace the originating failure.
+            if (obsolete !== cause) cause.addSuppressed(obsolete)
+        }
+    }
+
+    private fun recordStepUsage(owner: RunPublicationOwner, turn: Int, usage: TokenUsage, finishReason: String) =
+        withRunPublication(owner) {
+            updateStreamPart("step:$turn") {
+                it.copy(
+                    finishReason = finishReason,
+                    promptTokens = usage.prompt,
+                    completionTokens = usage.completion,
+                    totalTokens = usage.total,
+                    reasoningTokens = usage.reasoning,
+                    cacheReadTokens = usage.cacheRead,
+                    cacheWriteTokens = usage.cacheWrite,
+                    costUsd = usage.costUsd,
+                    tokenUsageAuthority = usage.tokenAuthority,
+                    costAuthority = usage.costAuthority,
+                )
+            }
+        }
+
+    /** Returns when the run goes on with another step. Otherwise it keeps the partial text and throws the explanation. */
+    private suspend fun settleUnfinished(owner: RunPublicationOwner, turn: Int, failure: Throwable, safe: ProviderFailureSnapshot?,
+        usage: TokenUsage, presentationId: String, limit: AgentResponseOutcome.Continuations, mayContinue: Boolean,
+        uiHistory: MutableList<AgentMessage>) {
+        val stream = failure as? LlmProviderStreamException
+        val cut = stream?.outputLimitReached == true ||
+            (failure as? AgentResponseOutcome.Failure)?.kind == AgentResponseOutcome.Kind.OUTPUT_LIMIT
+        if (cut && mayContinue && limit.used < AgentResponseOutcome.MAX_OUTPUT_CONTINUATIONS) {
+            limit.used++
+            recordStepUsage(owner, turn, usage, "length")
+            continueAfterOutputLimit(owner, turn, (stream?.publicSnapshot ?: safe)?.publicText.orEmpty(), presentationId, uiHistory)
+            return
+        }
+        keepPartialText(owner, turn, safe, presentationId, failure)
+        throw if (cut && limit.used > 0) AgentResponseOutcome.outputLimitAgain() else failure
+    }
+
+    /** Keeps what a cut answer already said and asks for the rest, as the user would by typing "continue". */
+    private suspend fun continueAfterOutputLimit(owner: RunPublicationOwner, turn: Int, partialText: String,
+        presentationId: String, uiHistory: MutableList<AgentMessage>) {
+        withRunPublication(owner) {
+            removeStreamPart("text:$turn")
+            streamProjector.removeToolDrafts(turn)
+            updateStreamPart("retry:$turn:provider") { it.copy(state = AgentStreamPartState.COMPLETED,
+                detail = "Provider request recovered", nextRetryAtMs = null, endedAtMs = System.currentTimeMillis()) }
+        }
+        val text = partialText.take(MAX_ASSISTANT_CHARS)
+        if (text.isNotBlank()) {
+            appendOwnedHistory(owner, buildJsonObject { put("role", "assistant"); put("content", text) })
+            uiHistory += AgentMessage("assistant", text, textPresentation = AgentTextPresentation.UPDATE, presentationId = presentationId)
+            stampTypedMessage(uiHistory, uiHistory.lastIndex, owner)
+        }
+        appendOwnedHistory(owner, AgentResponseOutcome.continueAfterOutputLimit)
+        withRunPublication(owner) {
+            val notice = AgentStreamPart(id = "output-limit:$turn", step = turn, kind = AgentStreamPartKind.STATUS,
+                state = AgentStreamPartState.COMPLETED, title = "Output limit reached",
+                detail = "The model continues in smaller parts", endedAtMs = System.currentTimeMillis())
+            uiHistory += AgentMessage("assistant", "", streamPart = notice)
+            uiHistory += AgentMessage("assistant", "", streamPart = finishStep(turn, "Output limit reached"))
+            publishUiHistory(uiHistory, owner)
+        }
+        check(persistCurrent("", owner.sessionId, owner.generation, turnInProgress = true)) {
+            "The partial answer could not be saved before continuing"
+        }
+    }
+
+    /** Waits after a lost connection and clears the incomplete answer. False when this failure may not start the step again. */
+    private suspend fun awaitReconnect(owner: RunPublicationOwner, turn: Int, reconnects: ProviderReconnects,
+        failure: Throwable, onStopped: suspend (CancellationException) -> Unit): Boolean {
+        val waitMs = reconnects.nextDelayMs(failure) ?: return false
+        val untilMs = System.currentTimeMillis() + waitMs
+        // Shown at once, so a mistyped address is not mistaken for a weak signal during the wait.
+        val reason = ProviderFailure.message(failure).lines().lastOrNull { it.isNotBlank() }.orEmpty().take(200)
+        withRunPublication(owner) {
+            _streamState.value = _streamState.value.copy(status = AgentStreamState.Status.RETRYING,
+                retryAttempt = reconnects.attempt, retryAtMs = untilMs)
+            upsertStreamPart(AgentStreamPart(id = "retry:$turn:provider", step = turn,
+                kind = AgentStreamPartKind.RETRY, state = AgentStreamPartState.RUNNING,
+                title = "Reconnecting to provider", detail = reason,
+                attempt = reconnects.attempt, nextRetryAtMs = untilMs))
+        }
+        try {
+            reconnectWait(waitMs)
+        } catch (stopped: CancellationException) {
+            withContext(NonCancellable) { onStopped(stopped) }
+            throw stopped
+        }
+        withRunPublication(owner) {
+            removeStreamPart("text:$turn")
+            streamProjector.removeToolDrafts(turn)
+            _streamState.value = _streamState.value.copy(status = AgentStreamState.Status.BUSY,
+                retryAtMs = null, modelActivity = AgentModelActivity.WORKING)
+        }
+        return true
+    }
+
     /** Finite in-memory publication only; callers must finish suspension before entering. */
     private fun <T> withRunPublication(owner: RunPublicationOwner, publish: () -> T): T = synchronized(admissionLock) {
         ensureRunCurrent(owner.generation, owner.sessionId)

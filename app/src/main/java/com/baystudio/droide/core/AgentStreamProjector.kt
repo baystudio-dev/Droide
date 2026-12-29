@@ -48,6 +48,13 @@ internal class AgentStreamProjector(
         state.value = current.copy(parts = current.parts.filterNot { it.id == id })
     }
 
+    /** Calls received with an incomplete answer never ran, so they leave with it. */
+    @Synchronized fun removeToolDrafts(step: Int) {
+        val parts = state.value.parts
+        val kept = parts.filterNot { it.step == step && it.kind == AgentStreamPartKind.TOOL }
+        if (kept.size != parts.size) state.value = state.value.copy(parts = kept)
+    }
+
     @Synchronized fun terminateOpen(terminalState: AgentStreamPartState, detail: String) {
         val now = System.currentTimeMillis()
         val current = state.value

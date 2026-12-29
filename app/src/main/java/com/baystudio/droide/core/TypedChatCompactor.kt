@@ -161,7 +161,7 @@ internal object TypedChatCompactor {
             put("role","system");put("content",SUMMARY_INSTRUCTION)
         })
         fun summaryMessage(text: String) = TypedChatEntry.Legacy(AgentCompactionCheckpoint.message(text,todos))
-        fun request(evidence: List<SourceAwareChatHistoryWriter.Item>, prior: String?): List<SourceAwareChatHistoryWriter.Item> = buildList {
+        fun messages(evidence: List<SourceAwareChatHistoryWriter.Item>, prior: String?): List<SourceAwareChatHistoryWriter.Item> = buildList {
             add(instruction)
             selection.authority.forEach { addAll(it.items) }
             // Tool groups summarized from the ongoing turn still need the user's goal and limits.
@@ -180,9 +180,9 @@ internal object TypedChatCompactor {
         var requests = 0
         // Unknown provider windows use bounded local batches. A provider overflow reduces only historical evidence.
         val localSummaryBudget = summaryInput ?: 12_000
-        suspend fun summarize(evidence: List<SourceAwareChatHistoryWriter.Item>) {
+        suspend fun request(evidence: List<SourceAwareChatHistoryWriter.Item>) {
             checkCurrent()
-            val batch = request(evidence, summary)
+            val batch = messages(evidence, summary)
             val body = OwnedChatRequestBody.admit(summaryOptions, batch, target, provider, checkCurrent)
             if (summaryInput == null && body.estimate.approximateTokens > localSummaryBudget) {
                 throw ProviderContextOverflowException(body.estimate.serializedChars, "Historical evidence exceeds the local summary batch budget")
@@ -214,6 +214,7 @@ internal object TypedChatCompactor {
             }
             summary = readBoundedSummary(responseSession,result.publicText,checkCurrent)
         }
+        suspend fun summarize(evidence: List<SourceAwareChatHistoryWriter.Item>) = ProviderReconnects.retrying { request(evidence) }
 
         fun overflow(error: Exception): Boolean = error is LlmRequestTooLargeException ||
             (error is LlmHttpException && error.isContextOverflow())

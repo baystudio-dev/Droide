@@ -469,7 +469,7 @@ internal object OpenAiResponsesAdapter {
         private fun contentIndex(event: JsonObject): Int = event["content_index"]?.jsonPrimitive?.intOrNull?.takeIf { it >= 0 }
             ?: bad("SSE content_index is missing")
 
-        fun completedResponse(): String = normalized(terminal ?: throw IllegalStateException("OpenAI Responses stream ended before terminal response"), json)
+        fun completedResponse(): String = normalized(terminal ?: throw ProviderStreamEndedException("OpenAI Responses stream ended before terminal response"), json)
     }
 
     private fun string(value: JsonObject, key: String, allowEmpty: Boolean = false): String {

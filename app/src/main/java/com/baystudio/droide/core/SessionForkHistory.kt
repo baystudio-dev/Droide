@@ -217,7 +217,7 @@ internal object SessionForkHistory {
     private fun isInvisibleStructuredEntry(entry: JsonObject): Boolean {
         val content = contentOf(entry)
         return roleOf(entry) == "system" || isCompactionCheckpoint(entry) ||
-            content.startsWith("[Background subagent completion;")
+            content.startsWith("[Background subagent completion;") || AgentResponseOutcome.isContinuationNote(content)
     }
 
     private fun isCompactionCheckpoint(entry: JsonObject): Boolean =

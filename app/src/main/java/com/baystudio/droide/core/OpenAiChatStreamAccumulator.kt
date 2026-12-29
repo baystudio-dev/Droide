@@ -19,6 +19,7 @@ internal class OpenAiChatStreamAccumulator(private val json: Json) {
     private val reasoningDetails = mutableListOf<JsonObject>()
     private val tools = sortedMapOf<Int, ToolParts>()
     private var finishReason: JsonElement = JsonNull
+    val finished get() = finishReason != JsonNull
     private var nativeFinishReason: JsonPrimitive? = null
     private var usage: JsonObject? = null
     private var responseId: String? = null

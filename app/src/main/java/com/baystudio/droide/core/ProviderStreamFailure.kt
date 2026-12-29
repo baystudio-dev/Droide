@@ -5,7 +5,8 @@ import kotlinx.serialization.json.*
 enum class ProviderStreamFailureKind { QUOTA, RATE_LIMIT, TEMPORARY_SERVICE, AUTHENTICATION, INVALID_REQUEST, UNKNOWN }
 
 /** A failed HTTP-200 generation is deliberately distinct from an HTTP rejection.
- * It must never enter ProviderRetryPolicy or certify partially received tool calls. */
+ * It must never enter ProviderRetryPolicy or certify partially received tool calls.
+ * Only a lost connection may repeat the whole model step, see ProviderReconnects. */
 class LlmProviderStreamException internal constructor(
     val kind: ProviderStreamFailureKind,
     val logicalStatus: Int?,
@@ -13,6 +14,8 @@ class LlmProviderStreamException internal constructor(
     val responseBody: String,
     message: String,
     internal val publicSnapshot: ProviderFailureSnapshot? = null,
+    internal val connectionLoss: ProviderConnectionLoss? = null,
+    internal val outputLimitReached: Boolean = false,
 ) : IllegalStateException(message) {
     fun isQuotaFailure() = kind == ProviderStreamFailureKind.QUOTA
 }
@@ -60,11 +63,15 @@ internal object ProviderStreamFailure {
         return LlmProviderStreamException(kind, status, httpStatus, safe.take(16_384), message, snapshot)
     }
 
-    fun fromUnsafeMessage(message: String, secrets: Collection<String>, httpStatus: Int?, snapshot: ProviderFailureSnapshot? = null): LlmProviderStreamException {
+    fun fromUnsafeMessage(message: String, secrets: Collection<String>, httpStatus: Int?, snapshot: ProviderFailureSnapshot? = null,
+        connectionLoss: ProviderConnectionLoss? = null): LlmProviderStreamException {
         val safe = ProviderFailure.redact(message, secrets)
         val transport = httpStatus?.let { " (HTTP $it)" }.orEmpty()
+        val explanation = if (connectionLoss != null)
+            "The connection to the provider was lost before its answer was complete$transport. Finished work is kept; partial tool calls were not executed."
+        else "Provider response could not be read safely$transport. The incomplete response was not replayed; partial tool calls were not executed."
         return LlmProviderStreamException(ProviderStreamFailureKind.UNKNOWN, null, httpStatus, safe.take(16_384),
-            "Provider response could not be read safely$transport. The incomplete response was not replayed; partial tool calls were not executed.\n${safe.take(500)}", snapshot)
+            "$explanation\n${safe.take(500)}", snapshot, connectionLoss)
     }
 
     private fun logicalStatus(error: JsonObject?): Int? {

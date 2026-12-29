@@ -168,7 +168,7 @@ internal class OwnedChatStreamAccumulator(
     fun finishAtTransportEnd(end: TransportEnd): OwnedChatResult = guarded {
         if (end == TransportEnd.DONE_MARKER) require(done) { "Transport DONE was not observed" }
         if (end == TransportEnd.CLEAN_EOF) require(!done) { "Inconsistent transport completion" }
-        val terminal = requireNotNull(finishReason) { "Chat stream ended before terminal finish_reason" }
+        val terminal = finishReason ?: throw ProviderStreamEndedException("Chat stream ended before terminal finish_reason")
         if (terminal != "stop" && terminal != "tool_calls") throw AgentResponseOutcome.unfinished(terminal)
         if (calls.isNotEmpty()) require(!refusalSeen) { "Tool calls lack admissible completion" }
         // Several compatible endpoints end a complete tool turn with "stop"; the arguments decide.

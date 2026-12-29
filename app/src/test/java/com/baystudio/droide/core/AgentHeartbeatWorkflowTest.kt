@@ -45,18 +45,21 @@ class AgentHeartbeatWorkflowTest {
                     else if (interrupted) fixture.prefix() + heartbeat
                     else heartbeat + fixture.event("""{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","id":"answer-1","role":"assistant","content":[{"type":"output_text","text":"Finished safely."}]}]}}""")
                 }
+                val waits = AtomicInteger()
+                agent.reconnectWait = { waits.incrementAndGet() }
                 try {
                     runBlocking { withTimeout(15000) { agent.chat("Write committed.txt, then answer", fixture.config, maxTurns = 3) } }
                     assertEquals("written once", root.resolve("committed.txt").readText())
                     assertEquals(1, writes.get())
-                    assertEquals(2, fixture.requests.size)
+                    assertEquals("Only the broken step is sent again", if (interrupted) 4 else 2, fixture.requests.size)
+                    assertEquals(if (interrupted) 2 else 0, waits.get())
                     assertFalse(root.resolve("pending.txt").exists())
                     assertFalse(agent.busy.value)
                     val saved = runBlocking { agent.sessions.get(agent.currentSessionId!!)!! }
                     assertEquals(1, saved.apiHistory.count { it["tool_call_id"] == JsonPrimitive("committed-call") })
                     assertFalse(saved.apiHistory.toString().contains("pending-call"))
                     if (interrupted) {
-                        assertTrue(saved.messages.any { it.content.contains("incomplete", ignoreCase = true) })
+                        assertTrue(saved.messages.any { it.content.contains("connection to the provider was lost") })
                         assertTrue(saved.apiHistory.any { it["content"]?.toString()?.contains("public partial") == true })
                     } else assertTrue(saved.messages.any { it.content.contains("Finished safely.") })
                 } finally { agent.shutdown() }

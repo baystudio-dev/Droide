@@ -95,7 +95,8 @@ class AgentToolCallToleranceTest {
     @Test(timeout = 60_000) fun anOutputLimitIsNamedAndNeverRunsItsTools() = run(first = {
         chat(it, listOf(Triple("a", "write_file", write)), finish = "length")
     }) { run ->
-        assertFalse(run.root.resolve("a.txt").exists()); assertEquals(1, run.requests.size)
-        assertTrue(run.messages.last().content, run.messages.any { it.content.contains("reached its output limit") && !it.content.contains("could not be read") })
+        assertFalse(run.root.resolve("a.txt").exists()); assertEquals("The model gets one more step", 2, run.requests.size)
+        assertTrue(run.messages.any { it.streamPart?.title == "Output limit reached" })
+        assertTrue(run.messages.any { it.content == "finished" })
     }
 }
