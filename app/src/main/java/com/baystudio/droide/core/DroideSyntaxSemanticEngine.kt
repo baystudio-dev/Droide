@@ -46,7 +46,7 @@ internal class HighlightSpans(private val limit: Int, capacity: Int) : ArrayList
             punctuation = false
             removeAll { it.kind.isMark }
         }
-        return (punctuation || !element.kind.isMark) && super.add(element)
+        return size < limit && (punctuation || !element.kind.isMark) && super.add(element)
     }
 }
 
@@ -81,7 +81,7 @@ object DroideSyntaxSemanticEngine {
     const val MAX_HIGHLIGHT_CHARS = 1_048_576
     const val MAX_HIGHLIGHT_SPANS = 20_000
 
-    private enum class Family { CODE, HTML, CSS, JSON, YAML, MARKDOWN }
+    private enum class Family { CODE, HTML, CSS, JSON, YAML, MARKDOWN, SHELL }
     /** What is still open at the end of a line. [lines] allows a heredoc to be believed only when its end really exists. */
     private class State(val lines: List<String> = emptyList()) {
         var blockComment: String? = null
@@ -129,6 +129,8 @@ object DroideSyntaxSemanticEngine {
                 allowStyles = languageId != "xml",
                 startsInsideStyle = preview && languageId != "xml" && HtmlHighlighting.startsInsideStyle(lines),
             ) else null
+            val shell = if (family == Family.SHELL) ShellHighlighting(lines) else null
+            val yaml = if (family == Family.YAML) YamlHighlighting() else null
             HighlightSpans(MAX_HIGHLIGHT_SPANS, minOf(text.length / 6, MAX_HIGHLIGHT_SPANS)).also { lexical ->
                 for ((lineIndex, line) in lines.withIndex()) {
                     if (lexical.size >= MAX_HIGHLIGHT_SPANS) break
@@ -137,7 +139,8 @@ object DroideSyntaxSemanticEngine {
                         html != null -> html.scan(line, lineIndex, lexical)
                         family == Family.MARKDOWN -> scanMarkdown(line, lineIndex, lexical)
                         family == Family.JSON -> scanJson(line, lineIndex, languageId == "jsonc", state, lexical)
-                        family == Family.YAML -> scanYaml(line, lineIndex, lexical)
+                        shell != null -> shell.scan(line, lineIndex, lexical)
+                        yaml != null -> yaml.scan(line, lineIndex, lexical)
                         else -> scanCode(line, lineIndex, languageId, state, lexical)
                     }
                 }
@@ -154,7 +157,8 @@ object DroideSyntaxSemanticEngine {
         val spans = ArrayList<DroideHighlightSpan>()
         when (family(languageId)) {
             Family.CODE -> scanCode(line, 0, languageId, State(), spans)
-            Family.YAML -> scanYaml(line, 0, spans)
+            Family.YAML -> YamlHighlighting().scan(line, 0, spans)
+            Family.SHELL -> ShellHighlighting(listOf(line)).scan(line, 0, spans)
             else -> return false
         }
         return spans.any { it.kind == DroideHighlightKind.COMMENT && it.end == line.length }
@@ -245,9 +249,6 @@ object DroideSyntaxSemanticEngine {
             state.delimiter = null
         }
         var first = i == 0
-        // In a shell, words are keywords only where a command may start, and `in` only after `for`, `case` or `select`.
-        var command = true
-        var loop = false
         var regexMisses = 0
         // The name after `class`, `struct` and similar words.
         var typeName = -1
@@ -338,7 +339,7 @@ object DroideSyntaxSemanticEngine {
                     state.multilineQuote = ch; state.quoteEscapes = escapes; state.quoteContinued = !spans
                 }
                 val end = close?.plus(1) ?: line.length
-                add(i, end, DroideHighlightKind.STRING); i = end; command = false; continue
+                add(i, end, DroideHighlightKind.STRING); i = end; continue
             }
             if (ch == '<' && rules.heredoc != null) {
                 val match = rules.heredoc.matchAt(line, i)
@@ -378,8 +379,7 @@ object DroideSyntaxSemanticEngine {
                 var k = j; while (k < line.length && line[k].isWhitespace()) k++
                 val next = line.getOrNull(k)
                 val keyword = if (lua) word in rules.words || (languageId == "luau" && isLuauStatementWord(line, i, j))
-                    else isKeyword(line, i, j, word, k, rules, leading, languageId) &&
-                        (languageId != "shell" || if (word == "in") loop else command)
+                    else isKeyword(line, i, j, word, k, rules, leading, languageId)
                 when {
                     keyword -> add(i, j, SyntaxRules.keywordKind(word, languageId))
                     ch == '$' && languageId != "javascript" && languageId != "typescript" && languageId != "react" -> Unit
@@ -391,18 +391,13 @@ object DroideSyntaxSemanticEngine {
                     ch.isUpperCase() && rules.capitalTypes -> add(i, j, DroideHighlightKind.TYPE)
                     languageId == "luau" && isLuauType(line, i, word, next) -> add(i, j, DroideHighlightKind.TYPE)
                 }
-                command = keyword
-                if (keyword) {
-                    loop = word == "for" || word == "case" || word == "select"
-                    if (word in typeWords) typeName = k
-                }
+                if (keyword && word in typeWords) typeName = k
                 i = j; continue
             }
             if (ch in "()[]{}") {
                 state.brackets.kind(ch)?.let { add(i, i + 1, it) }
                 if (jsx != null && ch in "{}") jsx.brace(ch)
             }
-            if (ch in ";&|(){}!") command = true
             i++
         }
     }
@@ -455,7 +450,7 @@ object DroideSyntaxSemanticEngine {
         if (mark != "#") return true
         val before = line.getOrNull(i - 1)
         return when (id) {
-            "shell", "dockerfile", "powershell" -> before == null || before.isWhitespace() || before in ";&|()"
+            "dockerfile", "powershell" -> before == null || before.isWhitespace() || before in ";&|()"
             "perl" -> before == null || before !in "$@{"
             "php" -> line.getOrNull(i + 1) != '['
             else -> true
@@ -657,42 +652,6 @@ object DroideSyntaxSemanticEngine {
         }
     }
 
-    private fun scanYaml(line: String, lineIndex: Int, out: MutableList<DroideHighlightSpan>) {
-        var i = 0
-        var colon = -1
-        while (i < line.length && out.size < MAX_HIGHLIGHT_SPANS) {
-            val ch = line[i]
-            if (ch == '#' && (i == 0 || line[i - 1].isWhitespace())) {
-                out += DroideHighlightSpan(lineIndex, i, line.length, DroideHighlightKind.COMMENT)
-                break
-            }
-            if (ch == ':' && colon < 0 && (i + 1 == line.length || line[i + 1].isWhitespace())) colon = i
-            if (ch == '\'' || ch == '"') {
-                val e = if (ch == '"') scanQuoted(line, i, ch) else yamlSingleQuoteEnd(line, i)
-                out += DroideHighlightSpan(lineIndex, i, e, DroideHighlightKind.STRING)
-                i = e
-            } else if (ch.isDigit()) {
-                val j = numberEnd(line, i)
-                out += DroideHighlightSpan(lineIndex, i, j, DroideHighlightKind.NUMBER)
-                i = j
-            } else i++
-        }
-        if (colon > 0 && out.size < MAX_HIGHLIGHT_SPANS) {
-            val start = line.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
-            if (start < colon) out += DroideHighlightSpan(lineIndex, start, colon, DroideHighlightKind.PROPERTY)
-        }
-    }
-
-    private fun yamlSingleQuoteEnd(line: String, start: Int): Int {
-        var i = start + 1
-        while (i < line.length) {
-            if (line[i++] != '\'') continue
-            if (i == line.length || line[i] != '\'') return i
-            i++
-        }
-        return line.length
-    }
-
     private fun scanMarkdown(line: String, lineIndex: Int, out: MutableList<DroideHighlightSpan>) {
         val trim = line.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) line.length else it }
         var hashes = trim
@@ -801,6 +760,7 @@ object DroideSyntaxSemanticEngine {
         "css", "scss", "less" -> Family.CSS
         "json", "jsonc" -> Family.JSON
         "yaml" -> Family.YAML
+        "shell" -> Family.SHELL
         "markdown" -> Family.MARKDOWN
         else -> Family.CODE
     }

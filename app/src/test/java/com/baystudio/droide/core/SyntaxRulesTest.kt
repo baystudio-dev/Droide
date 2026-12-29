@@ -66,7 +66,7 @@ class SyntaxRulesTest {
         )) assertKind(DroideHighlightKind.COMMENT, language, comment, "note")
         assertKind(null, "latex", "50\\% off", "off")
         assertKind(null, "erlang", "Size # note", "note")
-        assertKind(null, "shell", "echo a#note", "note")
+        assertKind(DroideHighlightKind.STRING, "shell", "echo a#note", "note")
     }
 
     @Test fun everyLanguageColorsItsOwnKeywords() {
@@ -145,8 +145,8 @@ class SyntaxRulesTest {
     }
 
     @Test fun unfinishedOrShiftedHeredocsStayCode() {
-        assertKind(DroideHighlightKind.CONTROL, "shell", "echo \$((1 << a))\nexport b=1", "export")
-        assertKind(DroideHighlightKind.CONTROL, "shell", "cat <<EOF\nexport b=1", "export")
+        assertKind(DroideHighlightKind.LANGUAGE, "shell", "echo \$((1 << a))\nexport b=1", "export")
+        assertKind(DroideHighlightKind.LANGUAGE, "shell", "cat <<EOF\nexport b=1", "export")
         assertKind(DroideHighlightKind.KEYWORD, "ruby", "list <<ITEM\ndef b", "def")
         assertKind(DroideHighlightKind.NUMBER, "javascript", "a = b / 2 / c", "2")
         assertKind(null, "react", "<br />after", "after")
