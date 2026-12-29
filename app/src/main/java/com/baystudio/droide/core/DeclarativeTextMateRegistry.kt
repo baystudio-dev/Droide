@@ -86,10 +86,7 @@ object DeclarativeTextMateRegistry {
         }
     }
 
-    /** With [bundled], a grammar shipped with the app keeps the lines it finished when time runs out. */
-    internal fun highlightGrammar(
-        grammar: IGrammar, text: String, maxSpans: Int, first: Boolean = false, bundled: Boolean = false,
-    ): List<DroideHighlightSpan>? {
+    internal fun highlightGrammar(grammar: IGrammar, text: String, maxSpans: Int, first: Boolean = false): List<DroideHighlightSpan>? {
         val deadline = System.nanoTime() + if (first) FIRST_TOTAL_NANOS else MAX_TOTAL_NANOS
         val spans = HighlightSpans(maxSpans, minOf(maxSpans, text.length / 5 + 8))
         var state: IStateStack? = null
@@ -97,31 +94,27 @@ object DeclarativeTextMateRegistry {
             for ((lineIndex, line) in text.splitToSequence('\n').withIndex()) {
                 if (spans.size >= maxSpans) break
                 val left = deadline - System.nanoTime()
-                if (left <= 0) { if (bundled) break else error("TextMate tokenization budget exceeded") }
-                val result = grammar.tokenizeLine(withoutSurrogates(line), state, if (first || bundled) Duration.ofNanos(left) else lineBudget)
-                if (result.isStoppedEarly) { if (bundled) break else error("TextMate line tokenization budget exceeded") }
-                state = result.ruleStack
-                result.tokens.forEach { token ->
-                    if (spans.size >= maxSpans) return@forEach
-                    val start = token.startIndex.coerceIn(0, line.length)
-                    val end = token.endIndex.coerceIn(start, line.length)
-                    if (end > start) {
-                        val style = styleForScopes(token.scopes)
-                        if (style.kind != DroideHighlightKind.NORMAL || style.bold || style.italic) {
-                            spans += DroideHighlightSpan(
-                                line = lineIndex,
-                                start = start,
-                                end = end,
-                                kind = style.kind,
-                                bold = style.bold,
-                                italic = style.italic,
-                            )
-                        }
-                    }
-                }
+                check(left > 0) { "TextMate tokenization budget exceeded" }
+                val result = tokenize(grammar, line, lineIndex, state, if (first) Duration.ofNanos(left) else lineBudget) { if (spans.size < maxSpans) spans += it }
+                state = checkNotNull(result) { "TextMate line tokenization budget exceeded" }
             }
             spans
         }.getOrNull()
+    }
+
+    /** Colors one line and returns the state after it, or null when the time ran out inside the line. */
+    internal fun tokenize(grammar: IGrammar, line: String, row: Int, state: IStateStack?, budget: Duration, add: (DroideHighlightSpan) -> Unit): IStateStack? {
+        val result = grammar.tokenizeLine(withoutSurrogates(line), state, budget)
+        if (result.isStoppedEarly) return null
+        for (token in result.tokens) {
+            val start = token.startIndex.coerceIn(0, line.length)
+            val end = token.endIndex.coerceIn(start, line.length)
+            if (end == start) continue
+            val style = styleForScopes(token.scopes)
+            if (style.kind != DroideHighlightKind.NORMAL || style.bold || style.italic)
+                add(DroideHighlightSpan(row, start, end, style.kind, bold = style.bold, italic = style.italic))
+        }
+        return result.ruleStack
     }
 
     /** The tokenizer miscounts characters outside the BMP, so it reads plain symbols of the same length. */

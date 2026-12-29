@@ -1,5 +1,6 @@
 package com.baystudio.droide.ui
 
+import com.baystudio.droide.core.BuiltInEditorGrammars
 import com.baystudio.droide.core.CodeStyleProfile
 import com.baystudio.droide.core.DroideHighlightKind
 import com.baystudio.droide.core.DroideHighlightResult
@@ -62,6 +63,11 @@ internal class DroideEditorHighlightController(
         }
         if (requestGeneration != generation || released) return@coroutineScope
         apply(local, text, requestGeneration)
+        // A long file in a bundled grammar arrives in parts, from the top down.
+        while (requestGeneration == generation && !released && withContext(Dispatchers.Default) { BuiltInEditorGrammars.unfinished(text, languageId) }) {
+            val more = withContext(Dispatchers.Default) { DroideSyntaxSemanticEngine.highlight(text, languageId) }
+            if (requestGeneration == generation && !released) apply(more, text, requestGeneration)
+        }
         val semantic = semanticJob?.await().orEmpty()
         if (requestGeneration != generation || released || semantic.isEmpty()) return@coroutineScope
         val guards = semantic.mapNotNull { it.activationGuard }
