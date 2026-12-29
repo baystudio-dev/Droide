@@ -413,9 +413,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (BuildConfig.DEVICE_STORAGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            refreshDeviceStorage()
-        }
+        if (BuildConfig.DEVICE_STORAGE) refreshDeviceStorage()
         refreshSessionNotification()
     }
 

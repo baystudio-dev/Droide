@@ -16,7 +16,8 @@ import java.nio.file.attribute.BasicFileAttributeView
  * The separate guest-visible index contains only empty directory entries, never storage data. */
 internal class LiveStoragePortal(noBackupFiles: File) {
     companion object {
-        fun directoryIn(noBackupFiles: File) = File(noBackupFiles, "droide-storage-portal")
+        // The tracer compares this with real paths, and Android 10 reaches app data through a link.
+        fun directoryIn(noBackupFiles: File) = File(noBackupFiles.canonicalFile, "droide-storage-portal")
     }
 
     val directory = directoryIn(noBackupFiles)

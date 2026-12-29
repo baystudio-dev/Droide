@@ -1,5 +1,6 @@
 package com.baystudio.droide.core.storage
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -36,6 +37,7 @@ class StorageAccessControllerTest {
         context.getSharedPreferences("device-storage", Context.MODE_PRIVATE).edit().clear().commit()
         controller = StorageAccessController(context)
         StorageEnvironmentShadow.granted = false
+        ShadowEnvironment.setIsExternalStorageLegacy(false)
         ShadowEnvironment.setExternalStorageDirectory(File("/storage/emulated/10").toPath())
         ShadowEnvironment.setExternalStorageState(Environment.MEDIA_UNMOUNTED)
         shadowOf(context.getSystemService(StorageManager::class.java)).resetStorageVolumeList()
@@ -139,12 +141,52 @@ class StorageAccessControllerTest {
         assertThrows(IllegalStateException::class.java) { controller.requireCurrent(active) }
     }
 
-    @Test @Config(sdk = [29]) fun androidTenKeepsPickerRouteWithoutLegacyStorageRequest() {
-        StorageEnvironmentShadow.granted = true
-        val state = controller.refresh()
-        assertFalse(state.supported); assertFalse(state.granted)
-        assertTrue(state.volumes.isEmpty())
-        assertThrows(IllegalStateException::class.java) { controller.setEnabled(true) }
+    @Test @Config(sdk = [29]) fun androidTenNeedsItsStoragePermissionAndThePathsOfOlderApps() {
+        if (!BuildConfig.DEVICE_STORAGE) return
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED)
+        assertArrayEquals(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), controller.permissionDialog)
+        val requested = controller.setEnabled(true)
+        assertTrue(requested.supported); assertFalse(requested.granted); assertTrue(requested.volumes.isEmpty())
+        ShadowEnvironment.setIsExternalStorageLegacy(true)
+        assertFalse(controller.refresh().granted)
+        val app = shadowOf(context as android.app.Application)
+        app.grantPermissions(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        ShadowEnvironment.setIsExternalStorageLegacy(false)
+        assertFalse("the permission alone shows only the app's own files", controller.refresh().granted)
+        ShadowEnvironment.setIsExternalStorageLegacy(true)
+        val granted = controller.refresh()
+        assertEquals("/storage/emulated/10", granted.volumes.single().path); assertTrue(granted.volumes.single().writable)
+        app.denyPermissions(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        assertTrue(controller.refresh().volumes.isEmpty())
+        assertThrows(IllegalStateException::class.java) { controller.requireCurrent(granted) }
+    }
+
+    @Test @Config(sdk = [29]) fun androidTenOnlyReadsMemoryCards() {
+        if (!BuildConfig.DEVICE_STORAGE) return
+        ShadowEnvironment.setIsExternalStorageLegacy(true)
+        shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        val owner = UserHandle.getUserHandleForUid(1_000_000)
+        val manager = shadowOf(context.getSystemService(StorageManager::class.java))
+        manager.addStorageVolume(StorageVolumeBuilder("primary", File("/mnt/other"), "Shared", owner, Environment.MEDIA_MOUNTED).setIsPrimary(true).build())
+        manager.addStorageVolume(StorageVolumeBuilder("card", File("/mnt/card"), "SD", owner, Environment.MEDIA_MOUNTED).setIsPrimary(false).setFsUuid("A123-4567").build())
+        manager.addStorageVolume(StorageVolumeBuilder("ejected", File("/mnt/gone"), "Gone", owner, Environment.MEDIA_UNMOUNTED).setIsPrimary(false).setFsUuid("B123-4567").build())
+        val volumes = controller.setEnabled(true).volumes
+        assertEquals(mapOf("/storage/emulated/10" to true, "/storage/A123-4567" to false), volumes.associate { it.path to it.writable })
+    }
+
+    @Test @Config(sdk = [29]) fun androidTenOpensTheAppPageWhichHoldsItsPermission() {
+        if (!BuildConfig.DEVICE_STORAGE) return
+        val opened = mutableListOf<Intent>()
+        controller.openPermissionSettings { opened.add(it) }
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, opened.single().action)
+        assertEquals("package:${context.packageName}", opened.single().dataString)
+    }
+
+    @Test @Config(sdk = [30, 35]) fun laterVersionsNeverAskForTheOldPermission() {
+        assertEquals(0, controller.permissionDialog.size)
+        ShadowEnvironment.setIsExternalStorageLegacy(true)
+        shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        assertFalse(controller.refresh().granted)
     }
 }
 

@@ -1012,9 +1012,10 @@
     <string name="ui_skill_changed_while_this_form_was_open_close">Skill changed while this form was open. Close and reopen it before saving.</string>
     <string name="ui_remove_skill">Remove skill</string>
     <string name="ui_device_storage">Device storage</string>
-    <string name="ui_direct_shared_storage_paths_require_android">Direct shared-storage paths require Android 11 or newer and a Droide build with device storage. Open folder, Import and Export use Android\'s file picker.</string>
+    <string name="ui_direct_shared_storage_paths_require_android">Direct shared-storage paths require a Droide build with device storage. Open folder, Import and Export use Android\'s file picker.</string>
     <string name="ui_access_shared_files">Access shared files</string>
     <string name="ui_android_file_access">Android file access</string>
+    <string name="ui_allow_the_storage_permission">Open Android file access, tap Permissions and allow Storage.</string>
     <string name="ui_shared_file_edits_change_files_on_the_device">Shared-file edits change files on the device. Project review and Undo apply to project files.</string>
     <string name="ui_show_project_in_android_files">Show project in Android Files</string>
     <string name="ui_open_in_android_files">Open in Android Files</string>

@@ -617,7 +617,7 @@ For images use generate_image operation=status, then models if needed. Account e
 1. Open **Settings → Files & Workspace → User** and turn on **Access shared files**.
 2. Tap **Android file access**, allow Droide's file access in Android settings, then return. Both the preference and the Android grant must be enabled.
 3. In your current **Ubuntu** terminal or local CLI, try `ls -la /sdcard/Download`. Use `/sdcard` for the primary volume of the current Android user. For removable volumes use the path shown in Settings or returned by the storage tool.
-4. If access is unavailable, check the displayed status, actual volume path and Android permission. This capability requires Android 11+ and a build with `DROIDE_DEVICE_STORAGE=true`. Android 10 and other builds retain the picker, Import, Export and linked-folder routes.
+4. If access is unavailable, check the displayed status, actual volume path and Android permission. Android 10 asks for the Storage permission in a dialog and only reads memory cards. Builds without `DROIDE_DEVICE_STORAGE=true` keep the picker, Import, Export and linked folders.
 
 With Droide's source-built Linux engine, returning from Android settings updates access in the current local session. Turning the preference off removes shared paths from new opens. Android controls file descriptors a process already has open. Builds using the legacy prebuilt engine pick up new mounts when a terminal or CLI process starts. The storage tool checks the current grant on each call. An SSH session or a remote Device Workstation shell uses the remote device’s filesystem and permissions. **Commands → Execution details** records the workspace and storage configuration at launch.
 

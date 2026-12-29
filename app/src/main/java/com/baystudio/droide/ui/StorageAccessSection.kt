@@ -40,6 +40,9 @@ internal fun StorageAccessSection(workspace: java.io.File?, projectName: String)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         scope.launch { refresh() }
     }
+    val dialog = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        scope.launch { refresh() }
+    }
     fun openPermissionSettings() = controller.openPermissionSettings { permission.launch(it) }
     LaunchedEffect(controller) { refresh() }
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -56,7 +59,9 @@ internal fun StorageAccessSection(workspace: java.io.File?, projectName: String)
                     try {
                         error = null
                         val updated = withContext(Dispatchers.IO) { controller.setEnabled(enabled) }
-                        if (enabled && !updated.granted) openPermissionSettings()
+                        if (enabled && !updated.granted) {
+                            if (controller.permissionDialog.isEmpty()) openPermissionSettings() else dialog.launch(controller.permissionDialog)
+                        }
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) { error = failure.message ?: "Could not change storage access" }
                     finally { busy = false }
@@ -67,6 +72,7 @@ internal fun StorageAccessSection(workspace: java.io.File?, projectName: String)
             !state.enabled && !BuildConfig.FDROID_NATIVE_SOURCE ->
                 "Off for new Ubuntu terminals and local CLI sessions. Close existing sessions to release their mounts."
             !state.enabled -> "Enable access to use shared files from Ubuntu terminals and local agents."
+            !state.granted && controller.permissionDialog.isNotEmpty() -> stringResource(R.string.ui_allow_the_storage_permission)
             !state.granted -> "Open Android file access and allow Droide to manage all files."
             state.volumes.isEmpty() -> "Permission granted. No shared storage volume is currently mounted."
             BuildConfig.FDROID_NATIVE_SOURCE -> "Shared files are available in running Ubuntu terminals and local agents. Agent permissions still apply."

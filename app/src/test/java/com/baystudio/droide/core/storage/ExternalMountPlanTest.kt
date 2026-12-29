@@ -71,6 +71,17 @@ class ExternalMountPlanTest {
             StorageLaunchPurpose.USER_TERMINAL, portal))
     }
 
+    // Android 10 reports app data through /data/user/0, a link; the tracer would show the real path instead of /storage.
+    @Test fun thePortalIsHandedOverByItsRealPath() {
+        val base = java.nio.file.Files.createTempDirectory("droide-storage-link-").toFile().canonicalFile
+        try {
+            val real = java.io.File(base, "data/no_backup").apply { check(mkdirs()) }
+            val link = java.nio.file.Files.createSymbolicLink(java.io.File(base, "user").toPath(), java.io.File(base, "data").toPath()).toFile()
+            assertEquals(LiveStoragePortal.directoryIn(real), LiveStoragePortal.directoryIn(java.io.File(link, "no_backup")))
+            assertEquals(java.io.File(real, "droide-storage-portal"), LiveStoragePortal(java.io.File(link, "no_backup")).directory)
+        } finally { com.baystudio.droide.core.PathSecurity.deleteTreeNoFollow(base) }
+    }
+
     @Test fun storageIndexRefreshRevokesOldLocationsAndPreservesUnrelatedData() {
         val dir = java.nio.file.Files.createTempDirectory("droide-storage-portal-").toFile()
         try {

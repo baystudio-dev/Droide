@@ -342,7 +342,7 @@ internal class StorageOperationService(
             a.attributes.fileKey() == b.attributes.fileKey() && a.attributes.size() == b.attributes.size() &&
                 a.attributes.lastModifiedTime() == b.attributes.lastModifiedTime()
         private fun accessIssue(snapshot: StorageAccessSnapshot): String? = when {
-            !snapshot.supported -> "Direct shared storage requires Android 11 or later and a build with device storage support. Use the Android file picker to import or export."
+            !snapshot.supported -> "Direct shared storage requires a build with device storage support. Use the Android file picker to import or export."
             !snapshot.enabled -> "Turn on Access shared files in Droide Settings > Files & Workspace."
             !snapshot.granted -> "Grant Android file access to Droide in system settings, then check storage status again."
             snapshot.volumes.isEmpty() -> "Android has not reported a mounted shared volume. Check that the volume is mounted, then request locations again."

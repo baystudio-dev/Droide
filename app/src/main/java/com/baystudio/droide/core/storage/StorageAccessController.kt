@@ -1,8 +1,10 @@
 package com.baystudio.droide.core.storage
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -19,7 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class StorageAccessController internal constructor(context: Context) : StorageAccessSource {
     private val context = context.applicationContext
     private val preferences = this.context.getSharedPreferences("device-storage", Context.MODE_PRIVATE)
-    private val supported = BuildConfig.DEVICE_STORAGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    private val supported = BuildConfig.DEVICE_STORAGE
     private val liveMounts = supported && BuildConfig.FDROID_NATIVE_SOURCE
     private val mutableState = MutableStateFlow(StorageAccessSnapshot(supported, false, false, emptyList()))
     val state = mutableState.asStateFlow()
@@ -27,13 +29,19 @@ class StorageAccessController internal constructor(context: Context) : StorageAc
     private val portal by lazy { LiveStoragePortal(this.context.noBackupFilesDir) }
     private var publishedPortal = false
 
+    /** What Android 10 asks in a dialog. Later versions grant access on a settings page, so this is empty there. */
+    val permissionDialog: Array<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) emptyArray()
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+
+    private fun allFilesGranted(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
+        else context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
+            Environment.isExternalStorageLegacy()
+
     @Synchronized
     override fun refresh(): StorageAccessSnapshot {
         val enabled = preferences.getBoolean("enabled", false)
-        val granted = supported && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
-        val volumes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && enabled && granted) {
-            mountedVolumes()
-        } else emptyList()
+        val granted = supported && allFilesGranted()
+        val volumes = if (enabled && granted) mountedVolumes() else emptyList()
         val before = mutableState.value
         val observed = StorageAccessSnapshot(supported, enabled, granted, volumes, before.generation)
         val next = if (observed == before) before else observed.copy(generation = before.generation + 1)
@@ -47,7 +55,16 @@ class StorageAccessController internal constructor(context: Context) : StorageAc
         return next
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
+    private fun directory(volume: StorageVolume): File? = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> volume.directory
+        volume.isPrimary -> Environment.getExternalStorageDirectory()
+        else -> volume.uuid?.let { File("/storage", it) }
+    }
+
+    // Android 10 lets apps only read memory cards through their path.
+    private fun writable(state: String?, primary: Boolean) = state == Environment.MEDIA_MOUNTED &&
+        (primary || Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+
     private fun mountedVolumes(): List<SharedStorageVolume> {
         val manager = context.getSystemService(StorageManager::class.java)
         val volumes = try {
@@ -58,9 +75,9 @@ class StorageAccessController internal constructor(context: Context) : StorageAc
         val result = volumes.mapNotNull { volume ->
             val state = volume.state
             if (!isMounted(state)) return@mapNotNull null
-            val path = volumePath(volume.directory) ?: return@mapNotNull null
+            val path = volumePath(directory(volume)) ?: return@mapNotNull null
             SharedStorageVolume(path, volume.getDescription(context), volume.isPrimary,
-                state == Environment.MEDIA_MOUNTED)
+                writable(state, volume.isPrimary))
         }.toMutableList()
         // Some storage services omit the primary entry or return a null directory.
         // Environment exposes the current Android user's primary volume and mount state.
@@ -91,15 +108,17 @@ class StorageAccessController internal constructor(context: Context) : StorageAc
 
     @Synchronized
     fun setEnabled(enabled: Boolean): StorageAccessSnapshot {
-        check(!enabled || (BuildConfig.DEVICE_STORAGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)) {
-            "This build or Android version uses the system file picker instead"
-        }
+        check(!enabled || supported) { "This build uses the system file picker instead" }
         check(preferences.edit().putBoolean("enabled", enabled).commit()) { "Could not save storage preference" }
         return refresh()
     }
 
     fun openPermissionSettings(launch: (Intent) -> Unit) {
         check(supported)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            return
+        }
         val specific = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             Uri.parse("package:${context.packageName}"))
         // Package visibility can hide an activity from queries even though launching succeeds.

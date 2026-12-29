@@ -1012,9 +1012,10 @@
     <string name="ui_skill_changed_while_this_form_was_open_close">Skill berubah saat formulir ini terbuka. Tutup lalu buka lagi sebelum menyimpan.</string>
     <string name="ui_remove_skill">Hapus skill</string>
     <string name="ui_device_storage">Penyimpanan perangkat</string>
-    <string name="ui_direct_shared_storage_paths_require_android">Path penyimpanan bersama secara langsung memerlukan Android 11 atau lebih baru dan build Droide dengan penyimpanan perangkat. Buka folder, Impor, dan Ekspor memakai pemilih file Android.</string>
+    <string name="ui_direct_shared_storage_paths_require_android">Path penyimpanan bersama secara langsung memerlukan build Droide dengan penyimpanan perangkat. Buka folder, Impor, dan Ekspor memakai pemilih file Android.</string>
     <string name="ui_access_shared_files">Akses file bersama</string>
     <string name="ui_android_file_access">Akses file Android</string>
+    <string name="ui_allow_the_storage_permission">Buka Akses file Android, ketuk Izin, lalu izinkan Penyimpanan.</string>
     <string name="ui_shared_file_edits_change_files_on_the_device">Edit file bersama mengubah file di perangkat. Tinjauan proyek dan Urungkan berlaku untuk file proyek.</string>
     <string name="ui_show_project_in_android_files">Tampilkan proyek di Files Android</string>
     <string name="ui_open_in_android_files">Buka di Files Android</string>

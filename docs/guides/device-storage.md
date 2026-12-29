@@ -12,7 +12,7 @@ The capability is explicit and independent of the distribution setting:
 
 Use it with the existing current-source debug/release lanes. The source-only build helper accepts `--device-storage`. Default builds do not request `MANAGE_EXTERNAL_STORAGE`. Device-storage source debug builds preserve the existing debug metadata overlay. The minimum SDK remains 29 and the target SDK remains 36.
 
-On Android 11 or newer, select **Settings → Files & Workspace → User → Access shared files**, then use **Android file access** to grant access. The preference and Android grant are separate. On Android 10, use the existing file picker, linked folders, import and export; no legacy-target workaround is used. Terminal **Commands** includes step-by-step guidance for both storage options.
+On Android 11 or newer, select **Settings → Files & Workspace → User → Access shared files**, then use **Android file access** to grant access. The preference and Android grant are separate. Android 10 has no all-files access. There the switch asks for the Storage permission, and `requestLegacyExternalStorage` lets that permission open the same paths. The permission and the attribute only apply to Android 10, and the target SDK does not change. Android 10 lets apps write to the primary volume but only read memory cards, so cards are listed as read only. Terminal **Commands** includes step-by-step guidance for both storage options.
 
 ## Ownership and launch behavior
 

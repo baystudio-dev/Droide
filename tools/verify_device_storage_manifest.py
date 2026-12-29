@@ -7,6 +7,7 @@ import re
 import xml.etree.ElementTree as ET
 
 A = "{http://schemas.android.com/apk/res/android}"
+LEGACY = ("android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE")
 
 
 def verify(manifest: Path, config: Path, enabled: bool, source_debug: bool = False):
@@ -18,14 +19,17 @@ def verify(manifest: Path, config: Path, enabled: bool, source_debug: bool = Fal
     count = permissions.count("android.permission.MANAGE_EXTERNAL_STORAGE")
     if count != int(enabled):
         raise ValueError("Merged all-files permission does not match the selected build capability")
-    if "android.permission.WRITE_EXTERNAL_STORAGE" in permissions:
-        raise ValueError("Legacy storage permission is not part of this capability")
+    # Android 10 opens the same paths with its storage permission; later versions must not see either.
+    legacy = {element.get(A + "name"): element.get(A + "maxSdkVersion") for element in root.findall("uses-permission")
+              if element.get(A + "name") in LEGACY}
+    if legacy != (dict.fromkeys(LEGACY, "29") if enabled else {}):
+        raise ValueError("Android 10 storage permissions must match the capability and end at SDK 29")
     match = re.search(r"boolean\s+DEVICE_STORAGE\s*=\s*(true|false)\s*;", config.read_text())
     if match is None or (match[1] == "true") != enabled:
         raise ValueError("BuildConfig and manifest storage capability disagree")
     application = root.find("application")
-    if application is None or application.get(A + "requestLegacyExternalStorage") == "true":
-        raise ValueError("Missing application or unsupported legacy-storage workaround")
+    if application is None or (application.get(A + "requestLegacyExternalStorage") == "true") != enabled:
+        raise ValueError("Missing application, or its Android 10 storage mode does not match the capability")
     providers = [node for node in application.findall("provider")
                  if node.get(A + "name", "").endswith(".storage.DroideDocumentsProvider")]
     if len(providers) != 1:
