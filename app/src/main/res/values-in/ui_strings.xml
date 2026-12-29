@@ -48,6 +48,9 @@
     <string name="ui_export_x">Ekspor %1$s</string>
     <string name="ui_media_removed_after_7_days">Media dihapus setelah 7 hari</string>
     <string name="ui_media_unavailable">Media tidak tersedia</string>
+    <string name="ui_x_project_file">%1$s (file proyek)</string>
+    <string name="ui_project_file_not_there_yet">Belum ada di proyek, atau filenya dipindah. Ketuk Buka untuk memeriksa lagi.</string>
+    <string name="ui_shown_in_chat">Ditampilkan di chat</string>
     <string name="ui_close_image_preview">Tutup pratinjau gambar</string>
     <string name="ui_code_preview_shortened_open_the_file_to_read">Pratinjau kode dipersingkat. Buka file untuk membaca selengkapnya.</string>
     <string name="ui_count_unavailable">Jumlah tidak tersedia</string>

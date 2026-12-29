@@ -85,19 +85,13 @@ internal object AgentMediaTools {
         permission("read", path)?.let { return it }
         permission("edit", "chat_media:$owner:$path")?.let { return it }
         return withContext(Dispatchers.IO) {
-            if (referenceOnly) {
-                val metadata = AgentWorkspaceArtifacts.requireRegular(c.workDir, File(c.workDir, path))
-                currentCoroutineContext().ensureActive()
-                c.onProgress(AgentToolProgress(producedFiles = listOf(path)))
-                return@withContext "PROJECT_RESULT " + buildJsonObject {
-                    put("path", path); put("bytes", metadata.size()); put("scope", "current_conversation")
-                    put("reference_only", true); put("content_copied", false)
-                    put("note", "Available in /results. Opening or exporting uses the current project file; this is not a frozen copy.")
-                }
-            }
-            val source = source(c.workDir, path, owner)
-            val type = mimeType(source)
+            if (referenceOnly) return@withContext linkProjectFile(path, c, publish)
+            val source = source(c.workDir, path, owner, maxBytes = Long.MAX_VALUE)
             val store = ChatMediaStore(c.workDir)
+            if (!managed(path) && !store.accepts(source.length())) {
+                return@withContext linkProjectFile(source.relativeTo(c.workDir.canonicalFile).invariantSeparatorsPath, c, publish)
+            }
+            val type = mimeType(source)
             c.onProgress(AgentToolProgress(detail = "Preparing conversation attachment"))
             val ref = noFollowInput(source).use { store.import(owner, source.name, type, it) }
             try {
@@ -118,6 +112,21 @@ internal object AgentMediaTools {
                 releaseAfterFailure(store, owner, ref, failure)
                 throw failure
             }
+        }
+    }
+
+    /** Large results stay in the project. The card opens, shares and exports the current file. */
+    private suspend fun linkProjectFile(path: String, c: AgentTools.Ctx, publish: (ChatMediaRef) -> Unit): String {
+        val file = File(c.workDir, path)
+        val bytes = AgentWorkspaceArtifacts.requireRegular(c.workDir, file).size()
+        val ref = ChatProjectFile.link(path, mimeType(file), bytes)
+        currentCoroutineContext().ensureActive()
+        c.onProgress(AgentToolProgress(producedFiles = listOf(path)))
+        publish(ref)
+        return "PROJECT_RESULT " + buildJsonObject {
+            put("path", path); put("bytes", bytes); put("scope", "current_conversation")
+            put("reference_only", true); put("content_copied", false)
+            put("note", "Shown in this chat and in /results. Opening, sharing or exporting uses the current project file; this is not a frozen copy. Keep the file at this path.")
         }
     }
 
@@ -299,7 +308,7 @@ internal object AgentMediaTools {
 
     /** Reject a foreign virtual alias before showing an approval for a resource this session cannot read. */
     internal fun requireManagedOwnership(workDir: File, path: String, owner: String?) {
-        if (!path.startsWith(".droide/chat-media/blobs/")) return
+        if (!managed(path)) return
         val store = ChatMediaStore(workDir)
         val ref = requireNotNull(store.findByPath(path)) { "Attachment is expired or unavailable; choose the file again." }
         require(owner != null && store.ownerRefs(owner).any { it.id == ref.id }) {
@@ -307,15 +316,17 @@ internal object AgentMediaTools {
         }
     }
 
-    internal fun source(workDir: File, path: String, owner: String): File {
-        val file = if (path.startsWith(".droide/chat-media/blobs/")) {
+    private fun managed(path: String) = path.startsWith(".droide/chat-media/blobs/")
+
+    internal fun source(workDir: File, path: String, owner: String, maxBytes: Long = ChatMediaStore.MAX_FILE_BYTES): File {
+        val file = if (managed(path)) {
             val store = ChatMediaStore(workDir)
             val ref = requireNotNull(store.findByPath(path)) { "Attachment is expired or unavailable; choose the file again." }
             require(store.ownerRefs(owner).any { it.id == ref.id }) { "This attachment does not belong to the active conversation" }
             requireNotNull(store.resolvePath(path)) { "Attachment is expired or unavailable; choose the file again." }
         } else PathSecurity.resolveWithin(workDir, path)
         require(Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Media source must be a workspace file or registered attachment" }
-        require(file.length() in 1..ChatMediaStore.MAX_FILE_BYTES) { "Media source must be nonempty and at most 64 MiB" }
+        require(file.length() in 1..maxBytes) { "Media source must be nonempty" + if (maxBytes == Long.MAX_VALUE) "" else " and at most 64 MiB" }
         return file
     }
 

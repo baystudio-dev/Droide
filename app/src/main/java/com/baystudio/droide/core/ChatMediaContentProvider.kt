@@ -14,7 +14,7 @@ import java.io.FileNotFoundException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 
-/** Opaque, read-only grants for registered chat originals, never a grant to an arbitrary workspace path. */
+/** Read-only grants for registered chat originals and for visible project files that a chat card links to. */
 class ChatMediaContentProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
@@ -44,8 +44,14 @@ class ChatMediaContentProvider : ContentProvider() {
             val app = requireNotNull(context).applicationContext
             require(uri.scheme == "content" && uri.authority == ChatMediaAccess.authority(app) && uri.query == null && uri.fragment == null)
             val parts = uri.pathSegments
-            require(parts.size == 3 && parts[0] == "v1" && ChatMediaAccess.ID.matches(parts[2]))
+            require(parts.size == 3)
             val workspace = ChatMediaAccess.workspace(app, ChatMediaAccess.decode(parts[1]))
+            if (parts[0] == ChatMediaAccess.PROJECT_FILE) {
+                val path = ChatMediaAccess.decode(parts[2], ChatMediaAccess.MAX_PATH_TOKEN)
+                val file = requireNotNull(ChatProjectFile.file(workspace, path))
+                return ChatProjectFile.link(path, AgentMediaTools.mimeType(file), file.length()) to file
+            }
+            require(parts[0] == "v1" && ChatMediaAccess.ID.matches(parts[2]))
             // A made-up URI cannot create a store or reveal anything outside an existing media manifest.
             val store = ChatMediaStore(workspace)
             require(store.hasManifest())
@@ -61,7 +67,9 @@ class ChatMediaContentProvider : ContentProvider() {
 /** The only provider/cleanup workspace root is the app's internal project store. */
 internal object ChatMediaAccess {
     val ID = Regex("m-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
-    private val TOKEN = Regex("[A-Za-z0-9_-]{1,1024}")
+    private val TOKEN = Regex("[A-Za-z0-9_-]+")
+    const val PROJECT_FILE = "project"
+    const val MAX_PATH_TOKEN = 2_048
     fun authority(context: Context): String = "${context.packageName}.chat-media"
 
     fun relativeWorkspace(context: Context, workDir: File): String {
@@ -91,16 +99,24 @@ internal object ChatMediaAccess {
     }
 
     fun encode(value: String): String = Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-    fun decode(token: String): String {
-        require(TOKEN.matches(token))
+    fun decode(token: String, limit: Int = 1_024): String {
+        require(token.length in 1..limit && TOKEN.matches(token))
         val value = Base64.decode(token, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING).toString(Charsets.UTF_8)
         require(encode(value) == token)
         return value
     }
 
+    fun file(workDir: File, ref: ChatMediaRef): File? =
+        if (ChatProjectFile.isLink(ref)) ChatProjectFile.file(workDir, ref.path) else ChatMediaStore(workDir).file(ref)
+
     fun uri(context: Context, workDir: File, ref: ChatMediaRef): Uri {
-        require(ID.matches(ref.id))
         val relative = relativeWorkspace(context, workDir)
+        if (ChatProjectFile.isLink(ref)) {
+            requireNotNull(ChatProjectFile.file(workDir, ref.path)) { "Project file is unavailable" }
+            return Uri.Builder().scheme("content").authority(authority(context)).appendPath(PROJECT_FILE)
+                .appendPath(encode(relative)).appendPath(encode(ref.path)).build()
+        }
+        require(ID.matches(ref.id))
         val store = ChatMediaStore(workDir)
         require(store.file(ref) != null) { "Attachment is expired or unavailable; choose the file again." }
         return Uri.Builder().scheme("content").authority(authority(context)).appendPath("v1")

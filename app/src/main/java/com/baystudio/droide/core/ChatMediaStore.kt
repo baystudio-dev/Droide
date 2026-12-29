@@ -127,8 +127,17 @@ class ChatMediaStore(
         }
     }
 
-    fun retain(ownerId: String, refs: List<ChatMediaRef>) = synchronized(state) {
+    /** Whether a copy of this size fits now. A file that does not fit can be linked to the project instead. */
+    fun accepts(bytes: Long): Boolean = bytes in 1..limits.fileBytes && synchronized(state) {
+        val index = readIndex()
+        hasFreeEntry(index) && bytes <= availableBytes(index)
+    }
+
+    fun retain(ownerId: String, media: List<ChatMediaRef>) = synchronized(state) {
         validateOwner(ownerId)
+        // Linked project files have no copy to keep.
+        val refs = media.filterNot(ChatProjectFile::isLink)
+        if (refs.isEmpty() && media.isNotEmpty()) return@synchronized
         val index = readIndex()
         require(ownerId !in state.revokedOwners) { "This conversation was removed; media cannot be attached to it." }
         val ids = refs.mapNotNull { ref ->
@@ -414,11 +423,16 @@ class ChatMediaStore(
         return file.takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) && it.length() == ref.bytes }
     }
 
+    private fun hasFreeEntry(index: Index): Boolean =
+        index.entries.size + index.retired.size + state.reservations.keys.count { it.startsWith("m-") } < limits.entries
+
+    private fun availableBytes(index: Index): Long = limits.cacheBytes - index.totalBytes - state.reservations.values.sum()
+
     private fun reserve(index: Index, ticket: String, ceiling: Long, newEntry: Boolean = true): Long {
-        if (newEntry) require(index.entries.size + index.retired.size + state.reservations.keys.count { it.startsWith("m-") } < limits.entries) {
+        if (newEntry) require(hasFreeEntry(index)) {
             "Chat attachment limit reached; delete older conversations or save their media before attaching more files."
         }
-        val available = limits.cacheBytes - index.totalBytes - state.reservations.values.sum()
+        val available = availableBytes(index)
         require(available > 0) { "Chat media cache is full; delete older conversations or wait for seven-day media cleanup." }
         return minOf(ceiling, available).also { state.reservations[ticket] = it }
     }

@@ -102,7 +102,7 @@ private fun AgentResultFile(result: AgentSessionResult.File, root: File, onOpen:
     }
     Column(Modifier.fillMaxWidth()) {
         FileIdentityLabel(result.path, modifier = Modifier.fillMaxWidth())
-        Text("${result.activity.replace('_', ' ')} · Step ${result.step}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+        Text(if (result.step == 0) stringResource(R.string.ui_shown_in_chat) else "${result.activity.replace('_', ' ')} · Step ${result.step}", style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
         Row {
             if (onOpen != null) TextButton(onClick = { act(onOpen) }, enabled = !opening) { Text(stringResource(R.string.ui_open)) }
             if (onExport != null) TextButton(onClick = { act(onExport) }, enabled = !opening) { Text(stringResource(R.string.ui_export)) }

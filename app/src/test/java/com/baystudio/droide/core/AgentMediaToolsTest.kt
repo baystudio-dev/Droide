@@ -127,13 +127,12 @@ class AgentMediaToolsTest {
         }
     }
 
-    @Test fun invalidArgumentsDirectoriesEmptyAndOversizedFilesFailBeforePublication() = runBlocking {
+    @Test fun invalidArgumentsDirectoriesAndEmptyFilesFailBeforePublication() = runBlocking {
         withWorkspaceSuspend { root ->
             root.resolve("empty.bin").createNewFile()
             root.resolve("directory").mkdir()
-            RandomAccessFile(root.resolve("large.bin"), "rw").use { it.setLength(ChatMediaStore.MAX_FILE_BYTES + 1) }
             val published = mutableListOf<ChatMediaRef>()
-            for (args in listOf(path("empty.bin"), path("directory"), path("large.bin"), path(" "), buildJsonObject { put("path", 42) }, buildJsonObject {})) {
+            for (args in listOf(path("empty.bin"), path("directory"), path(" "), buildJsonObject { put("path", 42) }, buildJsonObject {})) {
                 assertTrue(AgentTools.execute("send_media", args, context(root, published::add)).startsWith("ERROR"))
             }
             assertTrue(published.isEmpty())
@@ -219,8 +218,28 @@ class AgentMediaToolsTest {
             }, context(root, media::add, progress = progress::add))
             assertTrue(result, result.startsWith("PROJECT_RESULT "))
             assertEquals(listOf(file.name), progress.single().producedFiles)
-            assertTrue(media.isEmpty()); assertEquals(bytes, file.length())
+            val link = media.single()
+            assertTrue(ChatProjectFile.isLink(link)); assertEquals(file.name to bytes, link.path to link.bytes)
+            assertEquals(bytes, file.length())
             assertFalse(root.resolve(".droide/chat-media/blobs").exists())
+        }
+    }
+
+    @Test(timeout = 20_000) fun aLongVideoIsLinkedInsteadOfRefused() = runBlocking {
+        withWorkspaceSuspend { root ->
+            val film = root.resolve("render/film.mp4").apply { parentFile!!.mkdirs() }
+            RandomAccessFile(film, "rw").use { it.setLength(ChatMediaStore.MAX_FILE_BYTES + 1) }
+            val media = mutableListOf<ChatMediaRef>()
+            val progress = mutableListOf<AgentToolProgress>()
+            val result = AgentTools.execute("send_media", path("./render/film.mp4"), context(root, media::add, progress = progress::add))
+            assertTrue(result, result.startsWith("PROJECT_RESULT ") && result.contains("\"path\":\"render/film.mp4\""))
+            assertEquals("video/mp4" to film.length(), media.single().mediaType to media.single().bytes)
+            assertEquals(film, ChatMediaAccess.file(root.canonicalFile, media.single()))
+            assertEquals(listOf("render/film.mp4"), progress.single().producedFiles)
+            assertTrue(ChatMediaStore(root).ownerRefs("test-session").isEmpty())
+            film.renameTo(root.resolve("node_modules").apply { mkdirs() }.resolve("film.mp4"))
+            val hidden = AgentTools.execute("send_media", path("node_modules/film.mp4"), context(root, media::add))
+            assertTrue(hidden, hidden.startsWith("ERROR")); assertEquals(1, media.size)
         }
     }
 

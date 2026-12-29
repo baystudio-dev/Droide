@@ -122,6 +122,28 @@ class AgentChatMediaUiTest {
         assertTrue("Card width is bounded on a phone", bounds.width <= 340f * app.resources.displayMetrics.density + 1f)
     }
 
+    @Test fun aLinkedProjectFileCanBeOpenedAsSoonAsItAppears() {
+        val work = java.io.File(app.filesDir, "projects/linked-card").apply { mkdirs() }.canonicalFile
+        try {
+            val ref = com.baystudio.droide.core.ChatProjectFile.link("film.mp4", "video/mp4", 300L * 1024 * 1024)
+            mount { AgentMediaCard(ref, work) }
+            val waiting = app.getString(com.baystudio.droide.R.string.ui_project_file_not_there_yet)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(waiting).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("300 MiB (project file)").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Export film.mp4").assertIsEnabled()
+            compose.onNodeWithContentDescription("Open film.mp4").assertIsEnabled().performClick()
+            compose.waitForIdle()
+            assertNull(org.robolectric.Shadows.shadowOf(app).nextStartedActivity)
+            java.io.File(work, "film.mp4").writeBytes(ByteArray(2_048))
+            compose.onNodeWithContentDescription("Open film.mp4").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("2 KiB (project file)").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(waiting).assertDoesNotExist()
+            var opened: android.content.Intent? = null
+            compose.waitUntil(5_000) { opened = opened ?: org.robolectric.Shadows.shadowOf(app).nextStartedActivity; opened != null }
+            assertEquals("video/mp4", opened!!.type)
+        } finally { PathSecurity.deleteTreeNoFollow(work) }
+    }
+
     @Test fun assistantFileCardDoesNotChangeTheResponseCopyPayload() {
         state.bindMediaConversation(root, AgentChatConversationKey("droide", "s-copy-media"))
         val ref = import()

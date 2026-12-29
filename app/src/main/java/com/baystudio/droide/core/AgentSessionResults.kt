@@ -18,7 +18,7 @@ internal object AgentSessionResults {
              media: List<ChatMediaRef> = emptyList(), offset: Int = 0): AgentSessionResultPage {
         require(offset >= 0 && offset <= Int.MAX_VALUE - PAGE_SIZE)
         val candidates = sequence {
-            media.asReversed().forEach { yield(AgentSessionResult.Media(it)) }
+            media.asReversed().forEach { yield(card(it)) }
             suspend fun SequenceScope<AgentSessionResult>.changes(part: AgentStreamPart?) {
                 if (part?.state != AgentStreamPartState.COMPLETED) return
                 for (path in part.producedFiles.asReversed()) if (safePath(path)) {
@@ -31,13 +31,17 @@ internal object AgentSessionResults {
             live.asReversed().forEach { changes(it) }
             for (message in messages.asReversed()) {
                 if (message.role != "assistant") continue
-                message.media.asReversed().forEach { yield(AgentSessionResult.Media(it)) }
+                message.media.asReversed().forEach { yield(card(it)) }
                 changes(message.streamPart)
             }
         }
         val entries = candidates.distinctBy { it.key }.drop(offset).take(PAGE_SIZE + 1).toList()
         return AgentSessionResultPage(entries.take(PAGE_SIZE), entries.size > PAGE_SIZE)
     }
+
+    /** A linked project file keeps the file actions, such as Export. */
+    private fun card(ref: ChatMediaRef): AgentSessionResult =
+        if (ChatProjectFile.isLink(ref)) AgentSessionResult.File(ref.path, "", 0) else AgentSessionResult.Media(ref)
 
     fun safePath(path: String): Boolean = path.isNotBlank() && path.length <= 4096 &&
         !path.startsWith('/') && ':' !in path && '\\' !in path && path.none(Char::isISOControl) &&

@@ -35,9 +35,11 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.baystudio.droide.R
+import com.baystudio.droide.core.ChatMediaAccess
 import com.baystudio.droide.core.ChatMediaRef
 import com.baystudio.droide.core.ChatMediaStore
 import com.baystudio.droide.core.ChatMediaCleanup
+import com.baystudio.droide.core.ChatProjectFile
 import com.baystudio.droide.core.AgentService
 import com.baystudio.droide.core.AgentMessage
 import java.io.File
@@ -250,15 +252,21 @@ internal fun AgentMediaCard(ref: ChatMediaRef, workDir: File) {
     val scope = rememberWorkspaceCoroutineScope()
     var preview by remember(ref.id) { mutableStateOf(false) }
     var error by remember(ref.id) { mutableStateOf<String?>(null) }
-    val availability by rememberAgentMediaFile(workDir, ref)
+    val linked = ChatProjectFile.isLink(ref)
+    var checks by remember(ref.id) { mutableIntStateOf(0) }
+    val availability by rememberAgentMediaFile(workDir, ref, checks)
     val file = availability.file
     val available = file != null
+    // A linked file can appear or move later, so its buttons stay usable and look again.
+    val usable = available || linked
     val image = ref.mediaType.startsWith("image/")
     val video = ref.mediaType.startsWith("video/")
     fun open(share: Boolean = false) {
+        if (linked) checks++
         scope.launch {
             error = withContext(Dispatchers.IO) {
-                if (share) AgentChatMediaOpener.share(context.applicationContext, workDir, ref)
+                if (linked && ChatMediaAccess.file(workDir, ref) == null) null
+                else if (share) AgentChatMediaOpener.share(context.applicationContext, workDir, ref)
                 else AgentChatMediaOpener.open(context.applicationContext, workDir, ref)
             }
         }
@@ -268,13 +276,13 @@ internal fun AgentMediaCard(ref: ChatMediaRef, workDir: File) {
         Column(Modifier.padding(8.dp)) {
             if (image || video) Box(
                 Modifier.fillMaxWidth().height(160.dp).clip(MaterialTheme.shapes.extraSmall)
-                    .background(DroideColors.Background).clickable(enabled = available) {
-                        if (image) preview = true else open()
+                    .background(DroideColors.Background).clickable(enabled = usable) {
+                        if (image && available) preview = true else open()
                     }.semantics { contentDescription = if (video) "Open video ${ref.name}" else "Preview image ${ref.name}" },
                 contentAlignment = Alignment.Center,
             ) {
                 if (available && image) AsyncImage(
-                    model = agentMediaImageRequest(context, file!!, 256), contentDescription = ref.name,
+                    model = agentMediaImageRequest(context, file!!, 256, availability.version), contentDescription = ref.name,
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit, imageLoader = agentMediaImageLoader(context),
                 ) else Icon(if (video) Icons.Default.PlayCircle else Icons.Default.Image, null, Modifier.size(36.dp), tint = DroideColors.Muted)
             }
@@ -282,21 +290,22 @@ internal fun AgentMediaCard(ref: ChatMediaRef, workDir: File) {
                 if (!image && !video) Icon(Icons.Default.Description, null, Modifier.size(24.dp), tint = DroideColors.Muted)
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 6.dp)) {
                     Text(ref.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(agentMediaSize(ref.bytes), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                    val size = agentMediaSize(availability.bytes ?: ref.bytes)
+                    Text(if (linked) uiString(R.string.ui_x_project_file, size) else size, style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
                 }
-                IconButton(onClick = { open() }, enabled = available, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { open() }, enabled = usable, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.OpenInNew, uiString(R.string.ui_open_x, ref.name), Modifier.size(20.dp), tint = DroideColors.Muted)
                 }
-                IconButton(onClick = { open(share = true) }, enabled = available, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { open(share = true) }, enabled = usable, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Download, uiString(R.string.ui_export_x, ref.name), Modifier.size(20.dp), tint = DroideColors.Muted)
                 }
             }
-            if (!available && availability.loaded) Text(if (ref.expiresAt <= System.currentTimeMillis()) stringResource(R.string.ui_media_removed_after_7_days) else stringResource(R.string.ui_media_unavailable),
+            if (!available && availability.loaded) Text(if (linked) stringResource(R.string.ui_project_file_not_there_yet) else if (ref.expiresAt <= System.currentTimeMillis()) stringResource(R.string.ui_media_removed_after_7_days) else stringResource(R.string.ui_media_unavailable),
                 style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
             error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error) }
         }
     }
-    if (preview && available) AgentImagePreview(ref, file!!, onDismiss = { preview = false })
+    if (preview && available) AgentImagePreview(ref, file!!, availability.version, onDismiss = { preview = false })
 }
 
 @Composable
@@ -313,12 +322,17 @@ private fun AgentMediaThumbnail(ref: ChatMediaRef, workDir: File, modifier: Modi
     }
 }
 
-private data class AgentMediaAvailability(val file: File? = null, val loaded: Boolean = false)
+private data class AgentMediaAvailability(val file: File? = null, val loaded: Boolean = false, val bytes: Long? = null, val version: Long = 0)
 
 @Composable
-private fun rememberAgentMediaFile(workDir: File, ref: ChatMediaRef): State<AgentMediaAvailability> =
-    produceState(AgentMediaAvailability(), workDir, ref) {
-    value = AgentMediaAvailability(withContext(Dispatchers.IO) { runCatching { ChatMediaStore(workDir).file(ref) }.getOrNull() }, loaded = true)
+private fun rememberAgentMediaFile(workDir: File, ref: ChatMediaRef, checks: Int = 0): State<AgentMediaAvailability> =
+    produceState(AgentMediaAvailability(), workDir, ref, checks) {
+    value = withContext(Dispatchers.IO) {
+        val file = runCatching { ChatMediaAccess.file(workDir, ref) }.getOrNull()
+        if (file == null || !ChatProjectFile.isLink(ref)) AgentMediaAvailability(file, loaded = true)
+        else AgentMediaAvailability(file, loaded = true, bytes = file.length(), version = file.lastModified())
+    }
+    if (ChatProjectFile.isLink(ref)) return@produceState
     // One expiry timer only while visible; there is no polling, wake lock, or background decoder.
     val remaining = ref.expiresAt - System.currentTimeMillis()
     if (remaining > 0 && value.file != null) { delay(remaining); value = AgentMediaAvailability(loaded = true) }
@@ -335,9 +349,9 @@ internal fun agentMediaImageLoader(context: android.content.Context): coil.Image
             .diskCache(null).crossfade(false).build().also { AgentMediaImageLoader.instance = it }
     }
 
-internal fun agentMediaImageRequest(context: android.content.Context, file: File, pixels: Int): ImageRequest =
+internal fun agentMediaImageRequest(context: android.content.Context, file: File, pixels: Int, version: Long = 0): ImageRequest =
     ImageRequest.Builder(context.applicationContext).data(file).size(pixels.coerceIn(1, 1_024))
-        .memoryCacheKey("chat-media:${file.absolutePath}:${pixels.coerceIn(1, 1_024)}").diskCachePolicy(coil.request.CachePolicy.DISABLED).build()
+        .memoryCacheKey("chat-media:${file.absolutePath}:${pixels.coerceIn(1, 1_024)}" + if (version == 0L) "" else ":$version").diskCachePolicy(coil.request.CachePolicy.DISABLED).build()
 
 internal fun agentMediaSize(bytes: Long): String = when {
     bytes < 1_024 -> "$bytes B"
@@ -346,7 +360,7 @@ internal fun agentMediaSize(bytes: Long): String = when {
 }
 
 @Composable
-private fun AgentImagePreview(ref: ChatMediaRef, file: File, onDismiss: () -> Unit) {
+private fun AgentImagePreview(ref: ChatMediaRef, file: File, version: Long, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val height = (config.screenHeightDp - 48).coerceIn(160, 640).dp
@@ -357,7 +371,7 @@ private fun AgentImagePreview(ref: ChatMediaRef, file: File, onDismiss: () -> Un
                     Text(ref.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_image_preview)) }
                 }
-                AsyncImage(model = agentMediaImageRequest(context, file, 1_024), contentDescription = ref.name,
+                AsyncImage(model = agentMediaImageRequest(context, file, 1_024, version), contentDescription = ref.name,
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentScale = ContentScale.Fit, imageLoader = agentMediaImageLoader(context))
             }
         }
