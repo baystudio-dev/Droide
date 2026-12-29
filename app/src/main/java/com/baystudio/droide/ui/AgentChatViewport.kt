@@ -53,6 +53,8 @@ internal data class AgentChatPosition(
     val archivePart: Long? = null,
 )
 
+private const val MAX_SETTLE_FRAMES = 30
+
 /** This object belongs to the composition. Only [position] is saved outside it. */
 internal class AgentChatViewport(
     val listState: LazyListState,
@@ -83,6 +85,9 @@ internal class AgentChatViewport(
         if (active) { disclosureSettled = false; activeDisclosures.add(owner) } else activeDisclosures.remove(owner)
         disclosureMotions = activeDisclosures.size
     }
+    private class HeldRow(val key: Any, var index: Int, val offset: Int, val following: Boolean)
+    private var heldRow by mutableStateOf<HeldRow?>(null)
+    val holdsRow get() = heldRow != null
     var lastActivity = saved?.activity ?: activity
     var showDetails = saved?.showDetails ?: false
     var lastHeight = 0
@@ -113,6 +118,7 @@ internal class AgentChatViewport(
     fun beginDisclosure() {
         if (!ready) return
         cancelReturnToLatest()
+        heldRow = null
         following = false
         val info = listState.layoutInfo
         disclosureSettled = false
@@ -120,7 +126,51 @@ internal class AgentChatViewport(
         disclosureSpacePx = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(0)
     }
 
-    fun releaseDisclosure() { disclosureSpacePx = 0 }
+    /** For a row whose button also changes rows above it: that row, not the first visible one, stays in place. */
+    fun beginRowDisclosure(key: Any) {
+        val followed = following || heldRow?.following == true
+        beginDisclosure()
+        if (!ready) return
+        val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return
+        heldRow = HeldRow(key, row.index, row.offset, followed)
+    }
+
+    fun heldRowIndex(keys: List<String>, archiveBlocks: Int): Int? =
+        keys.indexOf(heldRow?.key).takeIf { it >= 0 }?.plus(archiveBlocks)
+
+    /** Runs before every layout of the change, so no frame shows the row displaced. It moves up only to fit its own
+     * details above the end of the list. */
+    fun pinHeldRow(index: Int? = heldRow?.index) {
+        val held = heldRow ?: return
+        if (index == null || dragging || listState.isScrollInProgress) { releaseHeldRow(); return }
+        held.index = index
+        val info = listState.layoutInfo
+        val height = info.visibleItemsInfo.firstOrNull { it.key == held.key }?.size ?: 0
+        val fitting = (info.viewportEndOffset - (disclosurePadding?.first ?: 0) - height).coerceAtLeast(0)
+        listState.requestScrollToItem(index, -minOf(held.offset, fitting))
+    }
+
+    /** New output ends a disclosure's motion early, but a size change already under way still finishes. */
+    suspend fun awaitSteadyTail() {
+        fun bottom() = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size }
+        var before = withFrameNanos { bottom() }
+        repeat(MAX_SETTLE_FRAMES) {
+            val now = withFrameNanos { bottom() }
+            if (now == before) return
+            before = now
+        }
+    }
+
+    /** A reader at the end of the chat did not leave it by opening the details there. */
+    fun releaseHeldRow() {
+        val held = heldRow ?: return
+        heldRow = null
+        if (!held.following || dragging || listState.isScrollInProgress) return
+        following = true
+        unread = 0
+    }
+
+    fun releaseDisclosure() { heldRow = null; disclosureSpacePx = 0 }
 
     // Take one measurement from the outgoing live row. Observing layoutInfo on
     // every scroll here would recompose the Markdown tree on every frame.
@@ -304,7 +354,12 @@ internal fun rememberAgentChatViewport(
     }
     val currentDetails by rememberUpdatedState(showDetails)
     val currentActivity by rememberUpdatedState(activity)
-    SideEffect { viewport.archiveParts = archiveParts }
+    // Resolve this here: equal references to a local function can hide a newer row list from the effect.
+    val heldIndex = if (viewport.holdsRow) viewport.heldRowIndex(restoreKeys(), archiveBlocks) else null
+    SideEffect {
+        viewport.archiveParts = archiveParts
+        viewport.pinHeldRow(heldIndex)
+    }
     DisposableEffect(owner, conversation, viewport) {
         onDispose {
             viewport.cancelReturnToLatest()
@@ -358,8 +413,13 @@ internal fun rememberAgentChatViewport(
         if (viewport.disclosureMotions == 0) {
             withFrameNanos { }
             withFrameNanos { }
+            viewport.awaitSteadyTail()
+            viewport.releaseHeldRow()
             viewport.settleDisclosure()
         }
+    }
+    LaunchedEffect(viewport, viewport.holdsRow) {
+        while (viewport.holdsRow) withFrameNanos { viewport.pinHeldRow() }
     }
     LaunchedEffect(owner, conversation, viewport) {
         var previous: ChatViewportObservation? = null

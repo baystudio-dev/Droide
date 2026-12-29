@@ -279,23 +279,117 @@ class AgentChatScrollWorkflowTest {
         screenshot("external-status-only-growth")
     }
 
-    @Test fun tailDisclosureAndKeyboardSizedViewportKeepComposerUsableWithoutForcingLatest() {
+    @Test fun tailDisclosureAndKeyboardSizedViewportKeepTheDetailsAndComposerUsable() {
         session(); mount()
         val part = AgentStreamPart("tail-tool", 1, AgentStreamPartKind.TOOL, AgentStreamPartState.COMPLETED,
             title = "read file", toolName = "read_file", output = "One\nTwo\nThree\nFour", detail = "Succeeded")
         statusState(AgentStreamState(runId = 9, status = AgentStreamState.Status.BUSY, parts = listOf(part)))
         latest()
-        val before = position()!!
         compose.onNodeWithContentDescription("Show stream details").performClick()
         compose.waitForIdle()
-        assertFalse(position()!!.following)
-        assertEquals(before.anchorKey, position()!!.anchorKey)
-        assertEquals(before.offset, position()!!.offset)
+        compose.onNodeWithContentDescription("Hide stream details").assertIsDisplayed()
+        compose.onNodeWithText("1/1 succeeded").assertIsDisplayed()
         compose.runOnIdle { height = 320.dp; fontScale = 1.3f }
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertIsDisplayed()
-        assertFalse(position()!!.following)
+        compose.onNodeWithContentDescription("Hide stream details").assertIsDisplayed()
         screenshot("short-viewport-flowing-tail")
+    }
+
+    private fun step(index: Int) = AgentMessage("assistant", "", streamPart = AgentStreamPart("step:$index", index,
+        AgentStreamPartKind.STEP, AgentStreamPartState.COMPLETED, title = "Step $index", detail = "Tools complete",
+        startedAtMs = 1L, endedAtMs = 2_000L))
+    private fun command(index: Int) = AgentStreamPart("tool:$index", index, AgentStreamPartKind.TOOL, AgentStreamPartState.COMPLETED,
+        title = "run command", toolName = "run_command", toolCallId = "call-number-$index", output = "One\nTwo", detail = "Succeeded",
+        startedAtMs = 1L, endedAtMs = 2_000L)
+    private fun workingHistory() = (1..14).flatMap { listOf(AgentMessage("assistant", "", streamPart = command(it)), step(it)) }
+    private val statusArrow = hasContentDescription("Show stream details") or hasContentDescription("Hide stream details")
+    private fun arrowTop() = compose.onNode(statusArrow).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+
+    /** Every frame counts: a row that leaves and comes back is still a jump for the reader. */
+    private fun toggleDetails(after: () -> Unit = {}): List<Float> {
+        compose.onNode(statusArrow).performClick()
+        val places = mutableListOf<Float>()
+        repeat(20) { frame ->
+            if (frame == 1) after()
+            compose.mainClock.advanceTimeByFrame()
+            places += arrowTop()
+        }
+        return places
+    }
+
+    private fun assertStatusArrowStays(before: Float, busyText: String, insert: () -> Unit) {
+        val opened = toggleDetails()
+        val room = compose.onNodeWithContentDescription("Agent conversation").fetchSemanticsNode().boundsInRoot
+        assertTrue("Details may only lift the arrow by their own height: $before -> $opened",
+            opened.all { it <= before + 1f && it >= before - 120f })
+        val held = opened.last()
+        for (round in 0..2) {
+            assertTrue("Hidden: $held", toggleDetails().all { kotlin.math.abs(it - held) <= 1f })
+            assertTrue("Shown: $held", toggleDetails().all { kotlin.math.abs(it - held) <= 1f })
+        }
+        val arriving = toggleDetails(insert)
+        assertTrue("A row arriving during the change: $held -> $arriving", arriving.all { kotlin.math.abs(it - held) <= 1f })
+        assertTrue(position()!!.following)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Scroll to latest activity").assertDoesNotExist()
+        assertTrue(compose.onNodeWithText(busyText).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.bottom <= room.bottom)
+    }
+
+    @Test fun openingRunDetailsKeepsTheTappedArrowInPlace() {
+        session(messages = workingHistory()); mount()
+        var state = AgentStreamState(runId = 9, sessionId = agent.currentSessionId.orEmpty(), modelId = "model",
+            status = AgentStreamState.Status.BUSY, modelActivity = AgentModelActivity.THINKING,
+            parts = (15..18).map(::command))
+        statusState(state); latest()
+        compose.mainClock.autoAdvance = false
+        assertStatusArrowStays(arrowTop(), "Thinking…") {
+            state = state.copy(parts = state.parts + command(19))
+            statusState(state)
+        }
+    }
+
+    @Test fun openingCliReasoningKeepsTheTappedArrowInPlace() {
+        session(); mount(); close()
+        val controller = ui.externalController
+        @Suppress("UNCHECKED_CAST") val states = ExternalAgentSessionController::class.java.getDeclaredField("states")
+            .apply { isAccessible = true }.get(controller) as MutableMap<String, ExternalAgentConversationState>
+        @Suppress("UNCHECKED_CAST") val run = ExternalAgentSessionController::class.java.getDeclaredField("activeRun\$delegate")
+            .apply { isAccessible = true }.get(controller) as MutableState<ExternalAgentActiveRun?>
+        compose.runOnIdle {
+            states["codex"] = ExternalAgentConversationState(sessionId = "external-reasoning", messages = workingHistory(),
+                streamParts = (15..18).map(::command), liveThought = "First thought\nSecond thought",
+                progress = ExternalAgentActivity(phase = AgentActivityKind.THINKING))
+            run.value = ExternalAgentActiveRun(31, "codex", "external-reasoning")
+            ui.backendId.value = "codex"
+        }
+        reopen(); latest()
+        compose.mainClock.autoAdvance = false
+        assertStatusArrowStays(arrowTop(), "Thinking…") {
+            states["codex"] = states.getValue("codex").let { it.copy(streamParts = it.streamParts + command(19)) }
+        }
+    }
+
+    @Test fun scrollingAwayDuringTheDetailsChangeEndsTheHold() {
+        session(messages = workingHistory()); mount()
+        statusState(AgentStreamState(runId = 9, sessionId = agent.currentSessionId.orEmpty(), modelId = "model",
+            status = AgentStreamState.Status.BUSY, modelActivity = AgentModelActivity.THINKING, parts = listOf(command(15))))
+        latest()
+        compose.mainClock.autoAdvance = false
+        compose.onNode(statusArrow).performClick()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithContentDescription("Agent conversation").performTouchInput {
+            down(center); repeat(6) { moveBy(androidx.compose.ui.geometry.Offset(0f, 40f)) }; up()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertFalse(position()!!.following)
+        val reading = position()!!
+        append(AgentMessage("assistant", "Later output"))
+        compose.waitForIdle()
+        assertEquals(reading.anchorKey, position()!!.anchorKey)
+        assertEquals(reading.offset, position()!!.offset)
     }
 
     @Test fun returningFromEditorRestoresTheExactHistoryAnchorAndOffset() {

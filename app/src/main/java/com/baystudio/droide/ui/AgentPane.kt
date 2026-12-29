@@ -790,7 +790,10 @@ fun AgentPane(
                         // A single status follows the last activity in the same scroll owner.
                         // It never pins to the composer or requests a scroll on status updates.
                         if (showActivityTail) item(key = activityTailKey) {
-                            CompositionLocalProvider(LocalAgentStatusDetailMaxHeight provides statusDetailMaxHeight) {
+                            // Its arrow also shows or hides step rows across the whole conversation.
+                            val holdStatus = remember(chatViewport, activityTailKey) { { chatViewport.beginRowDisclosure(activityTailKey) } }
+                            CompositionLocalProvider(LocalAgentStatusDetailMaxHeight provides statusDetailMaxHeight,
+                                LocalAgentDisclosureStarted provides holdStatus) {
                     if (nativeTail) {
                         AgentStreamRunHeader(
                             state = streamState,
