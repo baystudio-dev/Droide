@@ -37,10 +37,10 @@ object DroideCli {
                 } else withScriptOptions(plan, f, rel)
                 Result.Run(configured)
             }
-            "pkg", "plugin", "runtime", "process", "file", "ide" -> {
+            "pkg", "plugin", "runtime", "process", "file", "ide", "send" -> {
                 Result.Pkg(argv)
             }
-            else -> Result.Err("unknown command: ${argv[0]} (open|run|pkg|plugin|runtime|process|file|ide)")
+            else -> Result.Err("unknown command: ${argv[0]} (open|run|pkg|plugin|runtime|process|file|ide|send)")
         }
     }
 

@@ -482,16 +482,26 @@ class WorkspaceAgentPluginHost internal constructor(
                 // The RPC reader never decodes images or copies files. One bounded IO consumer owns that work.
                 val mediaOutput = Channel<JsonObject>(4)
                 val mediaRetention = AcpMediaOutputRetention(onFirstMediaImported)
-                var mediaCount = 0
-                var encodedImageChars = 0L
+                val turnMedia = AcpTurnMedia()
                 val mediaConsumer = scope.async(Dispatchers.IO) {
                     for (block in mediaOutput) {
+                        var shown = false
                         try {
-                            readMediaOutput(block, store, owner, session, mediaRetention::imported)?.let { onEvent(WorkspaceAgentEvent.Media(it)) }
+                            readMediaOutput(block, store, owner, session, mediaRetention::imported)?.let { onEvent(WorkspaceAgentEvent.Media(it)); shown = true }
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { onEvent(WorkspaceAgentEvent.Status("CLI media output was unavailable or exceeded the supported limit.")) }
+                        finally { turnMedia.done(block, shown) }
                     }
                 }
+                fun showMedia(block: JsonObject) {
+                    val admitted = turnMedia.admit(block)
+                    if (admitted && mediaOutput.trySend(block).isSuccess) return
+                    if (admitted) turnMedia.done(block, shown = false)
+                    if (turnMedia.firstNotice()) onEvent(WorkspaceAgentEvent.Status("Additional CLI media was skipped to protect device memory."))
+                }
+                val chatFiles = AcpChatFiles(projectRoot, store, owner, editable = mode == WorkspaceAgentMode.EDIT, turnMedia,
+                    readable = { relative -> readableInChat(relative, session) }, retained = mediaRetention::imported,
+                    publish = { onEvent(WorkspaceAgentEvent.Media(it)) })
                 val terminalTools = mutableMapOf<String, List<String>>()
                 val updateListener: (JsonObject) -> Unit = listener@{ update ->
                     when (update["sessionUpdate"]?.jsonPrimitive?.contentOrNull) {
@@ -502,22 +512,14 @@ class WorkspaceAgentPluginHost internal constructor(
                                 streamed.append(separator).append(it)
                                 onEvent(WorkspaceAgentEvent.Text(if (separator.isEmpty()) it else separator + it))
                             }
-                            AcpChatMedia.typedOutput(update["content"])?.let { block ->
-                                val imageChars = if ((block["type"] as? JsonPrimitive)?.contentOrNull == "image")
-                                    (block["data"] as? JsonPrimitive)?.contentOrNull?.length?.toLong() ?: Long.MAX_VALUE else 0L
-                                val encodedBudget = (VisionSupport.MAX_TOTAL_BYTES + 2) / 3 * 4
-                                if (mediaCount < 4 && imageChars <= (VisionSupport.MAX_IMAGE_BYTES + 2) / 3 * 4 &&
-                                    imageChars <= encodedBudget - encodedImageChars && mediaOutput.trySend(block).isSuccess) {
-                                    mediaCount++; encodedImageChars += imageChars
-                                }
-                                else onEvent(WorkspaceAgentEvent.Status("Additional CLI media was skipped to protect device memory."))
-                            }
+                            AcpChatMedia.typedOutput(update["content"])?.let(turnMedia::fromMessage)?.let(::showMedia)
                         }
                         "agent_thought_chunk" -> extractContentText(update["content"])?.let {
                             val separator = thoughtBoundary.prefix(messageId(update), it)
                             onEvent(WorkspaceAgentEvent.Thought(if (separator.isEmpty()) it else separator + it))
                         }
                         "tool_call", "tool_call_update" -> {
+                            turnMedia.fromTool(update).forEach(::showMedia)
                             val decoded = WorkspaceAgentEvent.Tool.fromAcp(update, session.rpc::terminalPreview)
                             val event = decoded.copy(update = decoded.update?.withWorkspacePaths(session.mapper))
                             val patch = event.update
@@ -579,7 +581,7 @@ class WorkspaceAgentPluginHost internal constructor(
                                     session.steering.end(turnGeneration)
                                     attachmentAccess?.close()
                                     session.rpc.cancelTurn(session.sessionId, activeEpoch)
-                                }) { session.rpc.admitBrowserTurn(activeEpoch, mode) }
+                                }) { session.rpc.admitBrowserTurn(activeEpoch, mode, chatFiles) }
                             }
                         },
                     )
@@ -901,15 +903,16 @@ class WorkspaceAgentPluginHost internal constructor(
 
     private suspend fun readMediaOutput(block: JsonObject, store: ChatMediaStore, owner: String,
                                         session: LiveSession, onImported: suspend (ChatMediaRef) -> Unit): ChatMediaRef? {
-        return AcpMediaOutputImporter.read(block, store, owner, session.mapper, workspaceIo, authorizeRead = { relative ->
-            PermissionApprovalGate.approved(
-                permissions = permissions, approvals = approvals, action = "read", resource = relative,
-                permissionScope = EXTERNAL_ACP_PERMISSION_SCOPE, kind = "agent_media_read",
-                summary = "Show agent file in chat", detail = relative,
-                provenance = AgentRequestProvenance.primary(session.sessionId), approvalSessionId = session.approvalSessionId,
-            )
-        }, onImported = onImported)
+        return AcpMediaOutputImporter.read(block, store, owner, session.mapper, workspaceIo, authorizeRead = { relative -> readableInChat(relative, session) },
+            onImported = onImported)
     }
+
+    private suspend fun readableInChat(relative: String, session: LiveSession): Boolean = PermissionApprovalGate.approved(
+        permissions = permissions, approvals = approvals, action = "read", resource = relative,
+        permissionScope = EXTERNAL_ACP_PERMISSION_SCOPE, kind = "agent_media_read",
+        summary = "Show agent file in chat", detail = relative,
+        provenance = AgentRequestProvenance.primary(session.sessionId), approvalSessionId = session.approvalSessionId,
+    )
 
     private data class ReconcileCandidate(
         val relativePath: String,
@@ -1649,9 +1652,9 @@ internal class AcpNdjsonConnection(
     }
 
     @Synchronized
-    fun admitBrowserTurn(epoch: Long, mode: WorkspaceAgentMode) {
+    fun admitBrowserTurn(epoch: Long, mode: WorkspaceAgentMode, files: AcpChatFiles? = null) {
         requireTurn(epoch)
-        browserSession.begin(checkNotNull(sessionId), mode)
+        browserSession.begin(checkNotNull(sessionId), mode, files)
     }
 
     @Synchronized

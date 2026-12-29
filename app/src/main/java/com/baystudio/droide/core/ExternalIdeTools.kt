@@ -94,11 +94,14 @@ internal class ExternalIdeTools(
         // Storage and theme calls take the prompt's mode; a Plan or Ask turn cannot change either.
         val bound = setOf("droide_storage", "droide_theme")
         return object : ExternalIdeToolRegistry.Provider {
-            override val definitions get() = base.definitions
+            override val definitions get() = if (copy != null && permissions.toolAllowed("send_media"))
+                JsonArray(base.definitions + AcpChatFiles.definition) else base.definitions
             override val workingFiles get() = copy
+            override val prompting get() = session.prompting
             override fun close() = session.close()
             override suspend fun call(name: String, arguments: JsonObject): String {
                 if (copy != null && name in WORKING_COPY_TOOLS) return this@ExternalIdeTools.callIn(copy, name, arguments)
+                if (copy != null && name == AcpChatFiles.TOOL) return session.use { turn, _ -> sendFile(copy, arguments, turn) }
                 if (name !in bound) return base.call(name, arguments)
                 return session.use { turn, _ ->
                     if (name == "droide_storage") turn.grants.onRevoke(releaseAcpStorage)
@@ -110,9 +113,19 @@ internal class ExternalIdeTools(
             // lolos, nang HP ambyar. Lek sampek ilang maneh, tak sambatno nang grup sak RT.
             // Browser screenshots reach the client as images only through callResult.
             override suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult =
-                if (name in bound || name in WORKING_COPY_TOOLS) ExternalIdeToolResult(call(name, arguments)) else base.callResult(name, arguments)
+                if (name in bound || name in WORKING_COPY_TOOLS || name == AcpChatFiles.TOOL) ExternalIdeToolResult(call(name, arguments)) else base.callResult(name, arguments)
         }
     }
+
+    private suspend fun sendFile(copy: FileRepository, arguments: JsonObject, turn: AcpBrowserSession.Turn): String =
+        withContext(Dispatchers.IO) {
+            checkCurrent()
+            check(permissions.toolAllowed("send_media")) { "IDE tool is disabled by the current capability policy" }
+            AgentPluginJsonSchema.requireValid(AcpChatFiles.definition.getValue("inputSchema").jsonObject, arguments)
+            val (from, target) = locate(copy, arguments)
+            checkNotNull(turn.files) { "This connection cannot show files in chat" }
+                .send(from.root, path(target, from = from), arguments["reference_only"]?.jsonPrimitive?.boolean == true)
+        }
 
     override suspend fun call(name: String, arguments: JsonObject) = execute(name, arguments, null)
 

@@ -497,7 +497,7 @@ class SqlitePluginConversationHistory(
 
     private fun saveMedia(db: SQLiteDatabase, id: String, logical: Int, media: List<ChatMediaRef>) {
         if (media.isEmpty()) return
-        require(media.size <= 4) { "Too many plugin media items" }
+        require(media.size <= AcpTurnMedia.MAX_ITEMS) { "Too many plugin media items" }
         db.insertOrThrow("message_media", null, ContentValues().apply {
             put("conversation_id", id); put("logical_ordinal", logical)
             put("refs", mediaJson.encodeToString(ListSerializer(ChatMediaRef.serializer()), media))

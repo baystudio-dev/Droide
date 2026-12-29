@@ -26,6 +26,14 @@ Stopping a CLI, closing Droide or losing the process while project files are bei
 
 A file that is still being written, such as the log of a running server, no longer stops a connection or a synchronization. It waits for a later synchronization, the other files continue, and Droide names the files that are waiting.
 
+## Files from a CLI in the chat
+
+A CLI in chat can show a finished file to the user, such as an image, a video, a document, an archive or an APK. Droide offers the MCP tool `droide_send_file` with a `path` in the CLI's working copy to every CLI that loads MCP tools. A CLI without MCP support can run `droide send <file>` in its working folder. Both need an active prompt and put the file only in that conversation. The card has the same buttons as a file from the built-in agent.
+
+Files up to 64 MiB are copied at once, before synchronization, and kept for seven days. Larger files are linked to the project file, so a video of several hundred MiB takes no extra space. A link opens after the changes of that reply are saved to the project, and it always uses the current file at that path. A Plan turn saves no files, so it can link only files that the project already has. One reply shows up to 16 files. The CLI's read permission applies; hidden files, credentials and files outside the project are refused.
+
+Images that a tool of the CLI produces, such as a screenshot or a chart, appear in the chat as well, up to eight per reply. Images that a tool only reads do not. Links and images in the CLI's own message work as before.
+
 ## Questions from a CLI
 
 A CLI can ask for a decision while it works. Droide advertises form elicitation from the Agent Client Protocol, and any CLI or adapter that sends `elicitation/create` gets the same question panel as the built-in agent. The panel shows one question at a time with its options, a field for your own answer, and the required fields of the request. **Skip** declines the request. Stopping the turn, closing the connection or a withdrawal by the CLI closes the question. Fields the CLI marks as secret are hidden while you type and are not kept in the chat. Requests that open a web address instead of a form are not advertised.

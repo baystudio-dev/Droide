@@ -26,17 +26,19 @@ internal class AcpBrowserSession(parent: Job) {
         }
     }
 
-    class Turn(val sessionId: String, val mode: WorkspaceAgentMode, val grants: Grants) {
+    class Turn(val sessionId: String, val mode: WorkspaceAgentMode, val grants: Grants, val files: AcpChatFiles? = null) {
         val owner get() = grants.id
         val job = Job(grants.job)
     }
 
-    @Synchronized fun begin(sessionId: String, mode: WorkspaceAgentMode) {
+    val prompting: Boolean get() = active != null
+
+    @Synchronized fun begin(sessionId: String, mode: WorkspaceAgentMode, files: AcpChatFiles? = null) {
         end()
         if (!attached) return
         check(lifetime.isActive) { "ACP connection is closed" }
         if (grants != null && (grants?.mode != mode || grants?.sessionId != sessionId)) revoke()
-        active = Turn(sessionId, mode, grants ?: Grants(sessionId, mode, lifetime).also { grants = it })
+        active = Turn(sessionId, mode, grants ?: Grants(sessionId, mode, lifetime).also { grants = it }, files)
     }
 
     @Synchronized fun end() {

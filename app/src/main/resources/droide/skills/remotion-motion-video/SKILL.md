@@ -66,6 +66,7 @@ Detail: `references/beat-sync.md`, `references/audio.md`.
 - Folder di luar proyek (Chromium, log) = `$WORK_DIR`, default `${TMPDIR:-/tmp}/remotion-video`. Tanpa path agent hardcode. Hentikan proses lewat **PID**, jangan `pkill -f`.
 - Uji: `STILL_FRAME=n` di frame kunci → `FRAMES=0-89` → render penuh `COMP=<Id> bash scripts/render.sh out/<nama>.mp4` (chrome-headless-shell + `--gl=egl` + flag chromium, sudah di skrip).
 - QA wajib: `bash scripts/qa.sh out/<nama>.mp4 <frame-cut…>` → cek ffprobe (fps, ukuran, frame), loudness, frame hitam/beku, contact sheet, frame tiap cut. Checklist: `references/qa-checklist.md`.
+- Kirim hasil akhir ke chat: `send_media` (agen bawaan) atau `droide_send_file` / `droide send out/<nama>.mp4` (agen CLI). Ukuran bebas; video besar ditautkan ke file proyek, jadi jangan dipindah atau dihapus.
 
 ## Aturan keras
 

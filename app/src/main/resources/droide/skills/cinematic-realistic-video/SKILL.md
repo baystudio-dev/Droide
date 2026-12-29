@@ -86,6 +86,7 @@ WAV 48 kHz stereo prosedural; master ≈ −16 LUFS, true peak ≤ −0.8 dBFS; 
 - Chromium: cek binary yang ada → jika belum ada, **minta izin** → `bash scripts/setup-chromium.sh` (unduh `chrome-headless-shell` dari Chrome for Testing, ±190 MB) → verifikasi `--version` → pakai `--browser-executable` + `--gl=egl` + `--chromium-flags='{"enable-unsafe-swiftshader":true,"disable-gpu-sandbox":true}'`. Detail & troubleshooting: `references/chromium-setup.md`, skrip: `templates/setup-chromium.sh`, `templates/render.sh`.
 - Render DOM-only: `--concurrency=4`, `--crf=16`, `--codec=h264 --audio-codec=aac --audio-bitrate=320k`. Jangan jalankan proses berat lain bersamaan.
 - QA wajib: `ffprobe` (720 f, 24.000 s, 1920×1080, 30/1, h264 High, AAC 48 kHz stereo), `ebur128`, contact sheet 16–18 titik, periksa frame cut/transisi & fade. Checklist: `references/checklist.md`.
+- Kirim hasil akhir ke chat: `send_media` (agen bawaan) atau `droide_send_file` / `droide send <file>` (agen CLI). Ukuran bebas; video besar ditautkan ke file proyek, jadi jangan dipindah atau dihapus.
 
 ## Aturan keras
 

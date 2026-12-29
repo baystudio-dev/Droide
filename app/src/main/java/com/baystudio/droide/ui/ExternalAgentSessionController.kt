@@ -2,6 +2,7 @@ package com.baystudio.droide.ui
 
 import android.content.Context
 import com.baystudio.droide.core.AcpPromptTurn
+import com.baystudio.droide.core.AcpTurnMedia
 import com.baystudio.droide.core.AgentTimeoutPolicy
 import com.baystudio.droide.core.OwnedDevelopmentOperation
 import com.baystudio.droide.core.ApplicationWorkAdmission
@@ -1214,7 +1215,7 @@ internal class ExternalAgentSessionController(
                 if (history != null) { pendingBinding = event.sessionId to event.value.currentModelId; checkpointSoon(runId, agentId) }
             }
             is WorkspaceAgentEvent.Thought -> appendLivePreview(runId, agentId, event.text, thought = true)
-            is WorkspaceAgentEvent.Media -> if (current.liveMedia.size < 4 && current.liveMedia.none { it.id == event.ref.id }) {
+            is WorkspaceAgentEvent.Media -> if (current.liveMedia.size < AcpTurnMedia.MAX_ITEMS && current.liveMedia.none { it.id == event.ref.id }) {
                 states[agentId] = current.copy(liveMedia = current.liveMedia + event.ref)
             }
         }

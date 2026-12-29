@@ -29,9 +29,8 @@ internal object AgentWorkflowTemplates {
             Diagnose an actual missing dependency before installing it. Preserve signing credentials and
             existing build settings. Do not publish or deploy merely because a build was requested.
             Verify command completion and the resulting artifacts; report exact project-relative output
-            paths. On the built-in agent, use send_media with reference_only=true to register large build
-            outputs in /results without copying them. Use a normal attachment for supported small files when
-            requested. External agents use their available file/media tools or direct Explorer export.
+            paths. When the user wants the files, show them in chat with send_media, or droide_send_file in an
+            external agent. Large build outputs are linked to the project file without copying them.
             After two unsuccessful attempts at the same failure, report its cause/evidence and next step.
         """),
     )

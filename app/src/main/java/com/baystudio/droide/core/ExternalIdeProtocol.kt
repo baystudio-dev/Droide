@@ -43,6 +43,14 @@ internal object ExternalIdeProtocol {
         }
     }
 
+    /** The terminal form of [AcpChatFiles.TOOL], for a chat CLI without MCP tools. */
+    suspend fun send(workspaceId: String?, args: List<String>, directory: File?): DroideCliExecutionResult {
+        require(args.size == 1 && args[0].isNotBlank() && !args[0].startsWith("-")) { "Usage: droide send <file>" }
+        val given = File(args[0])
+        val file = if (given.isAbsolute || directory == null) given else File(directory, args[0])
+        return cli(workspaceId, listOf("call", AcpChatFiles.TOOL, buildJsonObject { put("path", file.normalize().path) }.toString()), directory)
+    }
+
     suspend fun rpc(workspaceId: String?, token: String, text: String): String {
         val request = try { parse(text) } catch (_: Exception) { return error(JsonNull, -32700, "Invalid bounded JSON request") }
         val id = request["id"]
@@ -123,6 +131,7 @@ internal object ExternalIdeProtocol {
     val usage = "Usage: droide ide tools | droide ide call <tool-name> '<JSON arguments>' | droide ide mcp-config\n" +
         "IDE tools include live buffers, search, instructions and language analysis. droide_toolchain prepares build dependencies with installation/license approval in Droide. " +
         "When advertised, droide_storage accesses Android shared files directly, outside project review and Undo; start with operation=status. " +
+        "In a Droide chat, droide send <file> shows a finished file to the user. " +
         "mcp-config prints a stdio MCP configuration for this open workspace; reconnect after closing/reopening it. " +
         "Existing CLI files/configuration are not modified."
 }

@@ -20,6 +20,8 @@ internal object ExternalIdeToolRegistry {
         suspend fun call(name: String, arguments: JsonObject): String
         /** The copy of the project that a chat CLI edits; its changes reach the project after review. */
         val workingFiles: FileRepository? get() = null
+        /** Whether the chat CLI of this connection is answering a prompt now. */
+        val prompting: Boolean get() = false
         suspend fun callIn(copy: FileRepository, name: String, arguments: JsonObject): String = call(name, arguments)
         /** MCP clients receive images as content blocks; text-only callers keep using call. */
         suspend fun callResult(name: String, arguments: JsonObject): ExternalIdeToolResult = ExternalIdeToolResult(call(name, arguments))
@@ -89,6 +91,7 @@ internal object ExternalIdeToolRegistry {
 
     /** Transfers and interactive consent may outlive an observation timeout. Disconnect and owner cancellation still apply. */
     suspend fun call(workspaceId: String?, token: String, name: String, args: JsonObject, directory: File? = null): String {
+        if (name == AcpChatFiles.TOOL) return useBound(workspaceId, chatConnection(workspaceId, directory), false) { it.call(name, args) }
         val copy = directory?.let { workingCopy(workspaceId, it) }
         return useBound(workspaceId, token, bounded(name)) { if (copy == null) it.call(name, args) else it.callIn(copy, name, args) }
     }
@@ -98,10 +101,20 @@ internal object ExternalIdeToolRegistry {
         synchronized(entries) { entries[workspaceId]?.connections?.values?.mapNotNull { it.provider.workingFiles } }.orEmpty()
             .firstOrNull { runCatching { PathSecurity.contains(it.root, directory) }.getOrDefault(false) }
 
+    /** A file from the terminal command goes only to the chat whose CLI started that command. */
+    private fun chatConnection(workspaceId: String?, directory: File?): String {
+        val chats = synchronized(entries) { entries[workspaceId]?.connections?.values?.toList() }.orEmpty().filter { entry ->
+            val copy = entry.provider.workingFiles
+            directory != null && copy != null && runCatching { PathSecurity.contains(copy.root, directory) }.getOrDefault(false)
+        }
+        return (chats.firstOrNull { it.provider.prompting } ?: chats.firstOrNull())?.binding?.token
+            ?: throw IllegalArgumentException("Files are sent from the working folder of a CLI in a Droide chat")
+    }
+
     suspend fun callResult(workspaceId: String?, token: String, name: String, args: JsonObject): ExternalIdeToolResult =
         useBound(workspaceId, token, bounded(name)) { it.callResult(name, args) }
 
-    private fun bounded(name: String) = name !in setOf("droide_toolchain", AcpBrowserTool.NAME, "droide_storage", "droide_skill")
+    private fun bounded(name: String) = name !in setOf("droide_toolchain", AcpBrowserTool.NAME, "droide_storage", "droide_skill", AcpChatFiles.TOOL)
 
     private suspend fun <T> useBound(workspaceId: String?, token: String?, bounded: Boolean,
         action: suspend (Provider) -> T): T = coroutineScope {

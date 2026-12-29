@@ -64,6 +64,8 @@ internal interface AgentWorkspaceIo {
     suspend fun prepareTextProjection(path: String, canonical: StreamFileVersion): AcpTextProjection? = null
     suspend fun pull(path: String, output: File)
     /** Typed media is streamed from the execution workspace, never substituted with source bytes. */
+    /** The size of a file that can be linked to the project, or null where only a copy is possible. */
+    suspend fun mediaBytes(path: String): Long? = null
     suspend fun openMedia(path: String): java.io.InputStream = error("This workspace cannot stream media outputs")
     suspend fun push(input: File, path: String)
     suspend fun requireNewPath(path: String): Unit = error("This workspace cannot publish a new attachment")
@@ -234,6 +236,10 @@ internal class LocalAgentWorkspaceProcessHost private constructor(
             requirePath(path)
             AgentWorkspaceArtifacts.pull(mirror.directory, executionFile(path), output)
             Unit
+        }
+        override suspend fun mediaBytes(path: String): Long = mirror.withExecutionRead {
+            requirePath(path)
+            AgentWorkspaceArtifacts.requireRegular(mirror.directory, executionFile(path)).size()
         }
         override suspend fun openMedia(path: String): java.io.InputStream =
             AgentWorkspaceMediaInput.openAdmitted(mirror.directory, executionFile(path)) { open ->

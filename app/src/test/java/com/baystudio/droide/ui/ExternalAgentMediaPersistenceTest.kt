@@ -47,6 +47,7 @@ class ExternalAgentMediaPersistenceTest {
         var allowsMedia = true
         var calls = 0
         var outgoing = false
+        var extra: List<ChatMediaRef> = emptyList()
         var gate: CompletableDeferred<Unit>? = null
         val started = CompletableDeferred<Unit>()
         val received = mutableListOf<List<ChatMediaRef>>()
@@ -63,6 +64,7 @@ class ExternalAgentMediaPersistenceTest {
             onEvent(WorkspaceAgentEvent.SessionBound(nativeId))
             onEvent(WorkspaceAgentEvent.Configuration(nativeId, WorkspaceAgentSessionConfiguration()))
             if (outgoing) onEvent(WorkspaceAgentEvent.Media(attachment(checkNotNull(mediaOwnerId))))
+            extra.forEach { onEvent(WorkspaceAgentEvent.Media(it)) }
             onEvent(WorkspaceAgentEvent.Text("Answer")); started.complete(Unit)
             gate?.await()
             return WorkspaceAgentTurnResult(agentId, nativeId, "Answer", "end_turn", emptyList(), emptyList())
@@ -110,6 +112,19 @@ class ExternalAgentMediaPersistenceTest {
         stores.last().delete(id)
         assertTrue(media.ownerRefs(id).isEmpty())
         assertNull(media.file(ref)); assertArrayEquals(png, source.readBytes())
+    }
+
+    @Test fun aReplyWithManyLinkedFilesSurvivesRestartAndDeletionKeepsTheFiles() = fixture { scope ->
+        val film = File(root, "film.mp4").apply { writeBytes(png) }
+        val links = List(AcpTurnMedia.MAX_ITEMS + 1) { ChatProjectFile.link("film.mp4", "video/mp4", png.size.toLong()) }
+        val store = history(); val host = Backend().apply { extra = links }
+        val controller = ExternalAgentSessionController(scope, history = store, workDir = root)
+        assertTrue(controller.submit(host, spec, "Make a video", WorkspaceAgentMode.EDIT)); controller.idle()
+        val id = controller[spec.id].historyId!!
+        controller.close()
+        assertEquals(links.take(AcpTurnMedia.MAX_ITEMS), history().load(id)!!.messages.last().media)
+        stores.last().delete(id)
+        assertArrayEquals(png, film.readBytes())
     }
 
     @Test fun queuedMediaIsSentIntoTheSameConversationAndNativeSessionAfterCurrentTurn() = fixture { scope ->

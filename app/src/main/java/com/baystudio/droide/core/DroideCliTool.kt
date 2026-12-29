@@ -48,6 +48,7 @@ class DroideCliTool(
                 "file" -> handleFile(args.drop(1))
                 "attachment" -> success(AcpAttachmentAccess.execute(boundWorkspaceId, args.drop(1)))
                 "ide" -> ExternalIdeProtocol.cli(boundWorkspaceId, args.drop(1), directory)
+                "send" -> ExternalIdeProtocol.send(boundWorkspaceId, args.drop(1), directory)
                 "run" -> failure(DroideCliExitCode.USAGE,
                     "The terminal CLI has no file runner. Use IDE Run/ide run_file, or the installed runtime command (for example: python3 hello.py). Check/install the runtime through Extensions first.")
                 else -> usageResult()
@@ -259,6 +260,7 @@ class DroideCliTool(
           droide process [list|status session-id|stop session-id|port port-number]
           droide file permissions workspace-relative-path
           droide ide [tools|call tool-name JSON|mcp-config]
+          droide send file (from a CLI in a Droide chat)
           droide --help
         Packages: search, info, install, upgrade, downgrade, use, list, status, health, repair, uninstall.
         list shows installed receipts; search discovers catalog entries; status observes the current transaction.

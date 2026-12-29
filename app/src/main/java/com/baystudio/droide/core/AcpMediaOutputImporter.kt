@@ -27,13 +27,16 @@ internal object AcpMediaOutputImporter {
                     } else if (!AgentWorkspacePathPolicy.visible(relative) || !authorizeRead(relative)) null else {
                         val mime = (block["mimeType"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "application/octet-stream"
                         val name = (block["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: file.name
-                        workspaceIo.openMedia(mapper.localRelativeToRemote(relative)).use { store.import(owner, name, mime, it) }
+                        val remote = mapper.localRelativeToRemote(relative)
+                        val bytes = workspaceIo.mediaBytes(remote)
+                        if (bytes != null && bytes > 0L && !store.accepts(bytes)) ChatProjectFile.link(relative, mime, bytes)
+                        else workspaceIo.openMedia(remote).use { store.import(owner, name, mime, it) }
                     }
                 }
             }
             else -> null
         }
-        if (imported != null) onImported(imported)
+        if (imported != null && !ChatProjectFile.isLink(imported)) onImported(imported)
         return imported
     }
 }
