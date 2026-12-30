@@ -177,6 +177,9 @@ def verify_apk(root, build, engine, sdk, signing, fdroid_candidate=False, native
                 libraries[name] = sha(data)
         libraries.update(verify_native(root, build, archive, native_source))
         asset_count = verify_assets(root, archive, fdroid_candidate, native_source)
+        require("assets/art-profile/baseline.prof" in names and
+                archive.read("assets/art-profile/baseline.prof").startswith(b"pro\x00015\x00"),
+                "Android 15+ startup profile is missing or has another format")
         if signing == "unsigned":
             require(not any(re.fullmatch(r"META-INF/[^/]+\.(SF|RSA|DSA|EC)", name, re.I) for name in names),
                     "Unsigned output unexpectedly contains signing material")

@@ -1,5 +1,7 @@
 import java.net.URI
 import java.io.File
+import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -410,6 +412,20 @@ android {
     }
 }
 
+abstract class EmbedStartupProfile : DefaultTask() {
+    @get:InputDirectory abstract val dexMetadata: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction fun embed() {
+        val source = dexMetadata.get().asFile
+        val archive = Properties().apply { File(source, "dex-metadata-map.properties").inputStream().use(::load) }.getProperty("31")
+        val profile = ZipFile(File(source, archive)).use { zip ->
+            zip.getInputStream(zip.getEntry("primary.prof")).use { it.readBytes() }
+        }
+        output.file("art-profile/baseline.prof").get().asFile.apply { parentFile.mkdirs() }.writeBytes(profile)
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -704,6 +720,14 @@ if (sourceRelease) {
             "--signing", if (hasReleaseSigning) "signed" else "unsigned")
         if (fdroidDistribution) args("--fdroid-candidate", "--native-source", requireNotNull(fdroidNativeDirectory))
         outputs.upToDateWhen { false }
+    }
+    // Android 15+ compiles startup code during installation only from this APK path and profile format.
+    val embedStartupProfile = tasks.register<EmbedStartupProfile>("embedStartupProfile") {
+        dependsOn("compileReleaseArtProfile")
+        dexMetadata.set(layout.buildDirectory.dir("intermediates/dex_metadata_directory/release/compileReleaseArtProfile"))
+    }
+    androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+        requireNotNull(variant.sources.assets).addGeneratedSourceDirectory(embedStartupProfile, EmbedStartupProfile::output)
     }
     tasks.register("assembleSourceRelease") {
         group = "build"

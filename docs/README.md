@@ -22,6 +22,7 @@ Generated build output, backup archives and signing credentials are not reposito
 - [Build lanes and dependencies](DEVELOPMENT.md)
 - [Test strategy and verification](TESTING.md)
 - [F-Droid source export, build and updates](distribution/fdroid.md)
+- [Startup profile](distribution/startup-profile.md)
 
 ## Workbench and application
 
