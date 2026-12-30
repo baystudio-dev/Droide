@@ -85,6 +85,7 @@ Generated build output, backup archives and signing credentials are not reposito
 
 ## Release assets and evidence
 
+- [Droide 1.03.22 faster start after an update and faster first connection for CLI agents](releases/1.03.22.md)
 - [Droide 1.03.21 questions from CLI agents, theme code colors and steadier synchronization](releases/1.03.21.md)
 - [Droide 1.03.20 safer folder cleanup, agent tools, attachments and terminal fixes](releases/1.03.20.md)
 - [Droide 1.03.19 steadier agent, editor colors, Luau and more free storage](releases/1.03.19.md)

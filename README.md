@@ -81,7 +81,7 @@ The first Ubuntu download is approximately 30 MB and comes from Canonical after 
 
 For Android storage, see the [shared-file and Android Files guide](docs/releases/1.02.md#changes). Shared-file access requires Android 11 or newer and an explicit permission grant. Android 10 supports the file picker and export workflows.
 
-Install the latest official APK over your existing GitHub build to keep your projects and app data. The release page includes the signing certificate and APK checksum. [1.03.21 release notes](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.21) · [Upgrade guidance](docs/releases/1.03.21.md#download-and-upgrade)
+Install the latest official APK over your existing GitHub build to keep your projects and app data. The release page includes the signing certificate and APK checksum. [1.03.22 release notes](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.22) · [Upgrade guidance](docs/releases/1.03.22.md#download-and-upgrade)
 
 F-Droid packaging has been [requested](https://gitlab.com/fdroid/rfp/-/work_items/4776); the request is still open. Availability depends on F-Droid's independent build and review process.
 
@@ -93,7 +93,8 @@ F-Droid packaging has been [requested](https://gitlab.com/fdroid/rfp/-/work_item
 | [Build from source](docs/distribution/fdroid.md) | Required tools, source export and the release build procedure |
 | [Architecture](docs/ARCHITECTURE.md) | Application structure and ownership boundaries |
 | [Testing](docs/TESTING.md) | Regression tests, dependency checks and verification scope |
-| [Droide 1.03.21 release notes](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.21) | Changes, APK download and verification for the current release |
+| [Droide 1.03.22 release notes](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.22) | Changes, APK download and verification for the current release |
+| [Droide 1.03.21 release notes](docs/releases/1.03.21.md) | Questions from CLI agents, large files in chat and theme code colors |
 | [Droide 1.03.20 release notes](docs/releases/1.03.20.md) | Code colors, agent typing in web pages and CLI folders |
 | [Droide 1.03.19 release notes](docs/releases/1.03.19.md) | Agent tools, Luau, editor colors and deleted folders |
 | [Droide 1.03.18 release notes](docs/releases/1.03.18.md) | Ubuntu setup on Android 11, safer hard links and a better built-in agent |

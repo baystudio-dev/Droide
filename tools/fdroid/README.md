@@ -12,15 +12,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/baystudio-dev/Droide/releases/tag/v1.03.21"><img src="https://img.shields.io/badge/release-1.03.21-076BFD?style=flat-square" alt="Release 1.03.21"></a>
+  <a href="https://github.com/baystudio-dev/Droide/releases/latest"><img src="https://img.shields.io/github/v/release/baystudio-dev/Droide?style=flat-square&amp;label=release&amp;color=076BFD" alt="Latest release"></a>
+  <a href="https://github.com/baystudio-dev/Droide/releases"><img src="https://img.shields.io/github/downloads/baystudio-dev/Droide/total?style=flat-square&amp;label=downloads&amp;color=076BFD" alt="Total GitHub release downloads"></a>
   <a href="#get-started"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--3.0--only-555555?style=flat-square" alt="License: LGPL-3.0-only"></a>
+  <a href="https://github.com/baystudio-dev/Droide/stargazers"><img src="https://img.shields.io/github/stars/baystudio-dev/Droide?style=flat-square&amp;label=stars&amp;color=076BFD" alt="GitHub stars"></a>
 </p>
 
 <p align="center">
   <a href="https://droide.rekacipta.biz.id/"><strong>Official website &amp; download</strong></a> ·
-  <a href="https://github.com/baystudio-dev/Droide/releases/tag/v1.03.21">Release 1.03.21</a> ·
+  <a href="https://github.com/baystudio-dev/Droide/releases/latest">Latest release</a> ·
   <a href="docs/README.md">Documentation</a> ·
+  <a href="https://github.com/baystudio-dev/Droide/discussions">Discussions</a> ·
   <a href="https://github.com/baystudio-dev/Droide/issues">Report a bug</a>
 </p>
 
@@ -32,6 +35,11 @@
 </p>
 
 **Droide** is a native Android development environment. It combines code editing, a Linux terminal, Git, build tools, an integrated browser and optional AI agents. Portrait and landscape layouts support phones, tablets and external keyboards.
+
+<p align="center">
+  <strong>Star it if you use it.</strong> Droide is free and open source. If it helps you code on Android, a star helps more developers find it.<br>
+  <a href="https://github.com/baystudio-dev/Droide/stargazers"><img src="https://img.shields.io/github/stars/baystudio-dev/Droide?style=social" alt="Star baystudio-dev/Droide on GitHub"></a>
+</p>
 
 ## Features
 
@@ -65,7 +73,7 @@ Select a screenshot to view it at full size.
 
 ## Get started
 
-1. **Install Droide.** Download the production APK from [GitHub Releases](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.21). Android 10 or newer is required; the Ubuntu environment requires ARM64.
+1. **Install Droide.** Download the latest production APK from [GitHub Releases](https://github.com/baystudio-dev/Droide/releases/latest) or the [official website](https://droide.rekacipta.biz.id/). Android 10 or newer is required; the Ubuntu environment requires ARM64.
 2. **Open a project.** Create or import a project. Choose **Install environment** when you need Linux tools, or **Not now** to start editing without setup.
 3. **Configure development tools.** Install language services and toolchains on demand. Configure an AI provider or external agent if needed.
 
@@ -73,9 +81,9 @@ The first Ubuntu download is approximately 30 MB and comes from Canonical after 
 
 For Android storage, see the [shared-file and Android Files guide](docs/releases/1.02.md#changes). Shared-file access requires Android 11 or newer and an explicit permission grant. Android 10 supports the file picker and export workflows.
 
-Install the official 1.03.21 APK over the GitHub 1.03.20 production build to keep your projects and app data. The release page includes the signing certificate and APK checksum. [1.03.21 release notes](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.21) · [Upgrade guidance](docs/releases/1.03.21.md#download-and-upgrade)
+Install the latest official APK over your existing GitHub build to keep your projects and app data. The release page includes the signing certificate and APK checksum. [1.03.22 release notes](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.22) · [Upgrade guidance](docs/releases/1.03.22.md#download-and-upgrade)
 
-F-Droid packaging has been [requested](https://gitlab.com/fdroid/rfp/-/work_items/4776). Availability depends on its independent build and review process.
+F-Droid packaging has been [requested](https://gitlab.com/fdroid/rfp/-/work_items/4776); the request is still open. Availability depends on F-Droid's independent build and review process.
 
 ## Documentation and development
 
@@ -85,7 +93,8 @@ F-Droid packaging has been [requested](https://gitlab.com/fdroid/rfp/-/work_item
 | [Build from source](docs/distribution/fdroid.md) | Required tools, source export and the release build procedure |
 | [Architecture](docs/ARCHITECTURE.md) | Application structure and ownership boundaries |
 | [Testing](docs/TESTING.md) | Regression tests, dependency checks and verification scope |
-| [Droide 1.03.21 release notes](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.21) | Changes, APK download and verification for the current release |
+| [Droide 1.03.22 release notes](https://github.com/baystudio-dev/Droide/releases/tag/v1.03.22) | Changes, APK download and verification for the current release |
+| [Droide 1.03.21 release notes](docs/releases/1.03.21.md) | Questions from CLI agents, large files in chat and theme code colors |
 | [Droide 1.03.20 release notes](docs/releases/1.03.20.md) | Code colors, agent typing in web pages and CLI folders |
 | [Droide 1.03.19 release notes](docs/releases/1.03.19.md) | Agent tools, Luau, editor colors and deleted folders |
 | [Droide 1.03.18 release notes](docs/releases/1.03.18.md) | Ubuntu setup on Android 11, safer hard links and a better built-in agent |
@@ -113,7 +122,17 @@ Follow the source build procedure using `tools/build_fdroid_candidate.py` with `
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and review guidance. Include relevant tests with code changes, and retain dependency verification and original license notices.
 
-Use the [issue tracker](https://github.com/baystudio-dev/Droide/issues) for bugs and feature requests. Include your Droide version, Android version and steps to reproduce the problem. Remove credentials and private project content from attachments.
+Use the [issue tracker](https://github.com/baystudio-dev/Droide/issues) for bugs and feature requests. Include your Droide version, Android version and steps to reproduce the problem. Remove credentials and private project content from attachments. New contributors can start with [good first issues](https://github.com/baystudio-dev/Droide/labels/good%20first%20issue).
+
+## Community
+
+- **[GitHub Discussions](https://github.com/baystudio-dev/Droide/discussions)** for questions, ideas, show-and-tell and feedback that does not need an issue.
+- **[Issues](https://github.com/baystudio-dev/Droide/issues)** for bug reports and concrete feature requests.
+- **[Bluesky](https://bsky.app/profile/droideapp.bsky.social)** for release news and development updates.
+
+## Acknowledgments
+
+Droide's code editor is built with [Sora Editor](https://github.com/Rosemoe/sora-editor), an Android code editor library. Thanks to Rosemoe and the Sora Editor contributors.
 
 ## Buy us some pizza and coffee
 
