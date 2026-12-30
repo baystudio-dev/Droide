@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.baystudio.droide.core.FileRepository
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -30,7 +31,9 @@ import org.robolectric.annotation.Config
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ExplorerMutationContinuationUiTest {
     private lateinit var mainWindowRoot: View
-    @get:Rule val compose = createComposeRule()
+    // Repository work runs off the main thread; this dispatcher brings the screen back to it before the next check.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule val compose = createComposeRule(StandardTestDispatcher())
     private val root = Files.createTempDirectory("droide-mutation-ui-").toFile()
     private val state = ExplorerWorkspaceState()
     private val visible = androidx.compose.runtime.mutableStateOf(true)

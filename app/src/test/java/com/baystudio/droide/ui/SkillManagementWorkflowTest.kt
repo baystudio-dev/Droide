@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.baystudio.droide.core.*
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -31,7 +32,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SkillManagementWorkflowTest {
     @get:Rule val applicationWork: org.junit.rules.TestRule = ApplicationWorkAdmissionFixture()
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    // Skill files are read off the main thread; this dispatcher brings the screen back to it before the next frame.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(StandardTestDispatcher())
     private val root = Files.createTempDirectory("skills-ui-").toFile()
     private val management = SkillManagement(FileRepository(root))
     @After fun cleanup() { PathSecurity.deleteTreeNoFollow(root) }
