@@ -183,10 +183,12 @@ internal class AnchoredWorkspaceFiles(private val root: File) : Closeable {
             }
         }
 
-        @Synchronized fun force(mode: Int) {
+        /** Without [name] the caller has to make the containing folder durable itself. */
+        @Synchronized fun force(mode: Int, name: Boolean = true) {
             check(descriptor >= 0 && writable) { "Workspace output is closed or read-only" }
             val error = NativeFilePublication.forceFileDescriptor(descriptor, mode)
             check(error == 0) { "Workspace output durability could not be confirmed (errno=$error)" }
+            if (!name) return
             check(parentDescriptor >= 0) { "Workspace output parent capability is missing" }
             val directoryError = NativeFilePublication.forceDirectory(parentDescriptor)
             check(directoryError == 0) { "Workspace output namespace durability could not be confirmed (errno=$directoryError)" }
@@ -415,6 +417,13 @@ internal class AnchoredWorkspaceFiles(private val root: File) : Closeable {
             val error = native("force directory") { NativeFilePublication.forceDirectory(fd) }
             check(error == 0) { "Workspace directory durability could not be confirmed (errno=$error)" }
         } finally { NativeFilePublication.closeDescriptor(fd) }
+    }
+
+    /** Makes the opened directory itself durable, also after a CLI has renamed or removed its path. */
+    @Synchronized fun forceOpenDirectory() {
+        check(descriptor >= 0) { "Workspace directory capability is closed" }
+        val error = native("force directory") { NativeFilePublication.forceDirectory(descriptor) }
+        check(error == 0) { "Workspace directory durability could not be confirmed (errno=$error)" }
     }
 
     @Synchronized override fun close() {

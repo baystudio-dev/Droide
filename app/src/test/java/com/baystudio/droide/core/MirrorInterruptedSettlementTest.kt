@@ -55,6 +55,7 @@ class MirrorInterruptedSettlementTest {
     private fun file(text: String) = MirrorMetadataAuthority.Node.file(WorkspaceSyncManifest.Entry(
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }, 420))
     private val absent = MirrorMetadataAuthority.Node.absent
+    private val EMPTY_FOLDER = MirrorMetadataAuthority.Node.directory(MessageDigest.getInstance("SHA-256").digest().joinToString("") { "%02x".format(it.toInt() and 255) })
     private fun change(path: String, kind: String, before: MirrorMetadataAuthority.Node, after: MirrorMetadataAuthority.Node) =
         MirrorMetadataAuthority.Proposal(path, kind, before, after)
 
@@ -204,6 +205,44 @@ class MirrorInterruptedSettlementTest {
         assertTrue(authority.operations().none { it.path.startsWith("cache/f") })
         LocalAgentWorkspaceMirror.openRetained(source, working).refresh()
         assertEquals(files(source), files(working))
+    }
+
+    @Test fun aFolderTheCliMovesOrRemovesDuringTheCopyDoesNotStopTheOtherFiles() {
+        for (removed in listOf(false, true)) fixture {
+            reopen()
+            val moved = List(6) { "a/f$it" }; val others = List(6) { "b/f$it" }
+            (moved + others).forEach { host(it, it) }
+            apply(listOf("a", "b").map { change(it, "create", absent, EMPTY_FOLDER) }) { _, _ -> }
+
+            val results = apply((moved + others).map { change(it, "create", absent, file(it)) }) { step, intent ->
+                if (step == "published" && intent.path == moved.last()) {
+                    if (removed) PathSecurity.deleteTreeNoFollow(File(working, "a"))
+                    else assertTrue(File(working, "a").renameTo(File(working, "renamed")))
+                }
+            }
+
+            assertEquals(moved.dropLast(1) + others, results.filter { it.applied }.map { it.path })
+            val kept = if (removed) emptyMap() else moved.associate { it.replace("a/", "renamed/") to it }
+            assertEquals(kept + others.associateWith { it }, files(working))
+            assertTrue(authority.pendingOperations().isEmpty()); assertEquals(emptyList<String>(), staged())
+        }
+    }
+
+    /** A conflict adds one receipt and a new file two, so an odd total must not push a commit past its limit. */
+    @Test fun oneCliEditDoesNotOverfillTheCommitOfTheNewFilesAroundIt() = fixture {
+        host("edited", "old"); reopen(); host("edited", "new")
+        val folders = listOf("new") + List(5) { "new/m$it" }
+        val created = List(255) { "new/m${it % 5}/f$it" }.onEach { host(it, it) }
+        apply(folders.map { change(it, "create", absent, EMPTY_FOLDER) }) { _, _ -> }
+
+        val results = apply(listOf(change("edited", "replace", file("old"), file("new"))) + created.map { change(it, "create", absent, file(it)) }) { step, intent ->
+            if (step == "prepared" && intent.path == "edited") File(working, "edited").writeText("CLI edit")
+        }
+
+        assertEquals(created, results.filter { it.applied }.map { it.path })
+        assertEquals(created.associateWith { it } + ("edited" to "CLI edit"), files(working))
+        assertEquals(setOf("edited"), authority.load().conflicts); assertTrue(authority.pendingOperations().isEmpty())
+        assertEquals(created.toSet(), authority.load().baseline.keys - "edited")
     }
 
     @Test fun oneInterruptionNeverOpensMoreThanOneGroup() = fixture {

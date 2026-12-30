@@ -1,6 +1,7 @@
 package com.baystudio.droide.core
 
 import java.io.File
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileSystemException
 import java.security.MessageDigest
 import kotlin.coroutines.CoroutineContext
@@ -64,11 +65,13 @@ internal class MirrorWorkingCopyMutations(
         val nextConflicts = state.conflicts.toMutableSet()
         val receipts = mutableListOf<MirrorMetadataAuthority.Transition>()
         val postponed = mutableListOf<String>()
-        fun flush() {
+        val folders = UnsyncedFolders()
+        fun flush(prepared: AnchoredWorkspaceFiles) {
+            folders.force(prepared)
             state = authority.finishBatchWithHistory(state.revision, receipts, nextBaseline, nextConflicts, nextDirectories)
             receipts.clear()
         }
-        AnchoredWorkspaceFiles(source).use { canonical -> AnchoredWorkspaceFiles(working).use { copy ->
+        folders.use { AnchoredWorkspaceFiles(source).use { canonical -> AnchoredWorkspaceFiles(working).use { copy ->
             AnchoredWorkspaceFiles(retainedRoot).use { retained -> AnchoredWorkspaceFiles(preparedRoot).use { prepared ->
                 for (intent in intents) {
                     context.ensureActive()
@@ -103,7 +106,7 @@ internal class MirrorWorkingCopyMutations(
                             result += Result(intent.path, false, "CLI entry changed before capture; both current and retained data were preserved",
                                 File(retainedRoot, intent.retainedName).takeUnless { restored.published })
                             nextConflicts += intent.path
-                            if (receipts.size >= 64) flush()
+                            if (receipts.size >= RECEIPTS_BEFORE_COMMIT) flush(prepared)
                             continue
                         }
                         stableCopy(retained, intent, context)
@@ -119,13 +122,15 @@ internal class MirrorWorkingCopyMutations(
                             receipts += MirrorMetadataAuthority.Transition(intent.id, MirrorMetadataAuthority.Phase.PREPARED, MirrorMetadataAuthority.Phase.CONFLICT)
                             result += Result(intent.path, false, "CLI continued writing during stable capture; live and stable versions were preserved",
                                 File(retainedRoot, intent.retainedName).takeUnless { restored.published }, File(retainedRoot, intent.stableName))
-                            if (receipts.size >= 64) flush()
+                            if (receipts.size >= RECEIPTS_BEFORE_COMMIT) flush(prepared)
                             continue
                         }
                     }
                     receipts += MirrorMetadataAuthority.Transition(intent.id, MirrorMetadataAuthority.Phase.PREPARED, MirrorMetadataAuthority.Phase.RETAINED)
                     val publication = when (intent.proposed.type) {
-                        MirrorMetadataAuthority.NodeType.FILE -> prepared.moveNoReplaceDurable(intent.id, copy, intent.path)
+                        MirrorMetadataAuthority.NodeType.FILE ->
+                            if (hadEntry) prepared.moveNoReplaceDurable(intent.id, copy, intent.path)
+                            else folders.publish(prepared, intent.id, copy, intent.path)
                         MirrorMetadataAuthority.NodeType.DIRECTORY -> copy.createDirectory(intent.path)
                         MirrorMetadataAuthority.NodeType.ABSENT -> AnchoredWorkspaceFiles.MoveReceipt(true, 0)
                     }
@@ -151,12 +156,12 @@ internal class MirrorWorkingCopyMutations(
                             File(retainedRoot, intent.retainedName).takeIf { hadEntry }, File(retainedRoot, intent.stableName).takeIf { hadEntry })
                         if (matches) record(intent, nextBaseline, nextDirectories)
                     }
-                    if (receipts.size >= 64) flush()
+                    if (receipts.size >= RECEIPTS_BEFORE_COMMIT) flush(prepared)
                 }
-                if (receipts.isNotEmpty()) flush()
+                if (receipts.isNotEmpty()) flush(prepared)
                 authority.withdraw(postponed)
             } }
-        } }
+        } } }
         intents.lastOrNull()?.let { checkpoint("receipts", it) }
         return state
     }
@@ -206,6 +211,36 @@ internal class MirrorWorkingCopyMutations(
             }
         } }
         authority.withdraw(withdrawn)
+    }
+
+    /** Folders that received new entries. Each becomes durable once per commit, always before the receipts that rely on it. */
+    private class UnsyncedFolders : java.io.Closeable {
+        private val opened = linkedMapOf<String, AnchoredWorkspaceFiles>()
+
+        fun publish(prepared: AnchoredWorkspaceFiles, id: String, copy: AnchoredWorkspaceFiles, path: String): AnchoredWorkspaceFiles.MoveReceipt {
+            val folder = copy.openDirectory(path.substringBeforeLast('/', ""))
+            var kept = false
+            try {
+                val key = folder.directoryKey()
+                prepared.moveNoReplace(id, folder, path.substringAfterLast('/'))
+                kept = opened.putIfAbsent(key, folder) == null
+                return AnchoredWorkspaceFiles.MoveReceipt(true, 0)
+            } catch (_: FileAlreadyExistsException) { return AnchoredWorkspaceFiles.MoveReceipt(false, 17) }
+            finally { if (!kept) folder.close() }
+        }
+
+        fun force(prepared: AnchoredWorkspaceFiles) {
+            if (opened.isEmpty()) return
+            prepared.forceDirectory()
+            opened.values.forEach { it.forceOpenDirectory() }
+            close()
+        }
+
+        override fun close() {
+            val folders = opened.values.toList()
+            opened.clear()
+            folders.forEach { it.close() }
+        }
     }
 
     private enum class Outcome { UNCHANGED, PUBLISHED, UNCLEAR }
@@ -270,8 +305,13 @@ internal class MirrorWorkingCopyMutations(
 
     private fun record(intent: MirrorMetadataAuthority.Intent, baseline: MutableMap<String, WorkspaceSyncManifest.Entry>,
                        directories: MutableSet<String>) {
-        baseline.keys.removeAll { it == intent.path || it.startsWith("${intent.path}/") }
-        directories.removeAll { it == intent.path || it.startsWith("${intent.path}/") }
+        // Only a folder can have had entries below it, so an ordinary file never needs a scan of the whole project.
+        if (intent.before.type == MirrorMetadataAuthority.NodeType.DIRECTORY) {
+            baseline.keys.removeAll { it.startsWith("${intent.path}/") }
+            directories.removeAll { it.startsWith("${intent.path}/") }
+        }
+        baseline -= intent.path
+        directories -= intent.path
         if (intent.proposed.type == MirrorMetadataAuthority.NodeType.FILE) {
             baseline[intent.path] = WorkspaceSyncManifest.Entry(intent.proposed.sha256, intent.proposed.mode)
         } else if (intent.proposed.type == MirrorMetadataAuthority.NodeType.DIRECTORY) directories += intent.path
@@ -323,7 +363,8 @@ internal class MirrorWorkingCopyMutations(
     /** False when the project file itself changed or vanished meanwhile: only that file waits for the next refresh. */
     private fun stage(canonical: AnchoredWorkspaceFiles, prepared: AnchoredWorkspaceFiles,
                       intent: MirrorMetadataAuthority.Intent, context: CoroutineContext): Boolean {
-        try { copyVerified(canonical, intent.path, prepared, intent.id, preparedRoot, intent.proposed, context) }
+        val replaces = intent.before.type != MirrorMetadataAuthority.NodeType.ABSENT
+        try { copyVerified(canonical, intent.path, prepared, intent.id, preparedRoot, intent.proposed, context, forceName = replaces) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
             // The source may change once more during this check, which only confirms that it has to wait.
@@ -338,7 +379,7 @@ internal class MirrorWorkingCopyMutations(
 
     private fun copyVerified(original: AnchoredWorkspaceFiles, originalPath: String, destination: AnchoredWorkspaceFiles,
                              destinationPath: String, destinationRoot: File, expected: MirrorMetadataAuthority.Node,
-                             context: CoroutineContext) {
+                             context: CoroutineContext, forceName: Boolean = true) {
         original.openRead(originalPath).use { input ->
             val before = input.observe()
             WorkspaceTransferSpace.requireAvailable(destinationRoot, before.attributes.size(), 192L * 1024 * 1024)
@@ -369,7 +410,7 @@ internal class MirrorWorkingCopyMutations(
                 }
                 val named = original.openRead(originalPath).use { it.observe() }
                 check(unchanged(before, named)) { "Source identity changed while preparing synchronization; CLI data was preserved" }
-                output.force(expected.mode)
+                output.force(expected.mode, forceName)
             }
         }
     }
@@ -442,6 +483,8 @@ internal class MirrorWorkingCopyMutations(
 
     companion object {
         private const val GROUP_SIZE = 256
+        // One entry adds up to two receipts and the authority accepts 256 at once.
+        private const val RECEIPTS_BEFORE_COMMIT = 255
         fun directoryNode(root: File, context: CoroutineContext,
                           fingerprints: WorkspaceFileFingerprintCache = WorkspaceFileFingerprintCache(maxEntries = 0)): MirrorMetadataAuthority.Node {
             val tree = AnchoredWorkspaceTree.snapshot(root, fingerprints, context)
