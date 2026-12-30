@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & ideas
+    url: https://github.com/baystudio-dev/Droide/discussions
+    about: Ask setup questions, share ideas or show what you built with Droide.
+  - name: Documentation & guides
+    url: https://github.com/baystudio-dev/Droide/blob/main/docs/README.md
+    about: Setup, workbench guides and troubleshooting.
+  - name: Website & download
+    url: https://droide.rekacipta.biz.id/
+    about: Download the latest APK and read release notes.
