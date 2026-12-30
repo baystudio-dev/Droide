@@ -18,6 +18,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -179,6 +180,21 @@ class ArtifactTransferSchedulingTest {
         assertEquals(ArtifactTransferState.FAILED, store.read(request.id)?.state)
         assertEquals(failure.message, store.read(request.id)?.detail)
         assertTrue(scheduler.allPendingJobs.isEmpty())
+    }
+
+    @Test @Config(sdk = [29]) fun aTransferCanceledBeforeItsServiceStartsIsShownOnceBeforeTheServiceStops() {
+        val request = store.ensure(spec())
+        UserInitiatedArtifactTransfer(app).schedule(request.id)
+        val intent = checkNotNull(shadowOf(app).nextStartedService)
+        store.markCanceled(request.id, "Canceled before start")
+        val controller = Robolectric.buildService(PackageTransferForegroundService::class.java, intent).create()
+        try {
+            controller.get().onStartCommand(intent, 0, 7)
+            assertEquals(PackageTransferForegroundService.FOREGROUND_NOTIFICATION_ID, shadowOf(controller.get()).lastForegroundNotificationId)
+            assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+            // Only the last known request may stop the service, so a newer transfer keeps it.
+            assertEquals(7, shadowOf(controller.get()).stopSelfResultId)
+        } finally { controller.destroy() }
     }
 
     private fun spec(expectedBytes: Long? = 100L) = TrustedArtifactSpec(

@@ -90,6 +90,40 @@ class DevelopmentForegroundLifecycleTest {
         assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld)
     }
 
+    @Test fun anOperationThatEndsBeforeItsServiceStartsIsShownOnceBeforeTheServiceStops() {
+        val app = RuntimeEnvironment.getApplication()
+        val handle = checkNotNull(DevelopmentForegroundService.start(app, "Short operation") {})
+        DevelopmentForegroundService.finish(app, handle)
+        deliverToANewService(checkNotNull(shadowOf(app).nextStartedService))
+    }
+
+    @Test fun releasingTheWakeLockWithoutAServiceIsShownOnceBeforeTheServiceStops() {
+        val app = RuntimeEnvironment.getApplication()
+        assertTrue(DevelopmentForegroundService.setManualWakeLock(app, false))
+        deliverToANewService(checkNotNull(shadowOf(app).nextStartedService))
+    }
+
+    @Test fun anOperationOfAnEndedSessionIsShownOnceBeforeTheServiceStops() {
+        val app = RuntimeEnvironment.getApplication()
+        checkNotNull(DevelopmentForegroundService.start(app, "Late operation") {})
+        val late = checkNotNull(shadowOf(app).nextStartedService)
+        ApplicationWorkAdmission.closeForExit()
+        deliverToANewService(late)
+    }
+
+    /** Android ends the app when a service from startForegroundService() stops without startForeground(). */
+    private fun deliverToANewService(intent: Intent) {
+        val controller = Robolectric.buildService(DevelopmentForegroundService::class.java, intent).create()
+        val service = controller.get()
+        try {
+            service.onStartCommand(intent, 0, 1)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(DeveloperSessionNotifications.ID, shadowOf(service).lastForegroundNotificationId)
+            assertTrue(shadowOf(service).isForegroundStopped)
+            assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally { controller.destroy() }
+    }
+
     private fun start(token: String) = Intent().setAction("com.baystudio.droide.DEV_FGS_START")
         .putExtra("token", token).putExtra("label", "Fixture").putExtra(DevelopmentForegroundService.EXTRA_EPOCH, ApplicationWorkAdmission.currentEpoch)
 }

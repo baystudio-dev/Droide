@@ -39,6 +39,7 @@ class DevelopmentForegroundService : Service() {
     private var serviceEpoch: String? = null
     private var exitShutdown = false
     private var foregroundPromoted = false
+    private var foregroundPromised = false
     private var lastStartId = 0
     private var shadeHidden = false
     private var noticeId = UUID.randomUUID().toString()
@@ -115,6 +116,7 @@ class DevelopmentForegroundService : Service() {
         lastStartId = startId
         val request = intent ?: run { if (ownerless) stopSelf(startId); return START_NOT_STICKY }
         val epoch = request.getStringExtra(EXTRA_EPOCH)
+        if (request.action in PROMISED_ACTIONS) foregroundPromised = true
         if (request.action == ACTION_REQUEST_EXIT) {
             if (epoch != null && epoch == ApplicationWorkAdmission.currentEpoch && !exitShutdown) {
                 runCatching { (application as? DroideApplication)?.requestExitFromNotification(epoch) }
@@ -127,6 +129,7 @@ class DevelopmentForegroundService : Service() {
             if (epoch == serviceEpoch && epoch == ApplicationWorkAdmission.currentEpoch && !exitShutdown) {
                 if (stopUnpromotedOwnerlessService(foregroundPromoted, activeSessions.isNotEmpty(), hasResidentOwner)) {
                     // A rejected start with no established owner must not wait for promotion.
+                    keepForegroundPromise()
                     stopSelf(startId)
                     return START_NOT_STICKY
                 }
@@ -134,7 +137,7 @@ class DevelopmentForegroundService : Service() {
                 // cancel existing owners or tear down foreground protection during Save.
                 if (request.action == ACTION_FINISH) finishToken(request.getStringExtra(EXTRA_TOKEN).orEmpty())
                 if (request.action == ACTION_RELEASE_WAKE_LOCK) applyManualWakeLock(false)
-            } else if (ownerless) stopSelf(startId)
+            } else if (ownerless) { keepForegroundPromise(); stopSelf(startId) }
             return START_NOT_STICKY
         }
         try { ApplicationWorkAdmission.withOpen(epoch) { when (request.action) {
@@ -271,6 +274,7 @@ class DevelopmentForegroundService : Service() {
             return
         } else if (ownerless) {
             cpuLease.release()
+            keepForegroundPromise()
             stopForeground(STOP_FOREGROUND_REMOVE)
             foregroundPromoted = false
             stopSelf(lastStartId)
@@ -294,13 +298,30 @@ class DevelopmentForegroundService : Service() {
     }
     private fun promoteOrRefreshForeground() = ApplicationWorkAdmission.withOpen {
         if (!foregroundPromoted || !shadeHidden) {
-            val notification = buildNotification()
-            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            else startForeground(NOTIFICATION_ID, notification)
+            showForeground()
             foregroundPromoted = true
             if (_sessionFailure.value == NOTIFICATION_START_FAILURE) _sessionFailure.value = null
         }
         if (activeSessions.keys.any(DevelopmentForegroundSessionRegistry::cpuWork)) cpuLease.hold() else cpuLease.release()
+    }
+    private fun showForeground() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(NOTIFICATION_ID, notification)
+        foregroundPromised = false
+    }
+    /** Android ends the app when a service started for the foreground stops unseen, even if its work ended before it began. */
+    private fun keepForegroundPromise() {
+        val owed = foregroundPromised && !foregroundPromoted
+        foregroundPromised = false
+        if (!owed) return
+        try {
+            ensureChannel()
+            showForeground()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (failure: RuntimeException) {
+            Log.w("DroideLifecycle", "A finished operation could not be shown before its service stopped", failure)
+        }
     }
     private fun ensureChannel() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -369,6 +390,8 @@ class DevelopmentForegroundService : Service() {
         private const val ACTION_STOP = "com.baystudio.droide.DEV_FGS_STOP"
         private const val ACTION_FINISH = "com.baystudio.droide.DEV_FGS_FINISH"
         private const val ACTION_RESIDENT = "com.baystudio.droide.DEV_FGS_RESIDENT"
+        /** Only these are sent with startForegroundService(). */
+        private val PROMISED_ACTIONS = setOf(ACTION_START, ACTION_ACQUIRE_WAKE_LOCK, ACTION_RELEASE_WAKE_LOCK)
         private const val EXTRA_TOKEN = "token"
         private const val EXTRA_LABEL = "label"
         @Volatile private var activeInstance: DevelopmentForegroundService? = null

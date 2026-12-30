@@ -346,6 +346,8 @@ class ExportControllerLifecycleIntegrationTest {
         try {
             assertEquals(Service.START_NOT_STICKY, controller.get().onStartCommand(serviceIntent(id, epoch), 0, 1))
             assertTrue(shadowOf(controller.get()).isStoppedBySelf); assertEquals(0, provider.writes.get())
+            // Stopping a promised foreground service unseen would end the app.
+            assertNotNull(shadowOf(controller.get()).lastForegroundNotification)
         } finally { controller.destroy() }
     }
 

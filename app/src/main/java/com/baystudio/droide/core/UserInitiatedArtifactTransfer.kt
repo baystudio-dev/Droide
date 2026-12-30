@@ -859,13 +859,15 @@ class PackageTransferForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ArtifactTransferWorkerRegistry<String>()
     private val store by lazy { ArtifactTransferStore(applicationContext) }
-
-    override fun onCreate() {
-        super.onCreate()
-        // Channel creation is delayed until an admitted START; a stale intent does no transfer work.
-    }
+    @Volatile private var lastStartId = 0
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
+        // A transfer canceled before this point must still be shown once, or Android ends the app.
+        if (intent?.action == ACTION_START) runCatching {
+            ArtifactTransferNotifications.ensureChannel(this)
+            showForeground(ArtifactTransferNotifications.buildAggregate(this, jobs.size() + 1))
+        }
         val initialized = runCatching { ApplicationWorkAdmission.initialize(applicationContext) }.isSuccess
         val epoch = intent?.getStringExtra(ArtifactTransferStore.EXTRA_ADMISSION_EPOCH)
         if (!initialized || epoch == null || !ApplicationWorkAdmission.isCurrentOpen(epoch)) {
@@ -894,7 +896,7 @@ class PackageTransferForegroundService : Service() {
             return
         }
         ArtifactTransferNotifications.ensureChannel(this)
-        startVisible(record)
+        showForeground(ArtifactTransferNotifications.build(this, record, true))
         val worker = jobs.start(id, requestIdentity) { workerIdentity ->
             scope.launch(start = CoroutineStart.LAZY) {
                 fun <T> publish(block: () -> T): T? = withArtifactTransferAdmission(epoch) {
@@ -927,8 +929,7 @@ class PackageTransferForegroundService : Service() {
         worker.job.start()
     }
 
-    private fun startVisible(record: ArtifactTransferRecord) {
-        val notification = ArtifactTransferNotifications.build(this, record, true)
+    private fun showForeground(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(FOREGROUND_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else startForeground(FOREGROUND_NOTIFICATION_ID, notification)
@@ -936,6 +937,8 @@ class PackageTransferForegroundService : Service() {
 
     private fun refreshForeground() {
         if (!ApplicationWorkAdmission.isOpen) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return }
+        // Read before looking at the workers: a transfer requested meanwhile has a newer ID and keeps the service.
+        val startId = lastStartId
         val epoch = ApplicationWorkAdmission.currentEpoch
         val published = withArtifactTransferAdmission(epoch) {
             val currentIds = ArtifactTransferExitWorkers.snapshot().filter { it.epoch == epoch }.mapTo(hashSetOf()) { it.transferId }
@@ -948,7 +951,7 @@ class PackageTransferForegroundService : Service() {
                 true
             }
         } ?: false
-        if (!published) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+        if (!published && stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     override fun onDestroy() {

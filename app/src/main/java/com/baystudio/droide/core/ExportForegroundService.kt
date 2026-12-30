@@ -21,6 +21,8 @@ class ExportForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getStringExtra(EXTRA_ID)
         val epoch = intent?.getStringExtra(EXTRA_EPOCH)
+        // An export canceled before this point must still be shown once, or Android ends the app.
+        if (jobId == null && intent?.action == ACTION_START) runCatching { showForeground(emptyNotification()) }
         if (id == null || epoch == null || !ApplicationWorkAdmission.isCurrentOpen(epoch)) {
             if (jobId == null) stopSelf(startId); return START_NOT_STICKY
         }
@@ -32,9 +34,7 @@ class ExportForegroundService : Service() {
         if (intent.action != ACTION_START) { if (jobId == null) stopSelf(startId); return START_NOT_STICKY }
         jobId = id
         try {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "Project exports", NotificationManager.IMPORTANCE_LOW))
-            startForeground(NOTIFICATION_ID, notification(state), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            showForeground(notification(state))
             val started = ExportController.launch(scope, applicationContext, id, epoch) {
                 scope.launch { if (jobId == id) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } }
             }
@@ -51,6 +51,13 @@ class ExportForegroundService : Service() {
         }
         return START_NOT_STICKY
     }
+    private fun showForeground(notification: Notification) {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Project exports", NotificationManager.IMPORTANCE_LOW))
+        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+    private fun emptyNotification(): Notification =
+        Notification.Builder(this, CHANNEL).withDroideIcons(this).setContentTitle("Project export").build()
     private fun notification(state: ExportJobState): Notification {
         val content = PendingIntent.getActivity(this, 8200, Intent(this, MainActivity::class.java)
             .setAction(ACTION_SHOW).putExtra(EXTRA_ID, state.id).putExtra(EXTRA_EPOCH, state.epoch),
