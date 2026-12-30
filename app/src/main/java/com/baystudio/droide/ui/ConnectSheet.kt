@@ -113,6 +113,7 @@ fun ConnectSheet(
     val credentialVisibility = remember { BringIntoViewRequester() }
     val detailVisibility = remember { BringIntoViewRequester() }
     val noticeVisibility = remember { BringIntoViewRequester() }
+    val modelsVisibility = remember { BringIntoViewRequester() }
     var detailRequests by remember { mutableIntStateOf(0) }
     var credentialFocused by remember { mutableStateOf(false) }
     var detailViewportHeight by remember { mutableIntStateOf(0) }
@@ -186,7 +187,12 @@ fun ConnectSheet(
     }
     // The provider list sits above the details, so a choice made there would otherwise stay off a short screen.
     LaunchedEffect(detailRequests) { if (detailRequests > 0) { withFrameNanos { }; detailVisibility.bringIntoView() } }
-    LaunchedEffect(error, info) { if (error != null || info != null) { withFrameNanos { }; noticeVisibility.bringIntoView() } }
+    // The button for the selected model is always visible, so the model it stands for has to be visible as well.
+    LaunchedEffect(error, info, validatedModels) {
+        if (error == null && info == null) return@LaunchedEffect
+        withFrameNanos { }
+        (if (error == null && validatedModels.isNotEmpty()) modelsVisibility else noticeVisibility).bringIntoView()
+    }
     val snapshot = remember(selectedProviderId, backendRevision, userRevision) {
         if (showingFree) null else selectedProviderId?.let(connectionBackend::snapshot)
     }
@@ -687,7 +693,7 @@ fun ConnectSheet(
                 singleLine = true,
             )
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                modifier = Modifier.fillMaxWidth().bringIntoViewRequester(modelsVisibility).heightIn(max = 220.dp),
             ) {
                 items(visibleModels, key = { it }) { model ->
                     ListItem(

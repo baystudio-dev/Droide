@@ -1,6 +1,7 @@
 package com.baystudio.droide.ui
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -23,17 +24,21 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The button for the next step stays on a short screen while connecting to a local server; nothing leaves this device. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w320dp-h569dp")
 class ProviderConnectActionTest {
+    // Closing the screen posts work to the main thread. Dropped with the test, it would leave Compose waiting in the next one.
+    @get:Rule(order = 0) val leftovers = object : ExternalResource() { override fun after() = shadowOf(Looper.getMainLooper()).idle() }
     @OptIn(ExperimentalTestApi::class)
-    @get:Rule val compose = createComposeRule(StandardTestDispatcher())
+    @get:Rule(order = 1) val compose = createComposeRule(StandardTestDispatcher())
     private val app get() = RuntimeEnvironment.getApplication()
     private var chosen: Pair<String, String>? = null
     private var dismissed = false
@@ -83,9 +88,21 @@ class ProviderConnectActionTest {
         inView(compose.onNodeWithText("Connect & validate")).assertIsEnabled().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Use selected model").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText("Use selected model").assertCountEquals(1)
-        compose.onNodeWithText("Connected with none", substring = true).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(700)
+        inView(compose.onNodeWithText("fixture-model"))
         inView(compose.onNodeWithText("Use selected model")).assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals("user.fixture" to "fixture-model", chosen); assertTrue(dismissed) }
+    }
+
+    @Test fun aLongListOfModelsIsVisibleAboveTheButtonThatUsesOne() {
+        val models = (1..40).joinToString(",") { """{"id":"model-${it.toString().padStart(2, '0')}"}""" }
+        withServer(200, """{"data":[$models]}""") {
+            compose.onNodeWithText("Connect & validate").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Use selected model").fetchSemanticsNodes().isNotEmpty() }
+            compose.mainClock.advanceTimeBy(700)
+            val first = inView(compose.onNodeWithText("model-01")).getUnclippedBoundsInRoot()
+            assertTrue(first.bottom <= inView(compose.onNodeWithText("Use selected model")).getUnclippedBoundsInRoot().top)
+        }
     }
 
     @Test fun aRefusedConnectionShowsItsReasonAndKeepsTheButton() = withServer(401, """{"error":{"message":"No access"}}""") {
