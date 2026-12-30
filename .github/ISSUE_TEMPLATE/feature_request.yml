@@ -1,22 +1,38 @@
 name: Feature request
 description: Describe a use case and the behavior that would help.
 title: "[Feature]: "
+labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Share the workflow you want to improve. For open-ended ideas or questions, [GitHub Discussions](https://github.com/baystudio-dev/Droide/discussions) is a good place too.
   - type: textarea
     id: problem
     attributes:
       label: Use case
-      description: What are you trying to accomplish?
+      description: What are you trying to accomplish, and what gets in the way today?
     validations:
       required: true
   - type: textarea
     id: behavior
     attributes:
       label: Proposed behavior
-      description: Describe how it fits the existing workflow.
+      description: Describe how it fits the existing workflow. Mockups or examples are welcome.
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
       label: Alternatives considered
+      description: Workarounds you tried, or how other tools handle it.
+  - type: dropdown
+    id: contribution
+    attributes:
+      label: Would you like to help build it?
+      options:
+        - "Yes, with guidance"
+        - "Maybe"
+        - "No, just sharing the idea"
+    validations:
+      required: true
