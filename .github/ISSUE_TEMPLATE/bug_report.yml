@@ -1,21 +1,42 @@
 name: Bug report
 description: Report reproducible application behavior.
 title: "[Bug]: "
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: Do not include passwords, API keys, tokens or private project content.
+      value: |
+        Thanks for helping improve Droide. Search [existing issues](https://github.com/baystudio-dev/Droide/issues) first, and report one problem per issue.
+
+        **Do not include passwords, API keys, tokens or private project content.** Remove secrets from logs and screenshots before attaching them.
   - type: input
     id: version
     attributes:
       label: Droide version and distribution
-      description: Include the version shown in About & Legal and where the APK came from.
+      description: Include the version shown in About & Legal and where the APK came from (GitHub Releases, website, F-Droid or a local build).
+      placeholder: "1.03.21, GitHub Releases APK"
     validations:
       required: true
   - type: input
     id: device
     attributes:
       label: Device and Android version
+      placeholder: "e.g. Pixel 7, Android 14"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Editor
+        - Terminal / Ubuntu environment
+        - AI agent (built-in or external)
+        - Git & source control
+        - Run, build & debug
+        - Files, projects & browser
+        - Settings & About
+        - Other / not sure
     validations:
       required: true
   - type: textarea
@@ -35,6 +56,13 @@ body:
     id: actual
     attributes:
       label: Actual behavior
-      description: Add the error text or a screenshot if useful; remove private information first.
+      description: Add the exact error text or a screenshot if useful; remove private information first.
     validations:
       required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (optional)
+      description: Paste only the relevant lines. Remove keys, personal paths and private project content.
+    validations:
+      required: false
