@@ -90,7 +90,7 @@ class CustomProviderFormTest {
         compose.onNodeWithText("Save & connect").performScrollTo().performClick()
         compose.waitUntil(10000) { ProviderRegistry.findById("user.company") != null }
         compose.onNodeWithText("API key").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Connect & validate").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Connect & validate").assertIsDisplayed().assertIsNotEnabled()
         assertEquals("Company API", ProviderRegistry.findById("user.company")!!.name)
     }
 

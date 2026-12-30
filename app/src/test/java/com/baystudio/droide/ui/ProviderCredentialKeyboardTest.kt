@@ -39,7 +39,7 @@ class ProviderCredentialKeyboardTest {
     private var density = 1f
     private var receivedImeBottom = 0
 
-    private fun showForm(providerId: String, width: Int = 360, height: Int = 560) {
+    private fun showForm(providerId: String?, width: Int = 360, height: Int = 560) {
         compose.setContent {
             val context = LocalContext.current
             val backend = androidx.compose.runtime.remember { ProviderConnectionBackend(context) }
@@ -82,6 +82,14 @@ class ProviderCredentialKeyboardTest {
         if (verifyReceiver) assertEquals("The layout must receive the simulated keyboard insets", pixels, receivedImeBottom)
     }
 
+    private fun connect() = compose.onNodeWithText("Connect & validate")
+
+    /** The whole button has to be on screen without scrolling, not only a part of it. */
+    private fun assertConnectInView(visibleHeightDp: Int) {
+        val bounds = connect().assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Connect button must stay in view: $bounds", bounds.top.value >= 0f && bounds.bottom.value <= visibleHeightDp + 1f)
+    }
+
     private fun credential() = compose.onNode(hasSetTextAction() and hasText("API key"))
 
     private fun assertAboveKeyboard(visibleHeightDp: Int) {
@@ -104,7 +112,7 @@ class ProviderCredentialKeyboardTest {
         dispatchIme(0)
         // The secret stays masked; input is retained rather than submitted or cleared.
         credential().assertTextContains("•".repeat("unit-test-secret".length))
-        compose.onNodeWithText("Connect & validate").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        connect().assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
@@ -115,7 +123,7 @@ class ProviderCredentialKeyboardTest {
         dispatchIme(150)
         assertAboveKeyboard(170)
         dispatchIme(0)
-        compose.onNodeWithText("Connect & validate").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        connect().assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
@@ -128,7 +136,48 @@ class ProviderCredentialKeyboardTest {
         credential().performImeAction()
         credential().assertIsNotFocused()
         dispatchIme(0)
-        compose.onNodeWithText("Connect & validate").performScrollTo().assertIsDisplayed()
+        connect().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h569dp")
+    fun choosingAProviderOnAShortScreenShowsItsFieldAndTheConnectButton() {
+        showForm(null, width = 320, height = 520)
+        connect().assertDoesNotExist()
+        compose.onNodeWithText("Anthropic").performClick()
+        compose.waitForIdle()
+        credential().assertIsDisplayed()
+        assertConnectInView(520)
+        connect().assertIsNotEnabled()
+        credential().performTextInput("unit-test-secret")
+        connect().assertIsEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp")
+    fun connectButtonNeedsNoScrollingOnTheSmallestPortraitScreen() {
+        showForm("openai", width = 320, height = 440)
+        assertConnectInView(440)
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h360dp-land")
+    fun connectButtonNeedsNoScrollingInLandscape() {
+        showForm("openai", width = 720, height = 320)
+        assertConnectInView(320)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun connectButtonStaysAboveTheKeyboardWhenThereIsRoomForBoth() {
+        showForm("anthropic", width = 360, height = 720)
+        assertConnectInView(720)
+        credential().performScrollTo().performClick().performTextInput("unit-test-secret")
+        dispatchIme(300)
+        assertAboveKeyboard(420)
+        assertConnectInView(420)
+        val field = credential().getUnclippedBoundsInRoot()
+        assertTrue("The button must not cover the field", field.bottom <= connect().getUnclippedBoundsInRoot().top)
     }
 
     @Test fun modalProviderFormOpensExpandedAndConsumesKeyboardInsetsOnce() {
@@ -168,6 +217,6 @@ class ProviderCredentialKeyboardTest {
         assertAboveKeyboard((rootHeight - 260).toInt())
         credential().performImeAction()
         dispatchIme(0, verifyReceiver = false)
-        compose.onNodeWithText("Connect & validate").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        connect().assertIsDisplayed().assertIsEnabled()
     }
 }

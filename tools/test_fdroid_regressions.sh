@@ -80,6 +80,7 @@ suites=(
     core.AcpChatFilesHostTest
     core.AcpTurnMediaTest
     core.ProviderReconnectTest
+    ui.ProviderConnectActionTest
     core.AgentOutputLimitContinuationTest
     core.ChatProjectFileTest
     core.AgentMediaToolsTest

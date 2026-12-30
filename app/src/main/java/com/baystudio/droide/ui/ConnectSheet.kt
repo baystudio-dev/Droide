@@ -111,6 +111,9 @@ fun ConnectSheet(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val credentialVisibility = remember { BringIntoViewRequester() }
+    val detailVisibility = remember { BringIntoViewRequester() }
+    val noticeVisibility = remember { BringIntoViewRequester() }
+    var detailRequests by remember { mutableIntStateOf(0) }
     var credentialFocused by remember { mutableStateOf(false) }
     var detailViewportHeight by remember { mutableIntStateOf(0) }
 
@@ -181,6 +184,9 @@ fun ConnectSheet(
             credentialVisibility.bringIntoView()
         }
     }
+    // The provider list sits above the details, so a choice made there would otherwise stay off a short screen.
+    LaunchedEffect(detailRequests) { if (detailRequests > 0) { withFrameNanos { }; detailVisibility.bringIntoView() } }
+    LaunchedEffect(error, info) { if (error != null || info != null) { withFrameNanos { }; noticeVisibility.bringIntoView() } }
     val snapshot = remember(selectedProviderId, backendRevision, userRevision) {
         if (showingFree) null else selectedProviderId?.let(connectionBackend::snapshot)
     }
@@ -242,6 +248,7 @@ fun ConnectSheet(
         val methods = runCatching { connectionBackend.authMethods(id) }.getOrDefault(emptyList())
         selectedMethodId = preferredMethodId(methods, current.authMethodId)
         clearTransient()
+        detailRequests++
     }
 
     LaunchedEffect(selectedProviderId, authMethods, snapshot?.authMethodId) {
@@ -435,7 +442,40 @@ fun ConnectSheet(
         }
     }
 
-    val detailPane: @Composable ColumnScope.() -> Unit = detail@{
+    val isConnected = snapshot?.status == ProviderConnectionBackend.Status.CONNECTED
+    val canConnect = selectedProvider != null && !isConnected && selectedMethod != null && selectedMethod.id != "device-oauth"
+    val canReplace = isConnected && selectedMethod != null && selectedMethod.id != "device-oauth" &&
+        (selectedMethod.id != snapshot?.authMethodId || (selectedMethod.storesSecret && credential.isNotBlank()))
+    val credentialReady = selectedMethod != null && (!selectedMethod.storesSecret || credential.isNotBlank())
+    val connectButton: @Composable () -> Unit = {
+        Button(onClick = { selectedMethod?.let(::runConnect) }, enabled = !busy && credentialReady, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.ui_connect_validate))
+        }
+    }
+    val replaceButton: @Composable () -> Unit = {
+        Button(onClick = { selectedMethod?.let(::runConnect) }, enabled = !busy && credentialReady, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.ui_replace_connection))
+        }
+    }
+    val useModelButton: @Composable () -> Unit = {
+        Button(
+            onClick = {
+                if (!busy && validatedProviderId == selectedProviderId) {
+                    selectedModel?.let { onConnected(requireNotNull(selectedProviderId), it); onDismiss() }
+                }
+            },
+            enabled = selectedModel != null && validatedProviderId == selectedProviderId && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.ui_use_selected_model)) }
+    }
+    val primaryButton = when {
+        canConnect -> connectButton
+        canReplace -> replaceButton
+        selectedProvider != null && validatedModels.isNotEmpty() -> useModelButton
+        else -> null
+    }
+
+    val detailPane: @Composable ColumnScope.(Boolean) -> Unit = detail@{ pinned ->
         val provider = selectedProvider
         if (provider == null) {
             Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
@@ -578,12 +618,11 @@ fun ConnectSheet(
         }
 
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { DismissibleNotice(it, color = MaterialTheme.colorScheme.error, ownerKey = provider.id) }
-        info?.let { DismissibleNotice(it, color = DroideColors.Success, ownerKey = provider.id) }
+        error?.let { DismissibleNotice(it, modifier = Modifier.bringIntoViewRequester(noticeVisibility), color = MaterialTheme.colorScheme.error, ownerKey = provider.id) }
+        info?.let { DismissibleNotice(it, modifier = Modifier.bringIntoViewRequester(noticeVisibility), color = DroideColors.Success, ownerKey = provider.id) }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val method = selectedMethod
-            if (snapshot?.status == ProviderConnectionBackend.Status.CONNECTED) {
+        if (isConnected) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
                         val ticket = requestFence.begin(provider.id, selectedMethodId)
@@ -633,22 +672,9 @@ fun ConnectSheet(
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                 ) { Icon(Icons.Default.LinkOff, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text(stringResource(R.string.ui_disconnect)) }
-            } else if (method != null && method.id != "device-oauth") {
-                Button(
-                    onClick = { runConnect(method) },
-                    enabled = !busy && (!method.storesSecret || credential.isNotBlank()),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.ui_connect_validate)) }
             }
-        }
-        if (snapshot?.status == ProviderConnectionBackend.Status.CONNECTED && selectedMethod != null && selectedMethod.id != "device-oauth" &&
-            (selectedMethod.id != snapshot.authMethodId || (selectedMethod.storesSecret && credential.isNotBlank()))) {
-            Button(
-                onClick = { runConnect(selectedMethod) },
-                enabled = !busy && (!selectedMethod.storesSecret || credential.isNotBlank()),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.ui_replace_connection)) }
-        }
+        } else if (canConnect && !pinned) connectButton()
+        if (canReplace && !pinned) replaceButton()
 
         if (validatedModels.isNotEmpty()) {
             HorizontalDivider(color = DroideColors.Border)
@@ -671,61 +697,62 @@ fun ConnectSheet(
                     )
                 }
             }
-            Button(
-                onClick = {
-                    if (!busy && validatedProviderId == provider.id) {
-                        selectedModel?.let { onConnected(provider.id, it); onDismiss() }
-                    }
-                },
-                enabled = selectedModel != null && validatedProviderId == provider.id && !busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.ui_use_selected_model)) }
+            if (!pinned || primaryButton !== useModelButton) useModelButton()
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .heightIn(max = (configuration.screenHeightDp.dp * if (landscape) .88f else .90f))
             .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 16.dp, vertical = if (landscape) 8.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.ui_connect_provider_2), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.ui_byok_credentials_are_validated_before_droide), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+        // The main button stays in view, except when a keyboard leaves barely enough room for the field being typed in.
+        val pinned = primaryButton != null && maxHeight >= PINNED_BUTTON_MIN_HEIGHT
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.ui_connect_provider_2), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.ui_byok_credentials_are_validated_before_droide), style = MaterialTheme.typography.labelSmall, color = DroideColors.Muted)
+                }
+                IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_connect_provider)) }
             }
-            IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_connect_provider)) }
-        }
 
-        if (twoPane) {
-            Row(Modifier.fillMaxWidth().weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp), content = providerPane)
-                VerticalDivider(color = DroideColors.Border)
+            if (twoPane) {
+                Row(Modifier.fillMaxWidth().weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp), content = providerPane)
+                    VerticalDivider(color = DroideColors.Border)
+                    Column(Modifier.weight(.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            Modifier.fillMaxWidth().weight(1f, fill = false)
+                                .onSizeChanged { detailViewportHeight = it.height }
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) { detailPane(pinned) }
+                        if (pinned) primaryButton?.invoke()
+                    }
+                }
+            } else {
                 Column(
-                    Modifier.weight(.58f).fillMaxHeight()
+                    Modifier.fillMaxWidth().weight(1f, fill = false)
                         .onSizeChanged { detailViewportHeight = it.height }
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    content = detailPane,
-                )
-            }
-        } else {
-            Column(
-                Modifier.fillMaxWidth().weight(1f, fill = false)
-                    .onSizeChanged { detailViewportHeight = it.height }
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = providerPane)
-                HorizontalDivider(color = DroideColors.Border)
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = detailPane)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = providerPane)
+                    HorizontalDivider(color = DroideColors.Border)
+                    Column(Modifier.fillMaxWidth().bringIntoViewRequester(detailVisibility),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) { detailPane(pinned) }
+                }
+                if (pinned) primaryButton?.invoke()
             }
         }
     }
 }
+
+private val PINNED_BUTTON_MIN_HEIGHT = 280.dp
 
 private fun formatDuration(seconds: Long): String {
     val safe = seconds.coerceAtLeast(0L)
