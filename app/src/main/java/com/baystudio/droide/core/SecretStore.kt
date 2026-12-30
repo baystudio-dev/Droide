@@ -43,10 +43,7 @@ class SecretStore(context: Context) {
                 put(providerId, legacy)
                 legacy
             }
-        }.getOrElse {
-            prefs.edit().remove(providerId).apply()
-            ""
-        }
+        }.getOrDefault("") // Android's key storage can fail for a moment. The saved key stays for the next read.
     }
 
     fun remove(providerId: String) {
