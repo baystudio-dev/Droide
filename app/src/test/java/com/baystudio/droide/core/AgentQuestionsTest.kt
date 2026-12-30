@@ -30,6 +30,14 @@ class AgentQuestionsTest {
             "3. Anything to avoid?\n   (skipped by the user, no answer)", AgentQuestionTool.result(fields, answer))
     }
 
+    @Test fun limitsWithoutAFiniteValueAreIgnored() {
+        val form = AcpElicitation.parse(json("""{"mode":"form","message":"m","requestedSchema":{"type":"object","properties":{
+            "a":{"type":"number","minimum":1e309,"maximum":-1e400},"b":{"type":"integer","minimum":"NaN","maximum":"Infinity"},
+            "c":{"type":"number","minimum":-2.5,"maximum":1e3}}}}"""))
+        assertEquals(listOf(null, null, -2.5), form.fields.map { it.minimum })
+        assertEquals(listOf(null, null, 1e3), form.fields.map { it.maximum })
+    }
+
     @Test fun olderFlatCallsKeepWorking() {
         val flat = AgentQuestionTool.fields(json("""{"header":"H","question":"Go on?","options":["Now","Later"]}""")).single()
         assertEquals(listOf("Now", "Later"), flat.options.map { it.value })

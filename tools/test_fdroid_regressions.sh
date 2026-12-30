@@ -81,6 +81,9 @@ suites=(
     core.AcpTurnMediaTest
     core.ProviderReconnectTest
     ui.ProviderConnectActionTest
+    core.DevelopmentForegroundLifecycleTest
+    core.SecretStoreTest
+    core.DeclarativeExtensionStoreTest
     core.AgentOutputLimitContinuationTest
     core.ChatProjectFileTest
     core.AgentMediaToolsTest

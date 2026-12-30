@@ -46,7 +46,7 @@ internal object AcpElicitation {
             key.startsWith("${choice.key}_") && initial == null && minSize == null && maxSize == null && pattern == null && format == null && !secret
 
     private fun field(key: String, value: JsonObject, required: Boolean): AgentQuestionField? {
-        fun number(name: String) = (value[name] as? JsonPrimitive)?.doubleOrNull
+        fun number(name: String) = (value[name] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
         fun size(name: String) = (value[name] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
         val base = AgentQuestionField(key, text(value["title"]).orEmpty().trim().take(MAX_TEXT),
             text(value["description"]).orEmpty().take(MAX_TEXT), required = required,

@@ -145,9 +145,19 @@ class DeclarativeExtensionStore(context: Context) {
                 val target = resolveWithin(staging, relative)
                 target.parentFile?.mkdirs()
                 zip.getInputStream(entry).use { input ->
-                    target.outputStream().buffered().use { output -> input.copyTo(output, 64 * 1024) }
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var remaining = entry.size
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            remaining -= count
+                            // The declared size was checked above, but only the stream shows the real one.
+                            require(remaining >= 0) { "VSIX resource is larger than it declares: $relative" }
+                            output.write(buffer, 0, count)
+                        }
+                    }
                 }
-                require(target.length() <= DeclarativeVsixParser.MAX_ENTRY_BYTES) { "Extracted VSIX resource is too large" }
                 hashes[relative] = sha256(target)
             }
         }
