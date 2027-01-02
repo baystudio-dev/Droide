@@ -18,6 +18,7 @@ Generated build output, backup archives and signing credentials are not reposito
 
 ## Start here
 
+- [Panduan cepat (Bahasa Indonesia)](guides/quick-start.id.md)
 - [Before installing Droide](guides/faq.md)
 - [Architecture and ownership](ARCHITECTURE.md)
 - [Build lanes and dependencies](DEVELOPMENT.md)
